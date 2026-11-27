@@ -75,7 +75,9 @@ def report_templates():
 def report_template_source(key: str, version: str):
     data, _ = release(key, version)
     settings = catalog().get(key, {}).get("releases", {}).get(version, {})
-    if settings.get("renderer") == "mesoscale-updated-template":
+    if settings.get("renderer") == "mesoscale-updated-template" and not settings.get(
+        "download_include_thunderstorm"
+    ):
         template = Document(BytesIO(data))
         select_thunderstorm_section(template, enabled=False)
         output = BytesIO()
@@ -118,8 +120,8 @@ async def upload_assessment_file(kind: str, request: Request):
             )
         elif kind == "thunderstorm":
             detail = await run_in_threadpool(mesoscale_report.assessment_source, raw, True)
-            if detail["interval_minutes"] != 10:
-                raise CalculationError("五日雷暴法资料须为 10 分钟步长。")
+            if detail["interval_minutes"] != 60:
+                raise CalculationError("五日雷暴法资料须为 1 h 步长。")
             if detail["coverage_error"]:
                 raise CalculationError(detail["coverage_error"])
         elif kind == "pressure":
@@ -252,6 +254,7 @@ class ExtremeOptions(BaseModel):
 
 class AssessmentHeights(BaseModel):
     hub_height_m: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    hub_density: float | None = Field(default=None, gt=0, lt=3, allow_inf_nan=False)
     mean_temperature_c: float | None = Field(default=None, ge=-100, le=100)
     wind_shear_exponent: float | None = Field(default=None, allow_inf_nan=False)
 
@@ -274,6 +277,7 @@ def run_assessment(options: AssessmentOptions, request: Request):
         "",
         analysis_year=options.analysis_year,
         hub_height_m=options.hub_height_m,
+        hub_density=options.hub_density,
         mean_temperature_c=options.mean_temperature_c,
         wind_shear_exponent=options.wind_shear_exponent,
         **options.extreme.calculation_options(local),
@@ -336,7 +340,7 @@ async def export_registered(key: str, version: str, request: Request):
                 {key: form.get(key) or None for key in AssessmentHeights.model_fields}
             )
         except ValidationError as exc:
-            raise CalculationError("请检查轮毂高度、分析期平均气温和风切变指数。") from exc
+            raise CalculationError("请检查轮毂高度、轮毂空气密度和风切变指数。") from exc
         energy = form.get("energy")
         if energy is not None and (
             not isinstance(energy, UploadFile) or energy.size is None or energy.size > 4 * MIB
@@ -394,6 +398,7 @@ async def export_registered(key: str, version: str, request: Request):
             analysis_year=analysis_year,
             weibull_method=str(form.get("weibull_method", "mle")),
             hub_height_m=heights.hub_height_m,
+            hub_density=heights.hub_density,
             mean_temperature_c=heights.mean_temperature_c,
             wind_shear_exponent=heights.wind_shear_exponent,
             **extreme.calculation_options(local),

@@ -90,12 +90,13 @@ def sparse_report_fixture(monkeypatch):
 def test_assessment_library_exposes_only_updated_template(tmp_path):
     client = TestClient(create_app(tmp_path))
     base = "/api/v1/reports/templates"
-    assert [item["version"] for item in client.get(base).json()] == ["1.3.4"]
+    assert [item["version"] for item in client.get(base).json()] == ["1.3.5"]
     assert client.get(f"{base}/mesoscale/1.3.3/source").status_code == 422
-    current = client.get(f"{base}/mesoscale/1.3.4/source")
+    current = client.get(f"{base}/mesoscale/1.3.5/source")
     assert current.status_code == 200
     doc = Document(BytesIO(current.content))
-    assert not any("（3）五日雷暴法" in p.text for p in doc.paragraphs)
+    assert any("（3）五日雷暴法" == p.text for p in doc.paragraphs)
+    assert any("5 天 1 h 平均风速" in p.text for p in doc.paragraphs)
     assert "威布尔形状参数 k" in "\n".join(p.text for p in doc.paragraphs)
 
 
@@ -268,7 +269,7 @@ def test_versioned_mesoscale_download_and_export(tmp_path):
     doc = Document(BytesIO(result.content))
     text = "".join(p.text for p in doc.paragraphs)
     assert "测试场址" in text and "【分析高度】" not in text
-    assert entry["version"] == "1.3.4"
+    assert entry["version"] == "1.3.5"
     assert "五日雷暴法" not in text and "取风压法" in text
     assert "24.74 m/s" in text
     assert doc.tables[0].rows[-1].cells[1].text == "5.00"
@@ -385,7 +386,7 @@ def test_versioned_mesoscale_download_and_export(tmp_path):
     assert no_pressure["adopted_method"] == "平均风速倍数法" and no_pressure["multiplier"] == 5
     assert no_pressure["adopted"] == no_pressure["multiplier_standard"]
     report = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.4/export",
+        "/api/v1/reports/templates/mesoscale/1.3.5/export",
         data={"source_id": data["id"], "density": "1.2", "run_id": run.json()["id"]},
     )
     assert report.status_code == 200, report.text[:400]
@@ -560,7 +561,7 @@ def test_figure_review_template_binds_location_density_and_extreme_conclusion(tm
             "density": "1.2",
             "hub_height_m": "138",
             "wind_shear_exponent": "0.32",
-            "mean_temperature_c": "15",
+            "hub_density": "1.198",
             "extreme": dumps({"pressure_override": 0.45}),
         },
     )
@@ -588,7 +589,7 @@ def test_figure_review_template_binds_location_density_and_extreme_conclusion(tm
             "density": "1.2",
             "hub_height_m": "138",
             "wind_shear_exponent": "0.32",
-            "mean_temperature_c": "15",
+            "hub_density": "1.198",
             "extreme": dumps({"pressure_override": 0.45}),
         },
     )
@@ -764,7 +765,7 @@ def test_selected_natural_year_is_shared_by_results_and_word(tmp_path):
 
 
 @pytest.mark.usefixtures("sparse_report_fixture")
-def test_optional_five_day_thunderstorm_uses_ten_minute_observations(tmp_path):
+def test_optional_five_day_thunderstorm_uses_hourly_observations(tmp_path):
     client = TestClient(create_app(tmp_path))
     path = "/api/v1/reports/assessment"
     hourly = (
@@ -778,20 +779,22 @@ def test_optional_five_day_thunderstorm_uses_ten_minute_observations(tmp_path):
         "extreme": {"pressure_override": 0.45, "thunderstorm": {"c1": 1.2, "c2": 0.55}},
     }
     rejected = client.post(path + "/runs", json=options)
-    assert rejected.status_code == 422 and "另传" in rejected.json()["detail"]
+    assert rejected.status_code == 422 and "缺测" in rejected.json()["detail"]
 
     beginning = datetime(2023, 1, 1)
-    step = timedelta(minutes=10)
+    step = timedelta(hours=1)
     block_sizes = [17 + index % 12 for index in range(73)]
     measured = "\n".join(
         ["Date/Time\tSpeed_100m [m/s]"]
         + [
             f"{beginning + index * step:%Y-%m-%d %H:%M}\t{value}"
             for block, value in enumerate(block_sizes)
-            for index in range(block * 720, (block + 1) * 720)
+            for index in range(block * 120, (block + 1) * 120)
         ]
     )
-    upload = client.post(path + "/files/thunderstorm", files={"file": ("10min.txt", measured)})
+    upload = client.post(
+        path + "/files/thunderstorm", files={"file": ("hourly-storm.txt", measured)}
+    )
     assert upload.status_code == 200, upload.text
     options["extreme"]["thunderstorm"]["source_id"] = upload.json()["id"]
     response = client.post(path + "/runs", json=options)
@@ -823,7 +826,7 @@ def test_optional_five_day_thunderstorm_uses_ten_minute_observations(tmp_path):
         f"50 年一遇最大风速取 {extreme['adopted']:.2f} m/s" in paragraph for paragraph in paragraphs
     )
     revised = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.4/export",
+        "/api/v1/reports/templates/mesoscale/1.3.5/export",
         data={**options, "extreme": dumps(options["extreme"])},
     )
     assert revised.status_code == 200, revised.text[:400]
@@ -839,7 +842,7 @@ def test_optional_five_day_thunderstorm_uses_ten_minute_observations(tmp_path):
     ]
     assert no_pressure_extreme["adopted_method"] == "五日雷暴法"
     no_pressure_report = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.4/export",
+        "/api/v1/reports/templates/mesoscale/1.3.5/export",
         data={**options, "extreme": dumps(without_pressure)},
     )
     assert no_pressure_report.status_code == 200, no_pressure_report.text[:400]
@@ -1024,7 +1027,7 @@ def test_assessment_coordinates_flow_through_upload_existing_source_and_word(tmp
         assert source["coordinates"] == {"lat": 27.75, "lon": 106.5}
         assert source["coordinates_source"] == "filename"
     report = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.4/export",
+        "/api/v1/reports/templates/mesoscale/1.3.5/export",
         data={"source_id": older["id"], "density": "1.2", "lon": "106.55"},
     )
     assert report.status_code == 200, report.text[:400]
@@ -1077,12 +1080,18 @@ def test_assessment_uses_highest_populated_layer_for_grade_and_hub_density(tmp_p
     missing_shear = client.post(path + "/runs", json=options)
     assert missing_shear.status_code == 422 and "风切变指数" in missing_shear.json()["detail"]
     options["wind_shear_exponent"] = 0.2
+    missing_density = client.post(path + "/runs", json=options)
+    assert (
+        missing_density.status_code == 422
+        and "手填轮毂高度空气密度" in missing_density.json()["detail"]
+    )
+    options["hub_density"] = 1.18
     response = client.post(path + "/runs", json=options)
     assert response.status_code == 200, response.text
     output = client.get(f"{path}/runs/{response.json()['id']}").json()
     adjustment = output["density_adjustment"]
-    assert adjustment["hub_density"] == pytest.approx(1.21028539)
-    assert adjustment["temperature_source"] == "file"
+    assert adjustment["hub_density"] == pytest.approx(1.18)
+    assert adjustment["density_source"] == "manual"
     assert output["extreme"]["density"] == adjustment["hub_density"]
     assert output["extreme"]["mean_speed"] == pytest.approx(8 * (125 / 120) ** 0.2)
     assert output["extreme"]["site_speed"] == pytest.approx(8.07 * 5)
@@ -1095,17 +1104,14 @@ def test_assessment_uses_highest_populated_layer_for_grade_and_hub_density(tmp_p
     )
     assert report.status_code == 200
     paragraphs = [p.text for p in Document(BytesIO(report.content)).paragraphs]
-    assert any("轮毂高度 125 m 处的空气密度为 1.210 kg/m³" in p for p in paragraphs)
+    assert any("轮毂高度 125 m 处采用手填空气密度 1.180 kg/m³" in p for p in paragraphs)
     assert any("场址风功率密度等级及风能资源评价：2 级。" == p for p in paragraphs)
     no_temperature = raw.replace(b"288.15", b"")
     source = client.post(
         path + "/files/source", files={"file": ("no-temp.txt", no_temperature)}
     ).json()
     options["source_id"] = source["id"]
-    assert client.post(path + "/runs", json=options).status_code == 422
-    assert (
-        client.post(path + "/runs", json={**options, "mean_temperature_c": 15}).status_code == 200
-    )
+    assert client.post(path + "/runs", json=options).status_code == 200
 
 
 @pytest.mark.parametrize(

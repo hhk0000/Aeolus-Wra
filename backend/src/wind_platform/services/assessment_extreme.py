@@ -76,8 +76,8 @@ def five_day_thunderstorm(records, year, height, c1, c2, *, speed_factor=1.0):
     """Apply the report's equations (1-7) and (1-8) to 73 five-day maxima."""
     start = datetime(year, 1, 1)
     sample_size = 73
-    steps_per_block = 5 * 24 * 6
-    step = timedelta(minutes=10)
+    steps_per_block = 5 * 24
+    step = timedelta(hours=1)
     maxima = []
     for block in range(sample_size):
         speeds = []
@@ -86,7 +86,7 @@ def five_day_thunderstorm(records, year, height, c1, c2, *, speed_factor=1.0):
             sample = records.get(timestamp)
             if sample is None or not isfinite(sample[0]):
                 raise CalculationError(
-                    f"五日雷暴法需要连续有效的 10 分钟风速，{timestamp:%Y-%m-%d %H:%M} 缺测。"
+                    f"五日雷暴法需要连续有效的 1 h 风速，{timestamp:%Y-%m-%d %H:%M} 缺测。"
                 )
             speeds.append(sample[0])
         maximum = max(speeds) * speed_factor

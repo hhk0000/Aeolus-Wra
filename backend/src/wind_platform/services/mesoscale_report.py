@@ -37,7 +37,7 @@ from wind_platform.services.assessment_extreme import (
 from wind_platform.services.assessment_power_grade import HEIGHTS, classify_power_density
 from wind_platform.services.mesoscale_word_charts import formal_figure, power_density_axis
 
-ASSESSMENT_CALCULATION_VERSION = 2
+ASSESSMENT_CALCULATION_VERSION = 3
 
 DENSITY_NAME = r"空气密度|(?:air[ _-]*)?density(?![a-z])|rho(?![a-z])|ρ"
 DENSITY_UNIT = r"kg\s*(?:/\s*m\s*\^?[3³]|[· ]\s*m\s*(?:\^?-3|⁻³))"
@@ -724,6 +724,7 @@ def build(
     conclusion_layout=False,
     updated_template_layout=False,
     hub_height_m=None,
+    hub_density=None,
     mean_temperature_c=None,
     wind_shear_exponent=None,
     thunderstorm_options=None,
@@ -731,9 +732,8 @@ def build(
 ):
     if weibull_method not in WEIBULL_METHOD_LABELS:
         raise CalculationError("请选择有效的威布尔拟合算法。")
-    needs_temperature = hub_height_m is not None and mean_temperature_c is None
     source_height, records, preamble, densities, temperatures = _read_hourly(
-        raw, source_details=needs_temperature or reviewed_layout
+        raw, source_details=hub_height_m is not None or reviewed_layout
     )
     height, times, v, d, years, start, annual, avg, recommended_year, interval_minutes = (
         select_year(source_height, records)
@@ -752,6 +752,10 @@ def build(
     hub_height = float(height) if hub_height_m is None else hub_height_m
     source_height_str = height
     source_density = rho
+    if hub_density is not None:
+        if not 0 < hub_density < 3:
+            raise CalculationError("轮毂高度空气密度须大于0且小于3 kg/m³。")
+        rho = hub_density
     density_adjustment = None
     temperature = mean_temperature_c
     speed_factor = 1.0
@@ -764,20 +768,14 @@ def build(
             raise CalculationError("风速外推系数无效，请检查高度和风切变指数。") from exc
         if not math.isfinite(speed_factor) or speed_factor <= 0:
             raise CalculationError("风速外推系数无效，请检查高度和风切变指数。")
-        if temperature is None:
-            temperature = period_mean(temperatures, analysis_start, analysis_end)
-        if temperature is None:
-            raise CalculationError("源风速层与轮毂高度不同，请填写分析期平均气温（℃）。")
-        rho = density_at_height(source_density, hub_height - float(height), temperature)
-        if not 0 < rho < 3:
-            raise CalculationError("折算后的空气密度超出有效范围，请检查高度、温度和源密度。")
+        if hub_density is None:
+            raise CalculationError("源风速层与轮毂高度不同，请手填轮毂高度空气密度。")
         density_adjustment = {
             "source_height_m": float(source_height_str),
             "hub_height_m": hub_height,
             "source_density": source_density,
             "hub_density": rho,
-            "mean_temperature_c": temperature,
-            "temperature_source": "file" if mean_temperature_c is None else "manual",
+            "density_source": "manual",
         }
         v = v * speed_factor
         annual = [val * speed_factor for val in annual]
@@ -810,8 +808,8 @@ def build(
         if thunderstorm_raw is not None:
             storm_height, storm_records, _, _, _ = _read_hourly(thunderstorm_raw, speed_only=True)
             storm_interval = record_interval(storm_records)
-        if storm_interval != 10:
-            raise CalculationError("五日雷暴法需要 10 分钟风速资料，请另传 10 分钟 TXT。")
+        if storm_interval != 60:
+            raise CalculationError("五日雷暴法需要 1 h 风速资料，请另传 1 h TXT。")
         if storm_height != source_height_str:
             raise CalculationError(
                 f"五日雷暴法资料的最高有效风速层须与源风速层 {float(source_height_str):g} m 一致。"
@@ -1431,7 +1429,7 @@ def build(
             )
             para.insert_paragraph_before(
                 f"采用 {thunderstorm['year']} 年 {thunderstorm['height']:g} m 高度的"
-                " 10 分钟风速资料，"
+                " 1 h 平均风速资料，"
                 f"取各五日时段的最大风速，得到 {thunderstorm['sample_size']} 个样本。"
                 "极值Ⅰ型分布参数按 α＝C₁/σ、u＝μ−C₂/α 计算，"
                 "50 年一遇最大风速按 V₅₀＝u−ln[ln(50×73/(50×73−1))]/α 计算。",
@@ -1451,11 +1449,22 @@ def build(
     def replace(para):
         runs = para.runs
         txt = "".join(r.text for r in runs)
-        if updated_template_layout and txt.startswith(("（2）五日雷暴法", "（3）五日雷暴法")):
+        if (
+            updated_template_layout
+            and txt.startswith(("（2）五日雷暴法", "（3）五日雷暴法"))
+            and "【勾选并完成计算时输出本小节】" in txt
+        ):
             approved_assessment_template.replace_wording(
                 para._p, "【勾选并完成计算时输出本小节】", ""
             )
             return
+        if (
+            thunderstorm
+            and "10 min" in txt
+            and (txt.startswith("五日雷暴法") or "5 天 10 min" in txt)
+        ):
+            approved_assessment_template.replace_wording(para._p, "10 min", "1 h")
+            txt = para.text
         if (
             updated_template_layout
             and density_adjustment is None
@@ -1567,14 +1576,14 @@ def build(
             if density_adjustment is None:
                 parts = [
                     ("中尺度数据", "源风速层高度"),
-                    ("m高度空气密度为", "分析高度空气密度"),
+                    ("m高度空气密度为", "轮毂高度空气密度"),
                 ]
             else:
                 parts = [
                     ("中尺度", "源风速层高度"),
                     ("m空气密度为", "分析高度空气密度"),
-                    ("kg/m³，推算至", "轮毂高度"),
-                    ("m轮毂高度处的空气密度为", "轮毂高度空气密度"),
+                    ("kg/m³，手填的", "轮毂高度"),
+                    ("m轮毂高度处空气密度为", "轮毂高度空气密度"),
                 ]
             for label, field in parts:
                 para.add_run(label)
@@ -1604,13 +1613,10 @@ def build(
         ):
             density_digits = 3
             if density_adjustment:
-                temp_source = "按源文件识别" if mean_temperature_c is None else "由分析配置填写"
                 description = (
-                    f"分析期资料最高风速层为 {height} m，"
+                    f"分析期资料最高风速层为 {source_height_str} m，"
                     f"采用空气密度 {source_density:.{density_digits}f} kg/m³。"
-                    f"同期平均气温为 {temperature:.2f} ℃（{temp_source}）。"
-                    f"按 GB/T 18710—2002 式（B3）推导的等温高度折算，"
-                    f"轮毂高度 {hub_height:g} m 处的空气密度为 {rho:.{density_digits}f} kg/m³。"
+                    f"轮毂高度 {hub_height:g} m 处采用手填空气密度 {rho:.{density_digits}f} kg/m³。"
                 )
             else:
                 description = (

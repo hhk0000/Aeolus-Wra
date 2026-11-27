@@ -30,6 +30,10 @@
       "1.3.3": {
         "renderer": "mesoscale-conclusion-review",
         "sha256": "7f5bffa599c940fc7ff10ab875d53e315f7d749e56e8e002cb37427f6d890cab"
+      },
+      "1.3.4": {
+        "renderer": "mesoscale-updated-template",
+        "sha256": "4fd9094ed4f24b026c3c99ea6fb990bda3084505264564866766e3946f8305c0"
       }
     }
   }

@@ -69,6 +69,7 @@ type Assessment = {
   density: string;
   windShear?: string;
   hubHeight?: string;
+  hubDensity?: string;
   meanTemperature?: string;
   factor: string;
   reductions?: Record<string, string>;
@@ -118,18 +119,6 @@ function identifiedDensity(
   );
 }
 
-function isothermalHubDensity(
-  sourceDensity: number,
-  deltaH: number,
-  temperatureC: number,
-) {
-  if (!Number.isFinite(sourceDensity) || sourceDensity <= 0) return undefined;
-  if (deltaH === 0) return sourceDensity;
-  const tK = temperatureC + 273.15;
-  if (tK <= 0) return undefined;
-  return sourceDensity * Math.exp((-9.80665 * deltaH) / (287.05 * tK));
-}
-
 function computeCombinedReduction(
   reductions: Record<string, string> | undefined,
 ) {
@@ -153,8 +142,6 @@ type Result = {
     hub_height_m: number;
     source_density: number;
     hub_density: number;
-    mean_temperature_c: number;
-    temperature_source: "file" | "manual";
   } | null;
   power_density_grade?: {
     grade: string | null;
@@ -344,7 +331,7 @@ export default function MesoscaleWorkspace({
     ? (source.annual ?? []).map((_, index) => source.start_year! + index)
     : [];
   const stormSource =
-    source?.interval_minutes === 10 ? source : state.thunderstormSource;
+    source?.interval_minutes === 60 ? source : state.thunderstormSource;
   const stormYears = (stormSource?.year_coverage ?? [])
     .filter(({ valid_count, expected_count }) => valid_count === expected_count)
     .map(({ year }) => year);
@@ -353,6 +340,7 @@ export default function MesoscaleWorkspace({
   const c2 = Number(state.thunderstormC2);
   const stormReady =
     !!stormSource &&
+    stormSource.interval_minutes === 60 &&
     stormSource.height === source?.height &&
     stormYear !== undefined &&
     stormYears.includes(stormYear) &&
@@ -386,20 +374,10 @@ export default function MesoscaleWorkspace({
   const windShear =
     windShearText.trim() !== "" ? Number(windShearText) : undefined;
 
-  const sourceTemperature = combinedWindow
-    ? (source?.temperature_period ?? undefined)
-    : analysisYear === undefined
-      ? undefined
-      : source?.temperature_by_year?.[analysisYear];
-  const effectiveTemperature = sourceTemperature ?? 15.0;
+  const hubDensityText = state.hubDensity ?? "";
+  const hubDensity = hubDensityText === "" ? undefined : Number(hubDensityText);
   const hubDensityPreview =
-    source && hubHeight !== undefined && Number.isFinite(hubHeight)
-      ? isothermalHubDensity(
-          density,
-          hubHeight - source.height,
-          effectiveTemperature,
-        )
-      : undefined;
+    hubDensity ?? (needsExtrapolation || !density ? undefined : density);
 
   const combinedFactorNum = computeCombinedReduction(state.reductions);
   const combinedFactorText =
@@ -591,6 +569,8 @@ export default function MesoscaleWorkspace({
         Number.isFinite(windShear) &&
         windShear >= -1 &&
         windShear <= 2)) &&
+    (!needsExtrapolation || hubDensity !== undefined) &&
+    (hubDensity === undefined || (hubDensity > 0 && hubDensity < 3)) &&
     Number.isFinite(multiplier) &&
     multiplier > 0 &&
     (manualMultiplier || recommendation !== undefined) &&
@@ -618,6 +598,7 @@ export default function MesoscaleWorkspace({
       analysisYear: undefined,
       density: "",
       hubHeight: undefined,
+      hubDensity: undefined,
       lat: "",
       lon: "",
       alt: "",
@@ -658,6 +639,7 @@ export default function MesoscaleWorkspace({
           thunderstormYear: undefined,
           density: "",
           hubHeight: String(next.height),
+          hubDensity: undefined,
           runId: undefined,
           analysisYear: undefined,
           lat:
@@ -688,7 +670,7 @@ export default function MesoscaleWorkspace({
       ? {
           year: stormYear,
           source_id:
-            source?.interval_minutes === 10 ? undefined : stormSource?.id,
+            source?.interval_minutes === 60 ? undefined : stormSource?.id,
           c1,
           c2,
         }
@@ -704,9 +686,7 @@ export default function MesoscaleWorkspace({
         source_id: source.id,
         density,
         hub_height_m: hubHeight,
-        mean_temperature_c: needsExtrapolation
-          ? effectiveTemperature
-          : undefined,
+        hub_density: hubDensity,
         wind_shear_exponent: windShear,
         analysis_year: selectedAnalysisYear,
         extreme: extremeOptions,
@@ -736,9 +716,7 @@ export default function MesoscaleWorkspace({
       form.set("run_id", state.runId);
       form.set("density", String(density));
       if (hubHeight !== undefined) form.set("hub_height_m", String(hubHeight));
-      if (needsExtrapolation) {
-        form.set("mean_temperature_c", String(effectiveTemperature));
-      }
+      if (hubDensity !== undefined) form.set("hub_density", String(hubDensity));
       if (windShear !== undefined)
         form.set("wind_shear_exponent", String(windShear));
       if (selectedAnalysisYear !== undefined) {
@@ -1202,18 +1180,27 @@ export default function MesoscaleWorkspace({
                     <label>
                       轮毂高度处空气密度（kg/m³）
                       <input
-                        type="text"
-                        readOnly
-                        value={
-                          hubDensityPreview !== undefined
-                            ? hubDensityPreview.toFixed(3)
-                            : "—"
+                        type="number"
+                        step="any"
+                        required={needsExtrapolation}
+                        value={hubDensityText}
+                        placeholder={
+                          needsExtrapolation
+                            ? "请填写轮毂高度空气密度"
+                            : densityText
                         }
+                        onChange={(event) => {
+                          setResult(undefined);
+                          change({
+                            hubDensity: event.target.value,
+                            runId: undefined,
+                          });
+                        }}
                       />
                       <small className="ww-inline-note">
                         {needsExtrapolation
-                          ? "按等温近似法由中尺度空气密度推算"
-                          : "同高不做外推"}
+                          ? "采用手填轮毂高度空气密度"
+                          : "留空时采用同高的中尺度空气密度"}
                       </small>
                     </label>
                   </div>
@@ -1272,13 +1259,13 @@ export default function MesoscaleWorkspace({
                             })
                           }
                         />
-                        <span>启用五日雷暴法（10 分钟资料）</span>
+                        <span>启用五日雷暴法（1 h 资料）</span>
                       </label>
                       {state.thunderstorm && (
                         <div className="ww-thunderstorm-params">
-                          {source?.interval_minutes !== 10 && (
+                          {source?.interval_minutes !== 60 && (
                             <label>
-                              上传同高的 10 分钟风速 TXT
+                              上传同高的 1 h 风速 TXT
                               <input
                                 type="file"
                                 accept=".txt"
@@ -1295,7 +1282,7 @@ export default function MesoscaleWorkspace({
                           {stormSource &&
                             stormSource.height !== source?.height && (
                               <p className="ww-error">
-                                10 分钟资料的风速层须与中尺度源风速层同高。
+                                1 h 资料的风速层须与中尺度源风速层同高。
                               </p>
                             )}
                           {combinedWindow && (
@@ -1950,7 +1937,7 @@ function ExtremeWindResult({
                 <th scope="row">五日雷暴法</th>
                 <td>
                   {result.thunderstorm.year} 年 · {result.thunderstorm.height} m
-                  · {result.thunderstorm.sample_size} 组五日最大风速
+                  · {result.thunderstorm.sample_size} 组五日最大风速（1 h）
                 </td>
                 <td>{result.thunderstorm.site_speed.toFixed(2)}</td>
                 <td>{result.thunderstorm.standard_speed.toFixed(2)}</td>

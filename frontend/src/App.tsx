@@ -68,16 +68,22 @@ function engineeringWorkspaceFor(
 const profileKey = "aeolus.profile.v1";
 const avatarKey = "aeolus.profile.avatar";
 const themeKey = "aeolus.theme.v1";
-type ThemeId = "fir" | "ocean" | "workbench";
+type ThemeId = "fir" | "ocean" | "workbench" | "slate";
 const themeOptions: { id: ThemeId; label: string; swatch: string }[] = [
   { id: "fir", label: "浅杉绿", swatch: "#4c9e6e" },
   { id: "ocean", label: "海盐蓝", swatch: "#3c8fb0" },
-  { id: "workbench", label: "极简工作台", swatch: "#14665d" },
+  { id: "workbench", label: "松烟青", swatch: "#14665d" },
+  { id: "slate", label: "星墨灰", swatch: "#1e293b" },
 ];
 function loadTheme(): ThemeId {
   try {
     const saved = localStorage.getItem(themeKey);
-    if (saved === "fir" || saved === "ocean" || saved === "workbench") {
+    if (
+      saved === "fir" ||
+      saved === "ocean" ||
+      saved === "workbench" ||
+      saved === "slate"
+    ) {
       return saved;
     }
   } catch {

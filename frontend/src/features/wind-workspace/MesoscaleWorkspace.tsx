@@ -1419,113 +1419,118 @@ export default function MesoscaleWorkspace({
                         </button>
                       )}
                     </label>
-                    <div className="ww-thunderstorm-box">
-                      <label className="ww-checkbox-inline">
-                        <input
-                          type="checkbox"
-                          checked={state.thunderstorm ?? false}
-                          onChange={(event) =>
-                            change({
-                              thunderstorm: event.target.checked,
-                              runId: undefined,
-                            })
-                          }
-                        />
-                        <span>启用五日雷暴法（1 h 资料）</span>
-                      </label>
-                      {state.thunderstorm && (
-                        <div className="ww-thunderstorm-params">
-                          <p
-                            className={
-                              stormReady
-                                ? "ww-storm-status ww-storm-ready"
-                                : "ww-storm-status ww-storm-pending"
+                    <div className="ww-field-block">
+                      <span className="ww-field-caption">五日雷暴法</span>
+                      <div className="ww-thunderstorm-box">
+                        <label className="ww-checkbox-inline">
+                          <input
+                            type="checkbox"
+                            checked={state.thunderstorm ?? false}
+                            onChange={(event) =>
+                              change({
+                                thunderstorm: event.target.checked,
+                                runId: undefined,
+                              })
                             }
-                            role="status"
-                          >
-                            {stormReady
-                              ? `已就绪 · 采用 ${stormYear} 年完整 1 h 序列参与 3 方法比选`
-                              : stormReason}
-                          </p>
-                          {source?.interval_minutes !== 60 && (
+                          />
+                          <span>启用五日雷暴法（1 h 资料）</span>
+                        </label>
+                        {state.thunderstorm && (
+                          <div className="ww-thunderstorm-params">
+                            <p
+                              className={
+                                stormReady
+                                  ? "ww-storm-status ww-storm-ready"
+                                  : "ww-storm-status ww-storm-pending"
+                              }
+                              role="status"
+                            >
+                              {stormReady
+                                ? `已就绪 · 采用 ${stormYear} 年完整 1 h 序列参与 3 方法比选`
+                                : stormReason}
+                            </p>
+                            {source?.interval_minutes !== 60 && (
+                              <label className="ww-storm-full">
+                                上传同高的 1 h 风速 TXT
+                                <input
+                                  type="file"
+                                  accept=".txt"
+                                  onChange={(event) =>
+                                    void upload(
+                                      event.target.files?.[0],
+                                      "thunderstorm",
+                                    )
+                                  }
+                                />
+                                {stormSource && (
+                                  <small>{stormSource.name}</small>
+                                )}
+                              </label>
+                            )}
+                            {combinedWindow && (
+                              <label className="ww-storm-full">
+                                计算年
+                                <select
+                                  value={stormYear ?? ""}
+                                  onChange={(event) =>
+                                    change({
+                                      thunderstormYear: event.target.value
+                                        ? Number(event.target.value)
+                                        : undefined,
+                                      runId: undefined,
+                                    })
+                                  }
+                                >
+                                  <option value="">选择完整自然年</option>
+                                  {stormYears.map((year) => (
+                                    <option key={year} value={year}>
+                                      {year} 年
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            )}
                             <label>
-                              上传同高的 1 h 风速 TXT
+                              <span className="ww-field-label-row">
+                                <span>系数 C₁</span>
+                                <span className="ww-required-tag">必填</span>
+                              </span>
                               <input
-                                type="file"
-                                accept=".txt"
-                                onChange={(event) =>
-                                  void upload(
-                                    event.target.files?.[0],
-                                    "thunderstorm",
-                                  )
-                                }
-                              />
-                              {stormSource && <small>{stormSource.name}</small>}
-                            </label>
-                          )}
-                          {combinedWindow && (
-                            <label>
-                              计算年
-                              <select
-                                value={stormYear ?? ""}
+                                type="number"
+                                step="any"
+                                aria-invalid={c1Invalid ? "true" : undefined}
+                                placeholder="> 0，如 1.189"
+                                value={state.thunderstormC1 ?? ""}
                                 onChange={(event) =>
                                   change({
-                                    thunderstormYear: event.target.value
-                                      ? Number(event.target.value)
-                                      : undefined,
+                                    thunderstormC1: event.target.value,
                                     runId: undefined,
                                   })
                                 }
-                              >
-                                <option value="">选择完整自然年</option>
-                                {stormYears.map((year) => (
-                                  <option key={year} value={year}>
-                                    {year} 年
-                                  </option>
-                                ))}
-                              </select>
+                              />
                             </label>
-                          )}
-                          <label>
-                            <span className="ww-field-label-row">
-                              <span>系数 C₁</span>
-                              <span className="ww-required-tag">必填</span>
-                            </span>
-                            <input
-                              type="number"
-                              step="any"
-                              aria-invalid={c1Invalid ? "true" : undefined}
-                              placeholder="> 0，如 1.189"
-                              value={state.thunderstormC1 ?? ""}
-                              onChange={(event) =>
-                                change({
-                                  thunderstormC1: event.target.value,
-                                  runId: undefined,
-                                })
-                              }
-                            />
-                          </label>
-                          <label>
-                            <span className="ww-field-label-row">
-                              <span>系数 C₂</span>
-                              <span className="ww-required-tag">必填</span>
-                            </span>
-                            <input
-                              type="number"
-                              step="any"
-                              aria-invalid={c2Invalid ? "true" : undefined}
-                              placeholder="如 0.556"
-                              value={state.thunderstormC2 ?? ""}
-                              onChange={(event) =>
-                                change({
-                                  thunderstormC2: event.target.value,
-                                  runId: undefined,
-                                })
-                              }
-                            />
-                          </label>
-                        </div>
-                      )}
+                            <label>
+                              <span className="ww-field-label-row">
+                                <span>系数 C₂</span>
+                                <span className="ww-required-tag">必填</span>
+                              </span>
+                              <input
+                                type="number"
+                                step="any"
+                                aria-invalid={c2Invalid ? "true" : undefined}
+                                placeholder="如 0.556"
+                                value={state.thunderstormC2 ?? ""}
+                                onChange={(event) =>
+                                  change({
+                                    thunderstormC2: event.target.value,
+                                    runId: undefined,
+                                  })
+                                }
+                              />
+                            </label>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
 

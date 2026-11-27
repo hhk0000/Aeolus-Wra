@@ -3168,18 +3168,30 @@
 .ww-inline-input-group input {
   flex: 1 1 auto;
 }
+.ww-field-block {
+  display: grid;
+  gap: 6px;
+}
+.ww-field-caption {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ui-ink);
+}
 .ww-thunderstorm-box {
   display: grid;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 10px;
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 7px 12px;
   border: 1px solid var(--ww-line);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--ui-soft);
 }
 .ww-checkbox-inline {
   display: flex !important;
   align-items: center;
   gap: 8px;
+  min-height: 20px;
   cursor: pointer;
   font-weight: 500;
 }
@@ -3187,11 +3199,15 @@
   width: 15px;
   height: 15px;
   margin: 0;
+  accent-color: var(--theme-accent, #2f7d57);
 }
 .ww-thunderstorm-params {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+}
+.ww-storm-full {
+  grid-column: 1 / -1;
 }
 .ww-assessment-collapse {
   border: 1px solid var(--ww-line);

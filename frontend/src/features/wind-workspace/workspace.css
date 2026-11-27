@@ -3043,6 +3043,38 @@
   inset-block: -2px;
   border-left: 1px solid #9aafa3;
 }
+.ww-longterm-table .ww-selected-year-row td {
+  font-weight: 700;
+  color: var(--ui-ink);
+  background: var(--ui-sage-soft);
+}
+.ww-longterm-bar-cell {
+  display: inline-grid;
+  grid-template-columns: 3.4em 112px;
+  gap: 10px;
+  align-items: center;
+  white-space: nowrap;
+}
+.ww-longterm-kind {
+  font-size: 12.5px;
+  color: var(--ui-muted);
+}
+.ww-longterm-table .ww-selected-year-row .ww-longterm-kind {
+  color: var(--ui-ink);
+}
+.ww-longterm-track {
+  width: 112px;
+  background: rgb(148 163 184 / 14%);
+  border-radius: 3px;
+}
+.ww-longterm-track::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  inset-block: -3px;
+  border-left: 1px solid #94a3b8;
+  z-index: 1;
+}
 .ww-assessment-plot .ww-rose-figure {
   max-width: 720px;
   margin-inline: auto;

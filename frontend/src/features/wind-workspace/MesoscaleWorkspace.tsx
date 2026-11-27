@@ -1680,41 +1680,83 @@ export default function MesoscaleWorkspace({
                       </span>
                     </div>
                     <div className="ww-table-scroll">
-                      <table className="ww-result-table">
+                      <table className="ww-result-table ww-longterm-table">
                         <thead>
                           <tr>
                             <th>自然年</th>
                             <th>平均风速（m/s）</th>
                             <th>较多年均值偏差</th>
+                            <th>风年与偏差条</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {source.annual?.map((value, index) => {
-                            const year = (source.start_year ?? 0) + index;
-                            return (
-                              <tr key={year}>
-                                <td>
-                                  {year}
-                                  {!combinedWindow && year === analysisYear
-                                    ? "（当前分析年）"
-                                    : ""}
-                                  {!combinedWindow &&
-                                  year === source.year &&
-                                  year !== analysisYear
-                                    ? "（推荐）"
-                                    : ""}
-                                </td>
-                                <td>{value.toFixed(2)}</td>
-                                <td>
-                                  {(
-                                    (value / (source.mean_speed ?? 1) - 1) *
-                                    100
-                                  ).toFixed(2)}
-                                  %
-                                </td>
-                              </tr>
+                          {(() => {
+                            const annualList = source.annual ?? [];
+                            const baseline = source.mean_speed || 1;
+                            const maxAbsDev = Math.max(
+                              1,
+                              ...annualList.map((v) =>
+                                Math.abs((v / baseline - 1) * 100),
+                              ),
                             );
-                          })}
+                            return annualList.map((value, index) => {
+                              const year = (source.start_year ?? 0) + index;
+                              const isSelected =
+                                !combinedWindow && year === analysisYear;
+                              const dev = (value / baseline - 1) * 100;
+                              const kind =
+                                dev > 2
+                                  ? "大风年"
+                                  : dev < -2
+                                    ? "小风年"
+                                    : "平风年";
+                              const barClass = `ww-year-bar ${dev >= 0 ? "higher" : "lower"}${kind === "平风年" ? " typical" : ""}`;
+                              return (
+                                <tr
+                                  key={year}
+                                  className={
+                                    isSelected
+                                      ? "ww-selected-year-row"
+                                      : undefined
+                                  }
+                                >
+                                  <td>
+                                    {year}
+                                    {isSelected ? "（当前分析年）" : ""}
+                                    {!combinedWindow &&
+                                    year === source.year &&
+                                    year !== analysisYear
+                                      ? "（推荐）"
+                                      : ""}
+                                  </td>
+                                  <td>{value.toFixed(2)}</td>
+                                  <td>
+                                    {dev > 0 ? "+" : ""}
+                                    {dev.toFixed(2)}%
+                                  </td>
+                                  <td>
+                                    <span className="ww-longterm-bar-cell">
+                                      <span className="ww-longterm-kind">
+                                        {kind}
+                                      </span>
+                                      <span
+                                        className="ww-year-track ww-longterm-track"
+                                        aria-hidden="true"
+                                      >
+                                        <span className={barClass}>
+                                          <i
+                                            style={{
+                                              width: `${(100 * Math.abs(dev)) / maxAbsDev}%`,
+                                            }}
+                                          />
+                                        </span>
+                                      </span>
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            });
+                          })()}
                         </tbody>
                       </table>
                     </div>

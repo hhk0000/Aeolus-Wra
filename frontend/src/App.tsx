@@ -30,14 +30,6 @@ const sections = [
   "自动审查中心",
   "规范库",
 ];
-const subtitles = [
-  "每一段风的旅程，从这里开始。",
-  "把分析思路，变成清晰的工作流。",
-  "让数据里的规律，清晰可见。",
-  "从分析到表达，让成果井然有序。",
-  "多一层核查，多一份从容。",
-  "让每一个结论，都有据可循。",
-];
 const icons = ["grid", "sliders", "chart", "file", "shield", "book"];
 const engineeringReport = "可研 / 初设";
 const reportTypes = [engineeringReport, "风资源评估"] as const;
@@ -597,31 +589,49 @@ function WorkspaceApp() {
           工作空间 <span>⌘</span>
         </div>
         <nav aria-label="工作中心">
-          {sections.map((s, i) => (
-            <button
-              key={s}
-              className={`nav-item ${page === i ? "active" : ""}`}
-              onClick={() => go(i)}
-              aria-current={page === i ? "page" : undefined}
-            >
-              <Icon name={icons[i]} />
-              {s}
-              {page === i && <span className="nav-dot" />}
-            </button>
-          ))}
+          {sections.map((s, i) => {
+            if (i === 4 && reportType === "风资源评估") return null;
+            return (
+              <button
+                key={s}
+                className={`nav-item ${page === i ? "active" : ""}`}
+                onClick={() => go(i)}
+                aria-current={page === i ? "page" : undefined}
+              >
+                <Icon name={icons[i]} />
+                {s}
+                {page === i && <span className="nav-dot" />}
+              </button>
+            );
+          })}
         </nav>
-        <div className="sidebar-note">
-          <span className="small-icon">
-            <Icon name="shield" />
-          </span>
-          <strong>让每一步分析有迹可循</strong>
-          <p>
-            从原始数据到工程结论，
-            <br />
-            构建属于你的风资源工作流。
-          </p>
-          <span className="version">界面预览 · v0.1</span>
-        </div>
+        <details className="sidebar-appearance">
+          <summary>
+            <span>外观主题</span>
+            <span className="appearance-current">
+              {themeOptions.find((t) => t.id === theme)?.label}
+            </span>
+          </summary>
+          <div
+            className="appearance-swatches"
+            role="group"
+            aria-label="界面配色方案"
+          >
+            {themeOptions.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`theme-chip ${theme === item.id ? "active" : ""}`}
+                onClick={() => setTheme(item.id)}
+                aria-pressed={theme === item.id}
+                title={`切换至${item.label}主题`}
+              >
+                <i style={{ background: item.swatch }} aria-hidden="true" />
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
+        </details>
         <button
           className="profile profile-edit"
           type="button"
@@ -656,30 +666,16 @@ function WorkspaceApp() {
           >
             ← 返回
           </button>
-          <span>
-            Aeolus Wra <span className="slash">/</span>{" "}
-            <strong>{sections[page]}</strong>
+          <span className="topbar-crumb">
+            <button type="button" className="crumb-home" onClick={() => go(0)}>
+              Aeolus Wra
+            </button>
+            <span className="slash">/</span> <strong>{sections[page]}</strong>
           </span>
           <div className="topbar-right">
-            <div
-              className="theme-switcher"
-              role="group"
-              aria-label="界面配色方案"
-            >
-              {themeOptions.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`theme-chip ${theme === item.id ? "active" : ""}`}
-                  onClick={() => setTheme(item.id)}
-                  aria-pressed={theme === item.id}
-                  title={`切换至${item.label}主题`}
-                >
-                  <i style={{ background: item.swatch }} aria-hidden="true" />
-                  <span>{item.label}</span>
-                </button>
-              ))}
-            </div>
+            {page !== 0 && page !== 5 && (
+              <span className="topbar-type-badge">{reportType}</span>
+            )}
             <span className="service">
               <i className={health === "分析服务已连接" ? "connected" : ""} />
               {health}
@@ -696,12 +692,10 @@ function WorkspaceApp() {
         <div className="content">
           <div className="page-heading">
             <div>
-              <div className="eyebrow">YOUR WIND, YOUR INSIGHT</div>
               <h1>{sections[page]}</h1>
-              <p>{subtitles[page]}</p>
             </div>
             <div className="heading-actions">
-              <span className="preview-badge">本机分析引擎 · V0.2</span>
+              <span className="preview-badge">本机分析引擎 · 原始文件只读</span>
               {page === 0 && (
                 <button className="primary" onClick={() => setModal(true)}>
                   <Icon name="plus" size={17} />
@@ -712,23 +706,14 @@ function WorkspaceApp() {
           </div>
           {page === 0 ? (
             <>
-              <section className="hero">
+              <section className="hero hero-compact">
                 <div className="hero-copy">
-                  <span className="hero-tag">
-                    <span /> 风的价值，从洞察开始
-                  </span>
-                  <h2>
-                    让每一缕风，
-                    <br />
-                    成为可见的可能。
-                  </h2>
+                  <h2>风资源分析与报告工作空间</h2>
                   <p>
-                    项目、数据、分析与成果，在一个空间自然衔接。
-                    <br />
-                    专注探索，让复杂的风资源分析变得井然有序。
+                    项目数据本机只读保留，计算快照与图表、Word 报告同源可追溯。
                   </p>
                   <button onClick={() => (current ? go(1) : setModal(true))}>
-                    开启分析工作流 <Icon name="arrow" size={17} />
+                    继续分析工作流 <Icon name="arrow" size={17} />
                   </button>
                 </div>
                 <div className="hero-cover" aria-hidden="true" />
@@ -786,7 +771,6 @@ function WorkspaceApp() {
                   <h2>
                     我的项目 <span>{projects.length}</span>
                   </h2>
-                  <p>有序组织，让每一次探索都有归处。</p>
                 </div>
                 <label className="search">
                   <Icon name="search" size={17} />
@@ -869,14 +853,51 @@ function WorkspaceApp() {
                             </div>
                           </div>
                         </button>
-                        <button
-                          type="button"
-                          className="project-delete"
-                          aria-label={`删除项目 ${p.name}`}
-                          onClick={() => setDeleteCandidate(p)}
-                        >
-                          删除
-                        </button>
+                        <details className="project-more">
+                          <summary
+                            aria-label={`项目 ${p.name} 更多操作`}
+                            title="更多操作"
+                          >
+                            ···
+                          </summary>
+                          <div className="project-more-menu">
+                            {reportTypes
+                              .filter((choice) => choice !== p.type)
+                              .map((choice) => (
+                                <button
+                                  key={choice}
+                                  type="button"
+                                  onClick={(event) => {
+                                    setProjects((previous) =>
+                                      previous.map((item) =>
+                                        item.id === p.id
+                                          ? { ...item, type: choice }
+                                          : item,
+                                      ),
+                                    );
+                                    event.currentTarget
+                                      .closest("details")
+                                      ?.removeAttribute("open");
+                                  }}
+                                >
+                                  切换为「{choice}」
+                                </button>
+                              ))}
+                            <button
+                              type="button"
+                              className="project-more-danger"
+                              aria-label={`删除项目 ${p.name}`}
+                              onClick={(event) => {
+                                event.currentTarget
+                                  .closest("details")
+                                  ?.removeAttribute("open");
+                                setDeleteCandidate(p);
+                              }}
+                            >
+                              删除项目
+                            </button>
+                          </div>
+                        </details>
                       </article>
                     );
                   })}
@@ -929,35 +950,27 @@ function WorkspaceApp() {
                   </span>
                 </div>
               )}
-              <fieldset className="ww-panel ww-report-type-picker">
-                <legend>报告类型</legend>
-                <div className="ww-report-actions">
-                  {reportTypes.map((choice) => (
-                    <label key={choice}>
-                      <input
-                        type="radio"
-                        name="workspace-report-type"
-                        checked={reportType === choice}
-                        onChange={() => {
-                          if (current) {
-                            setProjects((previous) =>
-                              previous.map((p) =>
-                                p.id === current.id
-                                  ? { ...p, type: choice }
-                                  : p,
-                              ),
-                            );
-                          } else {
-                            setDraftReportType(choice);
-                          }
-                        }}
-                      />
-                      {choice}
-                    </label>
-                  ))}
-                </div>
-                {reportType === engineeringReport &&
-                  hasBothEngineeringHistories && (
+              {!current && (
+                <fieldset className="ww-panel ww-report-type-picker">
+                  <legend>临时工作区类型</legend>
+                  <div className="ww-report-actions">
+                    {reportTypes.map((choice) => (
+                      <label key={choice}>
+                        <input
+                          type="radio"
+                          name="workspace-report-type"
+                          checked={reportType === choice}
+                          onChange={() => setDraftReportType(choice)}
+                        />
+                        {choice}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
+              {reportType === engineeringReport &&
+                hasBothEngineeringHistories && (
+                  <div className="ww-panel ww-report-type-picker">
                     <label className="field">
                       历史资料来源
                       <select
@@ -990,8 +1003,8 @@ function WorkspaceApp() {
                         <option value="initial">原初设资料</option>
                       </select>
                     </label>
-                  )}
-              </fieldset>
+                  </div>
+                )}
               {reportType === "风资源评估" && page <= 3 && (
                 <MesoscaleWorkspace
                   key={current?.id ?? "draft"}

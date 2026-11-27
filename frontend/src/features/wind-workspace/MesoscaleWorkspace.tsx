@@ -845,23 +845,47 @@ export default function MesoscaleWorkspace({
               role="tablist"
               aria-label="资源评估配置"
             >
-              {tabs.map((title, index) => (
-                <button
-                  key={title}
-                  type="button"
-                  role="tab"
-                  id={"assessment-tab-" + index}
-                  aria-controls="assessment-panel"
-                  aria-selected={tab === index}
-                  className={tab === index ? "active" : ""}
-                  onClick={() => {
-                    setTab(index);
-                    setError("");
-                  }}
-                >
-                  {title}
-                </button>
-              ))}
+              {tabs.map((title, index) => {
+                const dotState =
+                  index === 0
+                    ? source?.year
+                      ? "done"
+                      : "warn"
+                    : index === 1
+                      ? state.runId && !runOutdated
+                        ? "done"
+                        : source?.year && !canRun
+                          ? "warn"
+                          : ""
+                      : source?.year
+                        ? "done"
+                        : "";
+                return (
+                  <button
+                    key={title}
+                    type="button"
+                    role="tab"
+                    id={"assessment-tab-" + index}
+                    aria-controls="assessment-panel"
+                    aria-selected={tab === index}
+                    className={tab === index ? "active" : ""}
+                    onClick={() => {
+                      setTab(index);
+                      setError("");
+                    }}
+                  >
+                    <span>
+                      {index + 1}. {title}
+                    </span>
+                    {dotState && (
+                      <i
+                        className={`ww-step-dot ww-step-dot-${dotState}`}
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </div>
           <section
@@ -873,9 +897,16 @@ export default function MesoscaleWorkspace({
             {tab === 0 && (
               <div className="ww-assessment-upload-section">
                 <div className="ww-assessment-upload-grid">
-                  <div className="ww-upload-card">
-                    <label className="field">
-                      <strong>测风数据</strong>
+                  <div
+                    className={`ww-dropzone ${source ? "is-loaded" : ""}`}
+                    onDragOver={(event) => event.preventDefault()}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      const file = event.dataTransfer.files?.[0];
+                      void upload(file, "source");
+                    }}
+                  >
+                    <label className="ww-dropzone-trigger">
                       <input
                         type="file"
                         accept=".txt"
@@ -886,18 +917,42 @@ export default function MesoscaleWorkspace({
                           void upload(file, "source");
                         }}
                       />
-                    </label>
-                    {source && (
-                      <div className="ww-upload-card-meta">
-                        <div>
-                          <span>{source.name}</span>
+                      {source ? (
+                        <div className="ww-upload-card-meta">
+                          <div>
+                            <strong>{source.name}</strong>
+                            <div className="ww-file-tags">
+                              <span className="ww-file-tag">
+                                {source.height} m
+                              </span>
+                              <span className="ww-file-tag">
+                                {source.interval_minutes === 10
+                                  ? "10 min"
+                                  : "1 h"}
+                              </span>
+                              <span className="ww-file-tag">
+                                {source.first.slice(0, 10)} 至{" "}
+                                {source.last.slice(0, 10)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="ww-dropzone-empty">
+                          <span className="ww-dropzone-badge">测风数据</span>
+                          <strong>拖拽或点击上传中尺度 TXT</strong>
                           <small>
-                            {source.height} m ·{" "}
-                            {source.interval_minutes === 10 ? "10 min" : "1 h"}{" "}
-                            · {source.first.slice(0, 10)} 至{" "}
-                            {source.last.slice(0, 10)}
+                            支持 ERA5 / 格林威治 1 h 或 10 min
+                            序列，自动识别高度与坐标
                           </small>
                         </div>
+                      )}
+                    </label>
+                    {source && (
+                      <div className="ww-dropzone-actions">
+                        <span className="ww-inline-note">
+                          点击文件名区域可重新替换
+                        </span>
                         <button
                           type="button"
                           className="ww-button project-delete-confirm"
@@ -915,9 +970,16 @@ export default function MesoscaleWorkspace({
                     )}
                   </div>
 
-                  <div className="ww-upload-card">
-                    <label className="field">
-                      <strong>发电量计算表</strong>
+                  <div
+                    className={`ww-dropzone ${state.energy ? "is-loaded" : ""}`}
+                    onDragOver={(event) => event.preventDefault()}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      const file = event.dataTransfer.files?.[0];
+                      void upload(file, "energy");
+                    }}
+                  >
+                    <label className="ww-dropzone-trigger">
                       <input
                         type="file"
                         accept=".xlsx,.csv,.tsv,.txt"
@@ -928,12 +990,34 @@ export default function MesoscaleWorkspace({
                           void upload(file, "energy");
                         }}
                       />
+                      {state.energy ? (
+                        <div className="ww-upload-card-meta">
+                          <div>
+                            <strong>{state.energy.name}</strong>
+                            <div className="ww-file-tags">
+                              <span className="ww-file-tag">
+                                发电量计算表已就绪
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="ww-dropzone-empty">
+                          <span className="ww-dropzone-badge">
+                            发电量计算表（选填）
+                          </span>
+                          <strong>拖拽或点击上传 XLSX / CSV / TSV</strong>
+                          <small>
+                            用于自动计算场址年上网电量与等效利用小时
+                          </small>
+                        </div>
+                      )}
                     </label>
                     {state.energy && (
-                      <div className="ww-upload-card-meta">
-                        <div>
-                          <span>{state.energy.name}</span>
-                        </div>
+                      <div className="ww-dropzone-actions">
+                        <span className="ww-inline-note">
+                          点击文件名区域可重新替换
+                        </span>
                         <button
                           type="button"
                           className="ww-button"
@@ -1768,9 +1852,36 @@ export default function MesoscaleWorkspace({
                 </p>
               )}
             {resultError ? (
-              <p role="alert">{resultError}</p>
+              <div className="ww-assessment-empty">
+                <p role="alert">{resultError}</p>
+                <button
+                  className="ww-button primary"
+                  type="button"
+                  onClick={() => {
+                    setTab(1);
+                    onNavigate(1);
+                  }}
+                >
+                  前往风资源分析
+                </button>
+              </div>
             ) : !state.runId ? (
-              <p className="ww-inline-note">完成风资源分析后查看结果。</p>
+              <div className="ww-assessment-empty">
+                <strong>0 / {shown.length} 组成果可用</strong>
+                <p className="ww-inline-note">
+                  完成风资源分析配置并运行后，可在此查看全套图表与统计表。
+                </p>
+                <button
+                  className="ww-button primary"
+                  type="button"
+                  onClick={() => {
+                    setTab(1);
+                    onNavigate(1);
+                  }}
+                >
+                  前往风资源分析
+                </button>
+              </div>
             ) : !result ? (
               <p role="status">正在读取计算结果…</p>
             ) : !active ? (

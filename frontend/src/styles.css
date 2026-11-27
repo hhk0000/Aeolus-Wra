@@ -32,23 +32,6 @@
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
 }
-:root[data-theme="mint"] {
-  --ui-canvas: #f7fbfa;
-  --ui-canvas-end: #e6f5f1;
-  --ui-soft: #eff8f5;
-  --ui-line: #d6e7e2;
-  --ui-ink: #1b2d2a;
-  --ui-muted: #526964;
-  --ui-sage: #2f9e88;
-  --ui-sage-deep: #217665;
-  --ui-sage-soft: #ddf3ec;
-  --ui-focus: #7fd0bf;
-  --ui-illustration-tint: #b9ede0;
-  --ui-on-sage: #0b201c;
-  --ui-brand-gradient: linear-gradient(140deg, #8fe0cf, #2f9e88);
-  --ui-banner-gradient: linear-gradient(110deg, #e1f4ee, #edf8f5);
-  --ui-glass: rgb(248 253 251 / 88%);
-}
 :root[data-theme="ocean"] {
   --ui-canvas: #f7fafc;
   --ui-canvas-end: #e6f2f8;
@@ -72,22 +55,29 @@
   --ui-shadow-overlay:
     0 4px 10px rgb(26 50 68 / 12%), 0 24px 50px -12px rgb(26 50 68 / 32%);
 }
-:root[data-theme="pine"] {
-  --ui-canvas: #f5f8f6;
-  --ui-canvas-end: #e3ece6;
-  --ui-soft: #eaf1ec;
-  --ui-line: #cddbd1;
-  --ui-ink: #18261f;
-  --ui-muted: #4b5f53;
-  --ui-sage: #266347;
-  --ui-sage-deep: #1b4b34;
-  --ui-sage-soft: #dcebe2;
-  --ui-focus: #6db391;
-  --ui-illustration-tint: #bfdccc;
+:root[data-theme="workbench"] {
+  --ui-canvas: #f5f7f7;
+  --ui-canvas-end: #edf2f2;
+  --ui-paper: #ffffff;
+  --ui-soft: #edf2f2;
+  --ui-line: #d8e0e2;
+  --ui-control-border: #85969d;
+  --ui-ink: #142128;
+  --ui-muted: #45565d;
+  --ui-sage: #14665d;
+  --ui-sage-deep: #0f5049;
+  --ui-sage-soft: #dcfaf4;
+  --ui-on-selected: #11534b;
+  --ui-focus: #176da0;
+  --ui-illustration-tint: #cfeee8;
   --ui-on-sage: #ffffff;
-  --ui-brand-gradient: linear-gradient(140deg, #62a884, #266347);
-  --ui-banner-gradient: linear-gradient(110deg, #dfece4, #ebf3ee);
-  --ui-glass: rgb(246 250 247 / 89%);
+  --ui-brand-gradient: linear-gradient(140deg, #14665d, #0f5049);
+  --ui-banner-gradient: linear-gradient(110deg, #edf2f2, #f5f7f7);
+  --ui-glass: rgb(255 255 255 / 94%);
+  --ui-shadow-card: 0 1px 2px rgb(20 33 40 / 5%);
+  --ui-shadow-raised: 0 4px 12px rgb(20 33 40 / 8%);
+  --ui-shadow-overlay: 0 8px 24px rgb(20 33 40 / 12%);
+  --theme-accent: #14665d;
 }
 * {
   box-sizing: border-box;
@@ -2034,10 +2024,11 @@ p {
 
 /* Unified engineering polish: neutral cool-white canvas, high-contrast muted/disabled, compact hero, sidebar appearance, project more menu */
 :root {
+  --ui-canvas: #f5f7f9;
   --ui-muted: #5e7068;
 }
 body {
-  background: #f5f7f9;
+  background: var(--ui-canvas);
 }
 .topbar-crumb {
   display: inline-flex;
@@ -2184,4 +2175,69 @@ button:disabled {
   background: #eef2f5;
   border-color: #cbd5dd;
   color: #5c6c78;
+}
+
+/* Minimalist Workbench theme (极简工作台 UI 风格与配色规范) */
+:root[data-theme="workbench"] .sidebar {
+  background: #edf2f2;
+  border-right: 1px solid #d8e0e2;
+}
+:root[data-theme="workbench"] .topbar {
+  background: #ffffff;
+  border-bottom: 1px solid #d8e0e2;
+}
+:root[data-theme="workbench"] .nav-item {
+  border-radius: 8px;
+}
+:root[data-theme="workbench"] .nav-item:hover {
+  background: rgb(20 102 93 / 7%);
+}
+:root[data-theme="workbench"] .nav-item.active {
+  background: #dcfaf4;
+  color: #11534b;
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 #14665d;
+}
+:root[data-theme="workbench"] .nav-item.active .nav-dot {
+  background: #14665d;
+}
+:root[data-theme="workbench"] .primary,
+:root[data-theme="workbench"] .ww-button-primary {
+  background: #14665d;
+  color: #ffffff;
+  border-color: transparent;
+  border-radius: 8px;
+}
+:root[data-theme="workbench"] .primary:hover:not(:disabled),
+:root[data-theme="workbench"] .ww-button-primary:hover:not(:disabled) {
+  background: #0f5049;
+}
+:root[data-theme="workbench"] .ww-button:disabled,
+:root[data-theme="workbench"] button:disabled {
+  background: #edf2f2;
+  border-color: #d8e0e2;
+  color: #647479;
+}
+:root[data-theme="workbench"] button:focus-visible,
+:root[data-theme="workbench"] a:focus-visible,
+:root[data-theme="workbench"] input:focus-visible,
+:root[data-theme="workbench"] select:focus-visible {
+  outline: 2px solid #176da0;
+  outline-offset: 2px;
+}
+:root[data-theme="workbench"] .ww-primary-tabs button.active {
+  background: #dcfaf4;
+  color: #11534b;
+  border-color: #b7ebe0;
+  box-shadow: inset 3px 0 0 #14665d;
+}
+:root[data-theme="workbench"] .ww-form-row input[type="text"],
+:root[data-theme="workbench"] .ww-form-row input[type="number"],
+:root[data-theme="workbench"] .ww-form-row select {
+  border-color: #85969d;
+}
+:root[data-theme="workbench"] .ww-form-row input[type="text"]:focus,
+:root[data-theme="workbench"] .ww-form-row input[type="number"]:focus,
+:root[data-theme="workbench"] .ww-form-row select:focus {
+  border-color: #176da0;
 }

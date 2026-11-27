@@ -29,12 +29,15 @@ export function excelSvgProps() {
 
 export const windAxes = ["mean_speed", "power_density"] as const;
 const powerAxisIntervals = 10;
+const powerAxisTotalIntervals = powerAxisIntervals + 1;
 
 export function windAxisMaximum(field: string, maximum: number) {
   if (field === "power_density") {
-    return Math.max(1, Math.ceil(maximum / 100)) * 100;
+    const base = Math.max(1, Math.ceil(maximum / 100)) * 100;
+    const step = Math.max(10, base / powerAxisIntervals);
+    return base + step;
   }
-  return field === "mean_speed" ? Math.max(1, Math.ceil(maximum)) : maximum;
+  return field === "mean_speed" ? Math.max(1, Math.ceil(maximum)) + 1 : maximum;
 }
 
 export function windAxisStep(
@@ -42,15 +45,17 @@ export function windAxisStep(
   maximum: number,
 ) {
   return field === "power_density"
-    ? Math.max(10, maximum / powerAxisIntervals)
+    ? Math.max(10, maximum / powerAxisTotalIntervals)
     : 1;
 }
 
 export const frequencyTickStep = 2;
 
 export function frequencyAxisMaximum(maximum: number) {
-  return Math.max(
-    frequencyTickStep,
-    Math.ceil(maximum / frequencyTickStep) * frequencyTickStep,
+  return (
+    Math.max(
+      frequencyTickStep,
+      Math.ceil(maximum / frequencyTickStep) * frequencyTickStep,
+    ) + frequencyTickStep
   );
 }

@@ -77,6 +77,7 @@ type Assessment = {
   lon: string;
   alt: string;
   runId?: string;
+  hasAnalyzed?: boolean;
   weibullMethod?: WeibullMethod;
   analysisYear?: number;
   hidden: string[];
@@ -198,6 +199,7 @@ type Result = {
 
 type Template = { id: string; version: string; title: string };
 
+const REQUIRED_CALCULATION_VERSION = 3;
 const tabs = ["数据资料", "风资源分析", "长期参考"];
 const titles = [
   "风速和风功率密度月变化图",
@@ -276,6 +278,10 @@ export default function MesoscaleWorkspace({
   }>();
   const [error, setError] = useState("");
   const [resultError, setResultError] = useState("");
+  const [runMeta, setRunMeta] = useState<{
+    id: string;
+    version: number;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const removeDialog = useRef<HTMLDialogElement>(null);
 
@@ -482,7 +488,7 @@ export default function MesoscaleWorkspace({
   }, [sourceId, needsSourceRefresh, needsAnalysisMetadata]);
 
   useEffect(() => {
-    if (page !== 2 || !state.runId) return;
+    if ((page !== 2 && page !== 3) || !state.runId) return;
     const controller = new AbortController();
     const runId = state.runId;
     void api<Result>(
@@ -492,9 +498,13 @@ export default function MesoscaleWorkspace({
     )
       .then((saved) => {
         if (controller.signal.aborted) return;
-        if (saved.calculation_version === undefined) {
+        const version = saved.calculation_version ?? 0;
+        setRunMeta({ id: runId, version });
+        if (version < REQUIRED_CALCULATION_VERSION) {
           setResult(undefined);
-          setResultError("该成果由旧版计算生成，请回到分析配置重新分析。");
+          setResultError(
+            "当前成果为旧版计算结果，请返回「风资源分析」重新计算后再查看或导出。",
+          );
           return;
         }
         setResultError("");
@@ -579,6 +589,64 @@ export default function MesoscaleWorkspace({
     (pressureOverride === undefined ||
       (Number.isFinite(pressureOverride) && pressureOverride > 0));
 
+  const hubDensityInvalid =
+    (needsExtrapolation && hubDensity === undefined) ||
+    (hubDensity !== undefined &&
+      (!Number.isFinite(hubDensity) || hubDensity <= 0 || hubDensity >= 3));
+  const c1Invalid =
+    !!state.thunderstorm &&
+    (!state.thunderstormC1?.trim() || !Number.isFinite(c1) || c1 <= 0);
+  const c2Invalid =
+    !!state.thunderstorm &&
+    (!state.thunderstormC2?.trim() || !Number.isFinite(c2));
+  const stormReason = !state.thunderstorm
+    ? ""
+    : !stormSource
+      ? `当前主资料为 ${source?.interval_minutes === 10 ? "10 min" : "非 1 h"} 步长，请先上传与源层同高（${source?.height ?? "—"} m）的 1 h TXT`
+      : stormSource.interval_minutes !== 60
+        ? "五日雷暴法要求 1 h 步长资料"
+        : stormSource.height !== source?.height
+          ? `1 h 资料高度（${stormSource.height} m）与源风速层（${source?.height} m）不一致`
+          : stormYears.length === 0
+            ? "当前 1 h 资料没有 100% 完整的自然年，暂不可启用"
+            : stormYear === undefined
+              ? "请选择一个完整自然年"
+              : !stormYears.includes(stormYear)
+                ? `${stormYear} 年存在缺测（要求整年 1 h 无缺测），请更换完整年或取消勾选`
+                : c1Invalid || c2Invalid
+                  ? "请填写系数 C₁（>0）和 C₂"
+                  : "";
+  const runVersion =
+    state.runId && runMeta?.id === state.runId ? runMeta.version : null;
+  const runOutdated =
+    !!state.runId &&
+    runVersion !== null &&
+    runVersion < REQUIRED_CALCULATION_VERSION;
+  const missingRunItems: string[] = [];
+  if (source?.year) {
+    if (!Number.isFinite(density) || density <= 0 || density >= 3) {
+      missingRunItems.push("中尺度数据空气密度（0–3）");
+    }
+    if (
+      needsExtrapolation &&
+      (windShear === undefined ||
+        !Number.isFinite(windShear) ||
+        windShear < -1 ||
+        windShear > 2)
+    ) {
+      missingRunItems.push("风切变指数");
+    }
+    if (hubDensityInvalid) {
+      missingRunItems.push("轮毂高度处空气密度（0–3）");
+    }
+    if (!Number.isFinite(multiplier) || multiplier <= 0) {
+      missingRunItems.push("平均风速倍数");
+    }
+    if (state.thunderstorm && !stormReady) {
+      missingRunItems.push("五日雷暴法参数/完整 1 h 年");
+    }
+  }
+
   const templateUrl =
     template &&
     "/api/v1/reports/templates/" + template.id + "/" + template.version;
@@ -595,6 +663,7 @@ export default function MesoscaleWorkspace({
     change({
       source: undefined,
       runId: undefined,
+      hasAnalyzed: false,
       analysisYear: undefined,
       density: "",
       hubHeight: undefined,
@@ -695,6 +764,7 @@ export default function MesoscaleWorkspace({
       setResultError("");
       change({
         runId: run.id,
+        hasAnalyzed: true,
         factor: combinedFactorText,
         weibullMethod: undefined,
       });
@@ -1178,16 +1248,24 @@ export default function MesoscaleWorkspace({
                       </small>
                     </label>
                     <label>
-                      轮毂高度处空气密度（kg/m³）
+                      <span className="ww-field-label-row">
+                        <span>轮毂高度处空气密度（kg/m³）</span>
+                        {needsExtrapolation && (
+                          <span className="ww-required-tag">必填</span>
+                        )}
+                      </span>
                       <input
                         type="number"
                         step="any"
+                        min="0.001"
+                        max="2.999"
                         required={needsExtrapolation}
+                        aria-invalid={hubDensityInvalid ? "true" : undefined}
                         value={hubDensityText}
                         placeholder={
                           needsExtrapolation
-                            ? "请填写轮毂高度空气密度"
-                            : densityText
+                            ? "异高必填，如 1.180"
+                            : densityText || "同高可留空"
                         }
                         onChange={(event) => {
                           setResult(undefined);
@@ -1197,10 +1275,20 @@ export default function MesoscaleWorkspace({
                           });
                         }}
                       />
-                      <small className="ww-inline-note">
-                        {needsExtrapolation
-                          ? "采用手填轮毂高度空气密度"
-                          : "留空时采用同高的中尺度空气密度"}
+                      <small
+                        className={
+                          hubDensityInvalid
+                            ? "ww-inline-note ww-inline-warn"
+                            : "ww-inline-note"
+                        }
+                      >
+                        {hubDensityInvalid
+                          ? needsExtrapolation
+                            ? `轮毂高度与源层（${source?.height} m）不同，已暂停等温推算，请手填（0–3 kg/m³）`
+                            : "空气密度须在 0–3 kg/m³ 之间"
+                          : needsExtrapolation
+                            ? "采用手填轮毂高度空气密度（已暂停等温推算）"
+                            : `同高选填，留空默认采用中尺度空气密度${densityText ? `（${densityText} kg/m³）` : ""}`}
                       </small>
                     </label>
                   </div>
@@ -1263,6 +1351,18 @@ export default function MesoscaleWorkspace({
                       </label>
                       {state.thunderstorm && (
                         <div className="ww-thunderstorm-params">
+                          <p
+                            className={
+                              stormReady
+                                ? "ww-storm-status ww-storm-ready"
+                                : "ww-storm-status ww-storm-pending"
+                            }
+                            role="status"
+                          >
+                            {stormReady
+                              ? `已就绪 · 采用 ${stormYear} 年完整 1 h 序列参与 3 方法比选`
+                              : stormReason}
+                          </p>
                           {source?.interval_minutes !== 60 && (
                             <label>
                               上传同高的 1 h 风速 TXT
@@ -1279,12 +1379,6 @@ export default function MesoscaleWorkspace({
                               {stormSource && <small>{stormSource.name}</small>}
                             </label>
                           )}
-                          {stormSource &&
-                            stormSource.height !== source?.height && (
-                              <p className="ww-error">
-                                1 h 资料的风速层须与中尺度源风速层同高。
-                              </p>
-                            )}
                           {combinedWindow && (
                             <label>
                               计算年
@@ -1309,10 +1403,15 @@ export default function MesoscaleWorkspace({
                             </label>
                           )}
                           <label>
-                            系数 C₁
+                            <span className="ww-field-label-row">
+                              <span>系数 C₁</span>
+                              <span className="ww-required-tag">必填</span>
+                            </span>
                             <input
                               type="number"
                               step="any"
+                              aria-invalid={c1Invalid ? "true" : undefined}
+                              placeholder="> 0，如 1.189"
                               value={state.thunderstormC1 ?? ""}
                               onChange={(event) =>
                                 change({
@@ -1323,10 +1422,15 @@ export default function MesoscaleWorkspace({
                             />
                           </label>
                           <label>
-                            系数 C₂
+                            <span className="ww-field-label-row">
+                              <span>系数 C₂</span>
+                              <span className="ww-required-tag">必填</span>
+                            </span>
                             <input
                               type="number"
                               step="any"
+                              aria-invalid={c2Invalid ? "true" : undefined}
+                              placeholder="如 0.556"
                               value={state.thunderstormC2 ?? ""}
                               onChange={(event) =>
                                 change({
@@ -1435,6 +1539,12 @@ export default function MesoscaleWorkspace({
                       ))}
                     </div>
                   </details>
+
+                  {missingRunItems.length > 0 && (
+                    <p className="ww-inline-note ww-inline-warn" role="status">
+                      待完善：{missingRunItems.join("、")}
+                    </p>
+                  )}
 
                   <div className="ww-report-actions">
                     <button
@@ -1835,29 +1945,44 @@ export default function MesoscaleWorkspace({
         </div>
       )}
 
-      {!state.runId && (
+      {runOutdated ? (
+        <div className="ww-recalc-banner" role="status">
+          当前成果由旧版计算生成（v{runVersion ?? 0}，不含最新 1 h
+          雷暴法或手填轮毂密度口径），请返回「风资源分析」重新计算后再导出。
+        </div>
+      ) : !state.runId && state.hasAnalyzed ? (
+        <div className="ww-recalc-banner" role="status">
+          分析配置已修改，当前成果已失效，请重新运行风资源分析后再生成报告。
+        </div>
+      ) : !state.runId ? (
         <p className="ww-inline-note">
           请先在「风资源分析」完成配置并运行分析。
         </p>
-      )}
+      ) : null}
       <div className="ww-report-actions">
         <button
           className="ww-button primary"
           type="button"
-          disabled={!templateUrl || !state.runId || busy}
+          disabled={!templateUrl || !state.runId || runOutdated || busy}
           onClick={() => void download()}
         >
           {busy ? "正在生成报告…" : "生成 Word 评估报告"}
         </button>
         <button
-          className="ww-button"
+          className={
+            runOutdated || (!state.runId && state.hasAnalyzed)
+              ? "ww-button primary"
+              : "ww-button"
+          }
           type="button"
           onClick={() => {
             setTab(1);
             onNavigate(1);
           }}
         >
-          调整分析配置
+          {runOutdated || (!state.runId && state.hasAnalyzed)
+            ? "返回重新分析"
+            : "调整分析配置"}
         </button>
       </div>
       {errorNotice}

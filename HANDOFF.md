@@ -8,6 +8,10 @@
 
 Gemini、Codex、DSH 接手风资源评估前先读 [开发前置条件与交接](docs/WIND_ASSESSMENT_HANDOFF.md)，核对规则、原因与例外。每轮交付一份独立接续文档，格式见 [协作交接文档模板](docs/COLLABORATION.md#交接文档模板)。以下按时间保留历史记录。
 
+## 2026-11-27 评估界面必填提示、雷暴法状态与重算校验
+
+- 补齐异高轮毂密度行内必填/越界提示、五日雷暴法 1 h 启用条件实时状态条、配置缺项汇总及 `calculation_version < 3` 旧成果与改配重算拦截（纯行内提示，无弹窗）。见 [本轮交接](docs/ASSESSMENT_GUI_PROMPTS_HANDOFF_20261127.md)。
+
 ## 2026-11-27 五日雷暴法和手填轮毂密度
 
 - 模板 1.3.5 含五日雷暴法。启用后用 1 h 资料计算并参与比选，异高度采用手填轮毂密度。见 [本轮交接](docs/ASSESSMENT_HOURLY_STORM_HANDOFF_20261127.md)。

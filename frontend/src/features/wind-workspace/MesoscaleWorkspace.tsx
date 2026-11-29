@@ -285,12 +285,6 @@ export default function MesoscaleWorkspace({
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const removeDialog = useRef<HTMLDialogElement>(null);
-  const reviewDialog = useRef<HTMLDialogElement>(null);
-  const [pendingReport, setPendingReport] = useState<{
-    file: Blob;
-    name: string;
-    review: { red: string[]; yellow: string[] };
-  }>();
 
   const source = state.source;
   const sourceId = source?.id;
@@ -790,16 +784,6 @@ export default function MesoscaleWorkspace({
     change({ analysisYear: year, runId: undefined });
   }
 
-  function confirmDownload() {
-    if (!pendingReport) return;
-    const href = URL.createObjectURL(pendingReport.file);
-    const anchor = document.createElement("a");
-    anchor.href = href;
-    anchor.download = pendingReport.name;
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(href), 30000);
-    reviewDialog.current?.close();
-  }
   async function download() {
     if (!templateUrl || !source || !state.runId || busy) return;
     setBusy(true);
@@ -826,7 +810,7 @@ export default function MesoscaleWorkspace({
       if (latText.trim()) form.set("lat", latText.trim());
       if (lonText.trim()) form.set("lon", lonText.trim());
       if (state.alt.trim()) form.set("alt", state.alt.trim());
-      const response = await fetch(templateUrl + "/export?review=1", {
+      const response = await fetch(templateUrl + "/export", {
         method: "POST",
         body: form,
       });
@@ -838,20 +822,15 @@ export default function MesoscaleWorkspace({
             : "无法生成报告，请检查分析配置。",
         );
       }
-      const reviewHeader = response.headers.get("X-Assessment-Review");
-      if (!reviewHeader) throw new Error("未取得复核清单，请重新生成报告。");
-      const review = JSON.parse(
-        new TextDecoder().decode(
-          Uint8Array.from(atob(reviewHeader), (c) => c.charCodeAt(0)),
-        ),
-      );
       const file = await response.blob();
-      setPendingReport({
-        file,
-        review,
-        name: project ? project + "风资源评估报告.docx" : "风资源评估报告.docx",
-      });
-      reviewDialog.current?.showModal();
+      const href = URL.createObjectURL(file);
+      const anchor = document.createElement("a");
+      anchor.href = href;
+      anchor.download = project
+        ? project + "风资源评估报告.docx"
+        : "风资源评估报告.docx";
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(href), 30000);
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -2185,60 +2164,6 @@ export default function MesoscaleWorkspace({
           请先在「风资源分析」完成配置并运行分析。
         </p>
       ) : null}
-      <dialog
-        ref={reviewDialog}
-        className="modal ww-concurrent-task-dialog ww-assessment-review"
-        aria-labelledby="assessment-review-title"
-        onClose={() => setPendingReport(undefined)}
-      >
-        <h2 id="assessment-review-title">需人工修改／复核项清单</h2>
-        {pendingReport && (
-          <div className="ww-assessment-review-list">
-            {pendingReport.review.red.length > 0 && (
-              <section>
-                <h3>红色待填 · 必须人工补全</h3>
-                <ul>
-                  {pendingReport.review.red.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-              </section>
-            )}
-            {pendingReport.review.yellow.length > 0 && (
-              <section className="ww-review-yellow">
-                <h3>黄色待人工确认或替换</h3>
-                <ul>
-                  {pendingReport.review.yellow.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-              </section>
-            )}
-            {!pendingReport.review.red.length &&
-              !pendingReport.review.yellow.length && (
-                <p>本次报告没有标记的待填或待复核项。</p>
-              )}
-          </div>
-        )}
-        <div className="project-delete-actions">
-          <button
-            className="ww-button"
-            type="button"
-            autoFocus
-            onClick={() => reviewDialog.current?.close()}
-          >
-            取消返回
-          </button>
-          <button
-            className="ww-button primary"
-            type="button"
-            disabled={!pendingReport}
-            onClick={confirmDownload}
-          >
-            已知悉，继续导出 Word
-          </button>
-        </div>
-      </dialog>
       <div className="ww-report-actions">
         <button
           className="ww-button primary"

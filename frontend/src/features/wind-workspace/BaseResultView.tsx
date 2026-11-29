@@ -671,7 +671,7 @@ export function CartesianPlot({
                   size={axisSize}
                   width={w}
                   height={h}
-                  label={`${String(m.years)} 年中尺度均值 ${Number(m.mean_speed).toFixed(3)} m/s`}
+                  label={`${String(m.years ?? rows.length)} 年中尺度均值 ${Number(m.mean_speed).toFixed(3)} m/s`}
                 />
               )}
             </g>

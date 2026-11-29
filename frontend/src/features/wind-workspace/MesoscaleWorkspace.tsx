@@ -1722,7 +1722,12 @@ export default function MesoscaleWorkspace({
                             }),
                           )}
                           outputId="reference-years"
-                          means={[{ mean_speed: source.mean_speed }]}
+                          means={[
+                            {
+                              years: windowYears,
+                              mean_speed: source.mean_speed,
+                            },
+                          ]}
                           showMeanLabel
                           selectedAnnualYear={analysisYear}
                         />

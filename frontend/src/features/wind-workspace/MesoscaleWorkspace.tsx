@@ -784,10 +784,50 @@ export default function MesoscaleWorkspace({
     change({ analysisYear: year, runId: undefined });
   }
 
+  const [savedNotice, setSavedNotice] = useState("");
   async function download() {
     if (!templateUrl || !source || !state.runId || busy) return;
+    const defaultName = project
+      ? project + "风资源评估报告.docx"
+      : "风资源评估报告.docx";
+    type SavePickerWindow = Window & {
+      showSaveFilePicker?: (options?: {
+        suggestedName?: string;
+        types?: { description?: string; accept: Record<string, string[]> }[];
+      }) => Promise<{
+        name: string;
+        createWritable: () => Promise<{
+          write: (data: Blob) => Promise<void>;
+          close: () => Promise<void>;
+        }>;
+      }>;
+    };
+    const picker = (window as SavePickerWindow).showSaveFilePicker;
+    let fileHandle: Awaited<
+      ReturnType<NonNullable<SavePickerWindow["showSaveFilePicker"]>>
+    > | null = null;
+    if (picker) {
+      try {
+        fileHandle = await picker({
+          suggestedName: defaultName,
+          types: [
+            {
+              description: "Word 文档",
+              accept: {
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+                  [".docx"],
+              },
+            },
+          ],
+        });
+      } catch (cause) {
+        if ((cause as DOMException)?.name === "AbortError") return;
+        fileHandle = null;
+      }
+    }
     setBusy(true);
     setError("");
+    setSavedNotice("");
     try {
       const form = new FormData();
       form.set("source_id", source.id);
@@ -823,14 +863,20 @@ export default function MesoscaleWorkspace({
         );
       }
       const file = await response.blob();
-      const href = URL.createObjectURL(file);
-      const anchor = document.createElement("a");
-      anchor.href = href;
-      anchor.download = project
-        ? project + "风资源评估报告.docx"
-        : "风资源评估报告.docx";
-      anchor.click();
-      setTimeout(() => URL.revokeObjectURL(href), 30000);
+      if (fileHandle) {
+        const writable = await fileHandle.createWritable();
+        await writable.write(file);
+        await writable.close();
+        setSavedNotice(`已保存：${fileHandle.name}`);
+      } else {
+        const href = URL.createObjectURL(file);
+        const anchor = document.createElement("a");
+        anchor.href = href;
+        anchor.download = defaultName;
+        anchor.click();
+        setTimeout(() => URL.revokeObjectURL(href), 30000);
+        setSavedNotice(`已导出：${defaultName}`);
+      }
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -2173,6 +2219,11 @@ export default function MesoscaleWorkspace({
         >
           {busy ? "正在生成报告…" : "生成 Word 评估报告"}
         </button>
+        {savedNotice && (
+          <span className="ww-inline-note" role="status">
+            {savedNotice}
+          </span>
+        )}
         <button
           className={
             runOutdated || (!state.runId && state.hasAnalyzed)

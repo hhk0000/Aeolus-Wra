@@ -1109,9 +1109,9 @@
 .ww-table-scroll {
   max-width: 100%;
   overflow: auto;
-  border: 1px solid #e5ece6;
-  border-radius: 8px;
-  margin: 15px 0;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  margin: 14px 0;
 }
 .ww-result-table,
 .ww-mapping-table {
@@ -2921,8 +2921,22 @@
     flex: 0 0 auto;
   }
 }
+.ww-assessment .ww-assessment-plot {
+  width: 100%;
+  margin: 14px 0;
+  padding: 16px 20px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-paper);
+}
+.ww-assessment .ww-assessment-plot .ww-interactive-plot,
+.ww-assessment .ww-assessment-plot .ww-plot-figure {
+  max-width: 960px;
+  margin: 0 auto;
+}
 .ww-assessment .ww-assessment-table {
-  margin: 1.25rem 0;
+  width: 100%;
+  margin: 14px 0;
   background: var(--ui-paper);
 }
 .ww-assessment-table .ww-result-table {
@@ -3045,7 +3059,7 @@
   border-left: 1px solid #9aafa3;
 }
 .ww-assessment-longterm {
-  max-width: 920px;
+  width: 100%;
 }
 .ww-longterm-table th:nth-child(2),
 .ww-longterm-table td:nth-child(2),
@@ -3553,7 +3567,16 @@
 
 .ww-assessment-annual-chart {
   min-width: 0;
+  width: 100%;
   margin-block: 14px;
+  padding: 16px 20px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-paper);
+}
+.ww-assessment-annual-chart .ww-plot-figure {
+  max-width: 960px;
+  margin: 0 auto;
 }
 
 .ww-assessment-annual-chart h3 {

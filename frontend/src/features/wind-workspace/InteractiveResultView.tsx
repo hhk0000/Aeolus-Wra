@@ -138,17 +138,17 @@ export function Plot({
     (frequencyTop / frequencyTickStep) * (axisSize + 5) - 185,
   );
   const w = rose ? 900 : dualAxis ? 900 : 800,
-    h = rose ? 680 : dualAxis ? 540 : 340 + extraHeight,
-    L = dualAxis ? Math.max(90, 5 * axisSize + 12) : 65,
-    R = dualAxis ? w - Math.max(90, 4 * axisSize + 16) : 725,
+    h = rose ? 680 : dualAxis ? 468 : 340 + extraHeight,
+    L = dualAxis ? Math.max(64, 3.6 * axisSize + 14) : 65,
+    R = dualAxis ? w - Math.max(68, 3.8 * axisSize + 16) : 725,
     T = fitMethod
       ? Math.max(68, 4 * axisSize)
       : fit
         ? 54
         : dualAxis
-          ? 3 * axisSize + 24
+          ? 2 * axisSize + 22
           : 35,
-    B = dualAxis ? 440 : 275 + extraHeight;
+    B = dualAxis ? 406 : 275 + extraHeight;
   const cx = rose ? 450 : 400,
     cy = rose ? 310 : 165;
   const base = 80,
@@ -225,14 +225,13 @@ export function Plot({
   };
   return (
     <figure className="ww-interactive-plot">
-      <figcaption>{title}</figcaption>
       <div className="ww-plot-scroll">
         <svg
           viewBox={`0 0 ${w} ${h}`}
           role="img"
           aria-label={title}
           fontFamily={EXCEL.font}
-          fontWeight="700"
+          fontWeight="400"
           fontSize={textSize(13)}
           style={{
             width: `calc(${Math.max(1, Number(zoom) || 1) * 100}% * var(--ww-plot-scale, 1))`,
@@ -240,9 +239,11 @@ export function Plot({
           }}
         >
           <text
-            x={L}
-            y={dualAxis ? axisSize + 4 : 20}
-            fontSize={axisSize}
+            x={(L + R) / 2}
+            y={dualAxis ? axisSize + 2 : 20}
+            textAnchor="middle"
+            fontSize={textSize(12)}
+            fontWeight="600"
             fill={EXCEL.text}
           >
             {hover}
@@ -368,8 +369,8 @@ export function Plot({
                 width={R - L}
                 height={B - T}
                 fill="none"
-                stroke={EXCEL.axis}
-                strokeWidth="1"
+                stroke="#404040"
+                strokeWidth="1.1"
               />
               {dualAxis &&
                 rows.map((_, i) => (
@@ -379,8 +380,8 @@ export function Plot({
                     x2={x(i)}
                     y1={T}
                     y2={B}
-                    stroke={EXCEL.grid}
-                    strokeWidth="1"
+                    stroke="#e5e7eb"
+                    strokeWidth="0.8"
                   />
                 ))}
               {dualAxis ? (
@@ -475,7 +476,13 @@ export function Plot({
                           .join(" ")}
                         fill="none"
                         stroke={seriesColor(f, j)}
-                        strokeWidth={dualAxis ? 3 : EXCEL.lineWidth}
+                        strokeWidth={
+                          dualAxis
+                            ? rows.length > 16
+                              ? 2.2
+                              : 2.6
+                            : EXCEL.lineWidth
+                        }
                         strokeDasharray={
                           f === "power_density" ? "6 4" : undefined
                         }
@@ -490,19 +497,25 @@ export function Plot({
                             >
                               {j === 0 ? (
                                 <rect
-                                  x={x(i) - 7}
-                                  y={y(Number(r[f]), f) - 7}
-                                  width="14"
-                                  height="14"
+                                  x={x(i) - (rows.length > 16 ? 5 : 6.5)}
+                                  y={
+                                    y(Number(r[f]), f) -
+                                    (rows.length > 16 ? 5 : 6.5)
+                                  }
+                                  width={rows.length > 16 ? 10 : 13}
+                                  height={rows.length > 16 ? 10 : 13}
                                   transform={`rotate(45 ${x(i)} ${y(Number(r[f]), f)})`}
                                   fill={seriesColor(f, j)}
                                 />
                               ) : (
                                 <rect
-                                  x={x(i) - 5}
-                                  y={y(Number(r[f]), f) - 5}
-                                  width="10"
-                                  height="10"
+                                  x={x(i) - (rows.length > 16 ? 4 : 4.5)}
+                                  y={
+                                    y(Number(r[f]), f) -
+                                    (rows.length > 16 ? 4 : 4.5)
+                                  }
+                                  width={rows.length > 16 ? 8 : 9}
+                                  height={rows.length > 16 ? 8 : 9}
                                   fill={seriesColor(f, j)}
                                 />
                               )}
@@ -574,48 +587,64 @@ export function Plot({
             <>
               <text
                 x={(L + R) / 2}
-                y={h - 4}
+                y={dualAxis ? B + 46 : h - 4}
                 textAnchor="middle"
                 fontSize={textSize(13)}
-                fill={EXCEL.text}
+                fontWeight="600"
+                fill="#1f2937"
               >
                 {outputId === "monthly" || outputId === "density"
                   ? "月份"
                   : outputId === "hourly" || outputId === "monthly-hourly"
-                    ? "时段"
+                    ? "时段 (h)"
                     : outputId === "frequency"
-                      ? "风速区间"
+                      ? "风速区间 (m/s)"
                       : outputId === "turbulence"
                         ? "风速 (m/s)"
                         : outputId === "weibull"
-                          ? "风速(m/s)"
+                          ? "风速 (m/s)"
                           : ""}
               </text>
-              <text
-                transform={`translate(${dualAxis ? axisSize + 4 : 16} ${(T + B) / 2}) rotate(-90)`}
-                textAnchor="middle"
-                fontSize={textSize(13)}
-                fill={fields.length ? seriesColor(fields[0], 0) : EXCEL.text}
-              >
-                {frequencyAxis
-                  ? "风速频率（%）"
-                  : outputId === "turbulence"
-                    ? "湍流强度"
-                    : fields[0] === "mean_speed"
-                      ? "风速 (m/s)"
-                      : fields[0] === "power_density"
-                        ? "风功率密度 (W/m²)"
-                        : (names[fields[0]] ?? "")}
-              </text>
-              {dualAxis && (
+              {dualAxis ? (
+                <>
+                  <text
+                    x={L}
+                    y={T - 11}
+                    textAnchor="start"
+                    fontSize={axisSize}
+                    fontWeight="600"
+                    fill={seriesColor(fields[0], 0)}
+                  >
+                    风速 (m/s)
+                  </text>
+                  <text
+                    x={R}
+                    y={T - 11}
+                    textAnchor="end"
+                    fontSize={axisSize}
+                    fontWeight="600"
+                    fill={colors[1]}
+                  >
+                    风功率密度 (W/m²)
+                  </text>
+                </>
+              ) : (
                 <text
-                  x={w - 14}
-                  y={T - axisSize - 12}
-                  textAnchor="end"
-                  fontSize={axisSize}
-                  fill={colors[1]}
+                  transform={`translate(16 ${(T + B) / 2}) rotate(-90)`}
+                  textAnchor="middle"
+                  fontSize={textSize(13)}
+                  fontWeight="600"
+                  fill={fields.length ? seriesColor(fields[0], 0) : EXCEL.text}
                 >
-                  风功率密度 (W/m²)
+                  {frequencyAxis
+                    ? "风速频率 (%)"
+                    : outputId === "turbulence"
+                      ? "湍流强度"
+                      : fields[0] === "mean_speed"
+                        ? "风速 (m/s)"
+                        : fields[0] === "power_density"
+                          ? "风功率密度 (W/m²)"
+                          : (names[fields[0]] ?? "")}
                 </text>
               )}
             </>
@@ -653,6 +682,7 @@ export function Plot({
           </div>
         )}
       </div>
+      <figcaption className="ww-paper-caption">{title}</figcaption>
     </figure>
   );
 }

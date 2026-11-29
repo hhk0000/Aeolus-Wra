@@ -277,8 +277,11 @@ def natural_window(coverage):
     end = start = max(complete_years)
     while start - 1 in complete_years and end - start < 19:
         start -= 1
-    if 10 <= end - start + 1 < 20:
+    span = end - start + 1
+    if 10 <= span < 20:
         start = end - 9
+    elif 5 <= span < 10:
+        start = end - 4
     return start, end
 
 
@@ -303,7 +306,7 @@ def select_year(height, records, interval_minutes=None, coverage=None):
     avg = float(np.nanmean(v))
     if avg <= 0:
         raise CalculationError("资料期平均风速为零，无法选择分析年。")
-    idx = int(np.argmin(np.abs(np.array(annual) - avg))) if len(annual) >= 10 else len(annual) - 1
+    idx = int(np.argmin(np.abs(np.array(annual) - avg))) if len(annual) >= 5 else len(annual) - 1
     return height, times, v, d, years, start, annual, avg, start + idx, interval_minutes
 
 
@@ -313,7 +316,7 @@ def recommend_extreme_multiplier(raw, analysis_year=None):
     if analysis_year is not None and not start <= analysis_year <= end:
         raise CalculationError(f"分析年须在本次资料期（{start}–{end}年）内。")
     selected = suggested_year if analysis_year is None else analysis_year
-    samples = speed if 1 < len(annual) < 10 else speed[years == selected]
+    samples = speed if 1 < len(annual) < 5 else speed[years == selected]
     try:
         fit = fit_weibull(samples)
     except (CalculationError, ValueError):
@@ -457,7 +460,7 @@ def assessment_source(raw, speed_only=False, *, source_name=""):
         "start_year": start,
         "end_year": end,
         "window_years": len(annual),
-        "year_selection_enabled": len(annual) >= 10,
+        "year_selection_enabled": len(annual) >= 5,
         "density_period": period_mean(densities, start, end),
         "temperature_period": period_mean(temperatures, start, end),
         "coverage_error": None,
@@ -743,7 +746,7 @@ def build(
     short_window = window_years < 20
     if analysis_year is not None and not start <= analysis_year <= end:
         raise CalculationError(f"分析年须在本次资料期（{start}–{end}年）内。")
-    combined = 1 < window_years < 10
+    combined = 1 < window_years < 5
     if combined and analysis_year is not None:
         raise CalculationError("不足10年的已选资料按达标自然年合并分析。")
     year = recommended_year if analysis_year is None else analysis_year
@@ -1263,7 +1266,7 @@ def build(
     fields["上传表，现有数据为版式示例"] = ""
     fields.update(location or {})
     reviewed_marks = {}
-    review_required = window_years >= 10 and datetime.now().year - recommended_year >= 5
+    review_required = window_years >= 5 and datetime.now().year - recommended_year >= 5
     if reviewed_layout:
         metadata, _ = source_coordinates(preamble, source_name)
         automatic_location = {"lat", "lon"} <= metadata.keys()

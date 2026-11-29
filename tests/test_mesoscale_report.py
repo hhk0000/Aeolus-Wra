@@ -161,6 +161,40 @@ def test_recent_ten_year_reference_and_signed_deviation():
     assert result["extreme"]["mean_speed"] == pytest.approx(7.9)
 
 
+def test_five_year_window_selects_representative_and_under_five_combines():
+    cov_7 = [{"year": y, "valid_count": 8760, "expected_count": 8760} for y in range(2020, 2027)]
+    assert mesoscale_report.natural_window(cov_7) == (2022, 2026)
+
+    cov_4 = [{"year": y, "valid_count": 8760, "expected_count": 8760} for y in range(2023, 2027)]
+    assert mesoscale_report.natural_window(cov_4) == (2023, 2026)
+
+    step = timedelta(hours=1)
+    records = {}
+    for year, speed in (
+        (2020, 9.0),
+        (2021, 9.0),
+        (2022, 6.0),
+        (2023, 6.5),
+        (2024, 7.0),
+        (2025, 7.5),
+        (2026, 8.0),
+    ):
+        first = datetime(year, 1, 1)
+        count = (datetime(year + 1, 1, 1) - first).days * 24
+        for hour in range(count):
+            records[first + hour * step] = (speed, 90)
+    raw = "\n".join(
+        ["Date/Time\tSpeed_100m [m/s]\tDirection_100m [Deg]"]
+        + [f"{t:%Y-%m-%d %H:%M}\t{s}\t{d}" for t, (s, d) in records.items()]
+    ).encode()
+    source = assessment_source(raw)
+    assert source["start_year"] == 2022 and source["end_year"] == 2026
+    assert source["window_years"] == 5 and source["year_selection_enabled"] is True
+    assert source["year"] == 2024
+    result = mesoscale_report.build(None, raw, 1.2, "")
+    assert result["analysis_start_year"] == result["analysis_end_year"] == 2024
+
+
 @pytest.mark.parametrize(
     ("speed", "expected"),
     [

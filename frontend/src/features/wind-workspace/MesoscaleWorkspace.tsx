@@ -326,7 +326,7 @@ export default function MesoscaleWorkspace({
       ? undefined
       : Number(state.pressureOverride);
   const windowYears = source?.window_years ?? source?.annual?.length ?? 0;
-  const combinedWindow = windowYears > 1 && windowYears < 10;
+  const combinedWindow = windowYears > 1 && windowYears < 5;
   const selectedAnalysisYear = combinedWindow ? undefined : state.analysisYear;
   const analysisYear = selectedAnalysisYear ?? source?.year;
   const multiplierKey =
@@ -1706,7 +1706,9 @@ export default function MesoscaleWorkspace({
                           : `推荐代表年：${source.year} 年`}
                       </span>
                     </div>
-                    {(windowYears === 10 || windowYears === 20) && (
+                    {(windowYears === 5 ||
+                      windowYears === 10 ||
+                      windowYears === 20) && (
                       <section
                         className="ww-assessment-annual-chart"
                         aria-label="年际平均风速"
@@ -1751,7 +1753,9 @@ export default function MesoscaleWorkspace({
                               const isSelected =
                                 !combinedWindow && year === analysisYear;
                               const canSelect =
-                                windowYears === 10 || windowYears === 20;
+                                windowYears === 5 ||
+                                windowYears === 10 ||
+                                windowYears === 20;
                               const pickYear = () => {
                                 if (!busy && state.analysisYear !== year)
                                   selectAnalysisYear(year);

@@ -787,9 +787,7 @@ export default function MesoscaleWorkspace({
   const [savedNotice, setSavedNotice] = useState("");
   async function download() {
     if (!templateUrl || !source || !state.runId || busy) return;
-    const defaultName = project
-      ? project + "风资源评估报告.docx"
-      : "风资源评估报告.docx";
+    const defaultName = "风资源评估报告.docx";
     type SavePickerWindow = Window & {
       showSaveFilePicker?: (options?: {
         suggestedName?: string;

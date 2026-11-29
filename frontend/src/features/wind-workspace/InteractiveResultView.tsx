@@ -191,6 +191,38 @@ export function Plot({
   const isBar = (field: string) =>
     (densityBars && field === "density") ||
     ["frequency", "energy_frequency"].includes(field);
+  const formatHover = (r: Row, f: string) => {
+    const rawKey = r.period ?? r.bin ?? r.label ?? "";
+    const keyNum = Number(rawKey);
+    const keyLabel =
+      outputId === "monthly" && Number.isInteger(keyNum)
+        ? `${keyNum}月`
+        : outputId === "diurnal" && Number.isInteger(keyNum)
+          ? `${keyNum}时`
+          : String(rawKey);
+    if (
+      dualAxis &&
+      r.mean_speed != null &&
+      r.power_density != null &&
+      Number.isFinite(Number(r.mean_speed)) &&
+      Number.isFinite(Number(r.power_density))
+    ) {
+      return `${keyLabel}：风速 ${Number(r.mean_speed).toFixed(2)} m/s · 风功率密度 ${Number(r.power_density).toFixed(1)} W/m²`;
+    }
+    const val = Number(r[f]);
+    if (f === "mean_speed") return `${keyLabel}：风速 ${val.toFixed(2)} m/s`;
+    if (f === "power_density")
+      return `${keyLabel}：风功率密度 ${val.toFixed(1)} W/m²`;
+    if (
+      f === "frequency" ||
+      f === "energy_frequency" ||
+      f === "fitted_frequency"
+    ) {
+      return `${keyLabel}：${names[f] ?? f} ${val.toFixed(2)}%`;
+    }
+    if (f === "density") return `${keyLabel}：空气密度 ${val.toFixed(3)} kg/m³`;
+    return `${keyLabel}：${names[f] ?? f} ${val.toFixed(3)}`;
+  };
   return (
     <figure className="ww-interactive-plot">
       <figcaption>{title}</figcaption>
@@ -454,11 +486,7 @@ export function Plot({
                           (dualAxis ? (
                             <g
                               key={i}
-                              onMouseEnter={() =>
-                                setHover(
-                                  `${r.period ?? r.bin ?? r.label}: ${names[f] ?? f}=${Number(r[f]).toFixed(4)}`,
-                                )
-                              }
+                              onMouseEnter={() => setHover(formatHover(r, f))}
                             >
                               {j === 0 ? (
                                 <rect
@@ -478,7 +506,7 @@ export function Plot({
                                   fill={seriesColor(f, j)}
                                 />
                               )}
-                              <title>{Number(r[f]).toFixed(4)}</title>
+                              <title>{formatHover(r, f)}</title>
                             </g>
                           ) : (
                             <circle
@@ -487,13 +515,9 @@ export function Plot({
                               cy={y(Number(r[f]), f)}
                               r={EXCEL.marker}
                               fill={seriesColor(f, j)}
-                              onMouseEnter={() =>
-                                setHover(
-                                  `${r.period ?? r.bin ?? r.label}: ${names[f] ?? f}=${Number(r[f]).toFixed(4)}`,
-                                )
-                              }
+                              onMouseEnter={() => setHover(formatHover(r, f))}
                             >
-                              <title>{Number(r[f]).toFixed(4)}</title>
+                              <title>{formatHover(r, f)}</title>
                             </circle>
                           )),
                       )}

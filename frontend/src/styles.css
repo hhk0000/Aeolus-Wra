@@ -139,12 +139,18 @@ input {
     box-shadow var(--ui-motion),
     transform var(--ui-motion);
 }
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+input:focus:not(:focus-visible),
+select:focus:not(:focus-visible) {
+  outline: none;
+}
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 3px solid var(--ui-focus);
-  outline-offset: 4px;
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
 }
 button:active:not(:disabled) {
   transform: translateY(1px);
@@ -1133,13 +1139,13 @@ p {
 .project-context {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px;
+  gap: 12px;
   align-items: center;
-  background: var(--ui-soft);
+  background: var(--ui-paper);
   border: 1px solid var(--ui-line);
-  padding: 15px 22px;
-  border-radius: 14px;
-  margin-bottom: 24px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  margin-bottom: 14px;
   box-shadow: var(--ui-shadow-card);
 }
 .context-icon {

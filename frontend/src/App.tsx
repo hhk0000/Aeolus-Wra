@@ -936,14 +936,17 @@ function WorkspaceApp() {
                     </select>
                   </div>
                   <div className="context-badges">
-                    <span className="context-pill">{current.type}</span>
                     {current.region && (
                       <span className="context-pill">{current.region}</span>
                     )}
-                    <span className="context-pill">
-                      {workspace.towers.length} 塔 · {workspace.files.length}{" "}
-                      份资料
-                    </span>
+                    {reportType === "风资源评估" ? (
+                      <span className="context-pill">中尺度风资源评估</span>
+                    ) : (
+                      <span className="context-pill">
+                        {workspace.towers.length} 塔 · {workspace.files.length}{" "}
+                        份资料
+                      </span>
+                    )}
                   </div>
                   <span className="context-status">
                     {current.demo ? "示例工作空间" : "本地项目草稿"}

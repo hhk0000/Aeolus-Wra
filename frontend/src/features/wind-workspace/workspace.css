@@ -1122,21 +1122,22 @@
 }
 .ww-result-table th,
 .ww-mapping-table th {
-  font-weight: 500;
-  color: #819789;
-  background: #f2f6f1;
+  font-weight: 600;
+  color: var(--ui-muted);
+  background: var(--ui-soft);
   white-space: nowrap;
 }
 .ww-result-table td,
 .ww-result-table th,
 .ww-mapping-table td,
 .ww-mapping-table th {
-  padding: 11px 12px;
-  border-bottom: 1px solid #e9eee9;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--ui-line);
 }
 .ww-result-table td {
   white-space: nowrap;
-  color: #6d8274;
+  color: var(--ui-ink);
+  font-variant-numeric: tabular-nums;
   max-width: 300px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2054,7 +2055,7 @@
 }
 .ww-result-table .ww-turbulence-reference-row td {
   font-weight: 700;
-  background: #e5eee5;
+  background: var(--ui-sage-soft);
 }
 .ww-year-deviation {
   display: grid;
@@ -2065,13 +2066,13 @@
 }
 .ww-year-percent {
   padding: 2px 4px;
-  border: 1px solid #c9d8cf;
+  border: 1px solid var(--ui-line);
   border-radius: 4px;
   text-align: center;
 }
 .ww-year-zero {
   text-align: center;
-  color: #52675d;
+  color: var(--ui-muted);
 }
 .ww-wind-year-cell {
   position: relative;
@@ -2164,8 +2165,8 @@
 .ww-concurrent-summary .ww-result-table :is(th, td):last-child {
   position: sticky;
   right: 0;
-  border-left: 1px solid #cfdcd4;
-  background: #e5eee5;
+  border-left: 1px solid var(--ui-line);
+  background: var(--ui-sage-soft);
   font-weight: 700;
 }
 .ww-concurrent-zoom {
@@ -3042,6 +3043,16 @@
   left: 50%;
   inset-block: -2px;
   border-left: 1px solid #9aafa3;
+}
+.ww-assessment-longterm {
+  max-width: 920px;
+}
+.ww-longterm-table th:nth-child(2),
+.ww-longterm-table td:nth-child(2),
+.ww-longterm-table th:nth-child(3),
+.ww-longterm-table td:nth-child(3) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .ww-longterm-table .ww-selected-year-row td {
   font-weight: 700;

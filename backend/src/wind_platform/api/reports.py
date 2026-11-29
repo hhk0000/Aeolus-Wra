@@ -1,6 +1,8 @@
 """Local Word report downloads. Uploaded templates and charts are request-scoped."""
 
+from base64 import b64encode
 from io import BytesIO
+from json import dumps
 
 from docx import Document
 from fastapi import APIRouter, HTTPException, Request
@@ -12,6 +14,7 @@ from starlette.datastructures import UploadFile
 from wind_platform.core.calculations import CalculationError
 from wind_platform.services import assessment_extreme, mesoscale_report, pressure_location
 from wind_platform.services.approved_assessment_template import select_thunderstorm_section
+from wind_platform.services.assessment_export_review import export_review
 from wind_platform.services.report_catalog import catalog, release
 from wind_platform.services.word_report import MAX_FIGURES, MIB, ReportManifest, build_report
 
@@ -403,11 +406,18 @@ async def export_registered(key: str, version: str, request: Request):
             wind_shear_exponent=heights.wind_shear_exponent,
             **extreme.calculation_options(local),
         )
+    review_header = {}
+    if key == "mesoscale" and request.query_params.get("review") == "1":
+        review = await run_in_threadpool(export_review, result)
+        review_header["X-Assessment-Review"] = b64encode(
+            dumps(review, ensure_ascii=False).encode()
+        ).decode()
     return Response(
         result,
         media_type=DOCX,
         headers={
             "Content-Disposition": 'attachment; filename="mesoscale-report.docx"',
             "X-Report-Template": f"{key}/{version}",
+            **review_header,
         },
     )

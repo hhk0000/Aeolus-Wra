@@ -358,7 +358,7 @@ function MovableMeanLabel({
   );
 }
 
-function CartesianPlot({
+export function CartesianPlot({
   rows,
   outputId,
   means = [],
@@ -369,6 +369,7 @@ function CartesianPlot({
   annualMaximum,
   annualCustomAxis = false,
   showMeanLabel = false,
+  selectedAnnualYear,
 }: {
   rows: Record<string, unknown>[];
   outputId: string;
@@ -380,6 +381,7 @@ function CartesianPlot({
   annualMaximum?: number;
   annualCustomAxis?: boolean;
   showMeanLabel?: boolean;
+  selectedAnnualYear?: number;
 }) {
   const textSize = useChartTextSize();
   const isAnnual = outputId === "reference-years";
@@ -558,7 +560,19 @@ function CartesianPlot({
                           ? "#e3b341"
                           : seriesColor(key, k)
                       }
-                      opacity={row.complete === false ? 0.35 : 0.8}
+                      stroke={
+                        isAnnual && Number(label(row)) === selectedAnnualYear
+                          ? "#163f6b"
+                          : undefined
+                      }
+                      strokeWidth={2}
+                      opacity={
+                        isAnnual && Number(label(row)) === selectedAnnualYear
+                          ? 1
+                          : row.complete === false
+                            ? 0.35
+                            : 0.8
+                      }
                     >
                       <title>
                         {label(row)} · {labels[key]}：{display(row[key])}

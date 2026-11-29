@@ -3539,3 +3539,48 @@
   font-size: 15px;
   color: #111c18;
 }
+
+.ww-assessment-annual-chart {
+  min-width: 0;
+  margin-block: 14px;
+}
+
+.ww-assessment-annual-chart h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+
+.ww-longterm-table tr[data-year-selectable] {
+  cursor: pointer;
+}
+
+.ww-year-select {
+  border: 0;
+  background: transparent;
+  padding: 3px 1px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.ww-assessment-review-list {
+  max-height: min(48vh, 380px);
+  overflow: auto;
+  padding-inline-end: 8px;
+}
+
+.ww-assessment-review-list h3 {
+  border-inline-start: 4px solid #aa3434;
+  padding-inline-start: 8px;
+  font-size: 0.95rem;
+}
+
+.ww-assessment-review-list .ww-review-yellow h3 {
+  border-inline-start-color: #b38218;
+}
+
+.ww-assessment-review-list li {
+  margin-block: 5px;
+}

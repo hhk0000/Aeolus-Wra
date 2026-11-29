@@ -1263,7 +1263,7 @@ def build(
     fields["上传表，现有数据为版式示例"] = ""
     fields.update(location or {})
     reviewed_marks = {}
-    review_required = not short_window and datetime.now().year - recommended_year >= 5
+    review_required = window_years >= 10 and datetime.now().year - recommended_year >= 5
     if reviewed_layout:
         metadata, _ = source_coordinates(preamble, source_name)
         automatic_location = {"lat", "lon"} <= metadata.keys()
@@ -1273,12 +1273,15 @@ def build(
                 value = str(metadata[key])
             name = f"中尺度{label}"
             fields[name] = value if value is not None else f"【{name}】"
-            reviewed_marks[name] = not automatic_location and (
-                not figure_review_layout or value is None
-            )
+            if updated_template_layout:
+                reviewed_marks[name] = not automatic_location or float(value) != metadata[key]
+            else:
+                reviewed_marks[name] = not automatic_location and (
+                    not figure_review_layout or value is None
+                )
         if "海拔高度" in fields:
             fields["中尺度点位海拔"] = fields["海拔高度"]
-            reviewed_marks["中尺度点位海拔"] = not figure_review_layout
+            reviewed_marks["中尺度点位海拔"] = updated_template_layout or not figure_review_layout
         metadata_density = period_mean(densities, analysis_start, analysis_end) or density_metadata(
             preamble
         )
@@ -1716,7 +1719,12 @@ def build(
             if (
                 reviewed_layout
                 and reviewed_marks.get(m[1])
-                and (not updated_template_layout or value == m[0])
+                and (
+                    not updated_template_layout
+                    or value == m[0]
+                    or m[1] in {"中尺度纬度", "中尺度经度", "中尺度点位海拔"}
+                    or (m[1] == "代表年份" and analysis_year is None and review_required)
+                )
             ):
                 bound.font.color.rgb = RGBColor.from_string("000000")
                 bound.font.highlight_color = WD_COLOR_INDEX.YELLOW
@@ -1733,6 +1741,16 @@ def build(
 
     for para in doc.paragraphs:
         replace(para)
+    if updated_template_layout and analysis_year is None and review_required:
+        paragraphs = doc.paragraphs
+        if not any("代表年待人工复核" in para.text for para in paragraphs):
+            target = next(
+                (para for para in paragraphs if para.text.startswith("分析期为")),
+                None,
+            )
+            if target is not None:
+                note = target.add_run("自动推荐代表年距报告编制年份已满 5 年，代表年待人工复核。")
+                note.font.highlight_color = WD_COLOR_INDEX.YELLOW
     for section in doc.sections:
         for para in section.header.paragraphs:
             replace(para)

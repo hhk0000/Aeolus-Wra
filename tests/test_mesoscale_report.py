@@ -1129,3 +1129,39 @@ def test_assessment_uses_highest_populated_layer_for_grade_and_hub_density(tmp_p
 )
 def test_assessment_power_density_grade_boundaries(height, power_density, grade):
     assert classify_power_density(height, power_density)["grade"] == grade
+
+
+def test_export_review_reflects_report_marks(tmp_path):
+    client = TestClient(create_app(tmp_path))
+    rows = ["Date/Time\tSpeed_125m [m/s]\tDirection_125m [Deg]"]
+    for year in range(2000, 2010):
+        stamp = datetime(year, 1, 1)
+        while stamp.year == year:
+            rows.append(f"{stamp:%Y-%m-%d %H:%M}\t{5 + stamp.hour % 3}\t90")
+            stamp += timedelta(hours=1)
+    source = client.post(
+        "/api/v1/reports/assessment/files/source",
+        files={"file": ("reference.txt", "\n".join(rows).encode())},
+    ).json()
+    options = {"source_id": source["id"], "density": 1.2, "hub_height_m": 125}
+    run = client.post("/api/v1/reports/assessment/runs", json=options)
+    assert run.status_code == 200
+    response = client.post(
+        "/api/v1/reports/templates/mesoscale/1.3.5/export?review=1",
+        data={**options, "run_id": run.json()["id"], "lat": "27", "lon": "106", "alt": "1000"},
+    )
+    assert response.status_code == 200
+    from base64 import b64decode
+
+    review = loads(b64decode(response.headers["X-Assessment-Review"]))
+    assert len(review["red"]) == 1 and "风功率密度等级" in review["red"][0]
+    assert any("已满 5 年" in entry for entry in review["yellow"])
+    assert any("经纬度或海拔" in entry for entry in review["yellow"])
+    doc = Document(BytesIO(response.content))
+    assert any(run.font.highlight_color == 6 for p in doc.paragraphs for run in p.runs)
+    assert any("代表年待人工复核" in p.text for p in doc.paragraphs)
+    stale = client.post(
+        "/api/v1/reports/templates/mesoscale/1.3.5/export?review=1",
+        data={**options, "run_id": run.json()["id"], "analysis_year": 2009},
+    )
+    assert stale.status_code == 422 and "X-Assessment-Review" not in stale.headers

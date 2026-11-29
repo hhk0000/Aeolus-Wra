@@ -1386,21 +1386,6 @@ export default function MesoscaleWorkspace({
                           });
                         }}
                       />
-                      <small
-                        className={
-                          hubDensityInvalid
-                            ? "ww-inline-note ww-inline-warn"
-                            : "ww-inline-note"
-                        }
-                      >
-                        {hubDensityInvalid
-                          ? needsExtrapolation
-                            ? `轮毂高度与源层（${source?.height} m）不同，已暂停等温推算，请手填（0–3 kg/m³）`
-                            : "空气密度须在 0–3 kg/m³ 之间"
-                          : needsExtrapolation
-                            ? "采用手填轮毂高度空气密度（已暂停等温推算）"
-                            : `同高选填，留空默认采用中尺度空气密度${densityText ? `（${densityText} kg/m³）` : ""}`}
-                      </small>
                     </label>
                   </div>
 

@@ -1745,7 +1745,6 @@ export default function MesoscaleWorkspace({
                               mean_speed: source.mean_speed,
                             },
                           ]}
-                          showMeanLabel
                           selectedAnnualYear={analysisYear}
                         />
                       </section>

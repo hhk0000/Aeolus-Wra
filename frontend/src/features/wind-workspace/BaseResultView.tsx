@@ -763,12 +763,15 @@ export function CartesianPlot({
                   实测同期（黄柱）
                 </span>
               )}
-              {means.length > 0 && (
-                <span>
-                  <i style={{ borderColor: "#c0392b" }} />
-                  中尺度均值线
-                </span>
-              )}
+              {means
+                .filter((mean) => numeric(mean.mean_speed))
+                .map((mean, index) => (
+                  <span key={String(mean.years ?? index)}>
+                    <i style={{ borderColor: "#c0392b" }} />
+                    {String(mean.years ?? rows.length)} 年中尺度均值线{" "}
+                    {Number(mean.mean_speed).toFixed(3)} m/s
+                  </span>
+                ))}
             </>
           ) : (
             used.map((key, i) => (
@@ -1572,7 +1575,7 @@ export function BaseResultView({
               />
             )}
           </div>
-          {chartMeans.length > 0 && (
+          {!isAnnual && chartMeans.length > 0 && (
             <div className="ww-mean-legend" aria-label="均值线图例">
               {chartMeans.map((m) => (
                 <span key={String(m.years)}>

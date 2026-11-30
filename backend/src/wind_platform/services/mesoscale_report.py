@@ -22,6 +22,7 @@ from wind_platform.core.calculations import (
     COMPASS,
     CalculationError,
     density_at_height,
+    estimate_hub_air_density,
     frequencies,
     rose,
     wind_statistics,
@@ -37,7 +38,7 @@ from wind_platform.services.assessment_extreme import (
 from wind_platform.services.assessment_power_grade import HEIGHTS, classify_power_density
 from wind_platform.services.mesoscale_word_charts import formal_figure, power_density_axis
 
-ASSESSMENT_CALCULATION_VERSION = 3
+ASSESSMENT_CALCULATION_VERSION = 4
 
 DENSITY_NAME = r"空气密度|(?:air[ _-]*)?density(?![a-z])|rho(?![a-z])|ρ"
 DENSITY_UNIT = r"kg\s*(?:/\s*m\s*\^?[3³]|[· ]\s*m\s*(?:\^?-3|⁻³))"
@@ -772,13 +773,15 @@ def build(
         if not math.isfinite(speed_factor) or speed_factor <= 0:
             raise CalculationError("风速外推系数无效，请检查高度和风切变指数。")
         if hub_density is None:
-            raise CalculationError("源风速层与轮毂高度不同，请手填轮毂高度空气密度。")
+            rho = estimate_hub_air_density(source_density, hub_height - float(height))
+            if not 0 < rho < 3:
+                raise CalculationError("推算的轮毂空气密度超出范围，请检查输入或手填轮毂空气密度。")
         density_adjustment = {
             "source_height_m": float(source_height_str),
             "hub_height_m": hub_height,
             "source_density": source_density,
             "hub_density": rho,
-            "density_source": "manual",
+            "density_source": "manual" if hub_density is not None else "height_exponential",
         }
         v = v * speed_factor
         annual = [val * speed_factor for val in annual]
@@ -1573,11 +1576,7 @@ def build(
                 bind_class=figure_review_layout,
             )
             txt = para.text
-        if (
-            figure_review_layout
-            and "【分析高度空气密度】" in txt
-            and (not updated_template_layout or density_adjustment is None)
-        ):
+        if figure_review_layout and "【分析高度空气密度】" in txt:
             para.clear()
             if density_adjustment is None:
                 parts = [
@@ -1588,8 +1587,13 @@ def build(
                 parts = [
                     ("中尺度", "源风速层高度"),
                     ("m空气密度为", "分析高度空气密度"),
-                    ("kg/m³，手填的", "轮毂高度"),
-                    ("m轮毂高度处空气密度为", "轮毂高度空气密度"),
+                    ("kg/m³，", "轮毂高度"),
+                    (
+                        "m轮毂高度处采用手填空气密度"
+                        if hub_density is not None
+                        else "m轮毂高度处按海拔差指数公式推算的空气密度为",
+                        "轮毂高度空气密度",
+                    ),
                 ]
             for label, field in parts:
                 para.add_run(label)
@@ -1619,10 +1623,11 @@ def build(
         ):
             density_digits = 3
             if density_adjustment:
+                density_method = "采用手填空气密度" if hub_density is not None else "推算空气密度为"
                 description = (
                     f"分析期资料最高风速层为 {source_height_str} m，"
                     f"采用空气密度 {source_density:.{density_digits}f} kg/m³。"
-                    f"轮毂高度 {hub_height:g} m 处采用手填空气密度 {rho:.{density_digits}f} kg/m³。"
+                    f"轮毂高度 {hub_height:g} m 处{density_method} {rho:.{density_digits}f} kg/m³。"
                 )
             else:
                 description = (

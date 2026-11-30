@@ -200,7 +200,7 @@ type Result = {
 
 type Template = { id: string; version: string; title: string };
 
-const REQUIRED_CALCULATION_VERSION = 3;
+const REQUIRED_CALCULATION_VERSION = 4;
 const tabs = ["数据资料", "风资源分析", "长期参考"];
 const titles = [
   "风速和风功率密度月变化图",
@@ -383,8 +383,15 @@ export default function MesoscaleWorkspace({
 
   const hubDensityText = state.hubDensity ?? "";
   const hubDensity = hubDensityText === "" ? undefined : Number(hubDensityText);
-  const hubDensityPreview =
-    hubDensity ?? (needsExtrapolation || !density ? undefined : density);
+  const estimatedHubDensity =
+    source &&
+    hubHeight !== undefined &&
+    Number.isFinite(hubHeight) &&
+    density > 0 &&
+    density < 3
+      ? density * Math.exp(-0.0001 * (hubHeight - source.height))
+      : undefined;
+  const hubDensityPreview = hubDensity ?? estimatedHubDensity;
 
   const combinedFactorNum = computeCombinedReduction(state.reductions);
   const combinedFactorText =
@@ -580,8 +587,9 @@ export default function MesoscaleWorkspace({
         Number.isFinite(windShear) &&
         windShear >= -1 &&
         windShear <= 2)) &&
-    (!needsExtrapolation || hubDensity !== undefined) &&
-    (hubDensity === undefined || (hubDensity > 0 && hubDensity < 3)) &&
+    hubDensityPreview !== undefined &&
+    hubDensityPreview > 0 &&
+    hubDensityPreview < 3 &&
     Number.isFinite(multiplier) &&
     multiplier > 0 &&
     (manualMultiplier || recommendation !== undefined) &&
@@ -591,9 +599,10 @@ export default function MesoscaleWorkspace({
       (Number.isFinite(pressureOverride) && pressureOverride > 0));
 
   const hubDensityInvalid =
-    (needsExtrapolation && hubDensity === undefined) ||
-    (hubDensity !== undefined &&
-      (!Number.isFinite(hubDensity) || hubDensity <= 0 || hubDensity >= 3));
+    hubDensityPreview !== undefined &&
+    (!Number.isFinite(hubDensityPreview) ||
+      hubDensityPreview <= 0 ||
+      hubDensityPreview >= 3);
   const c1Invalid =
     !!state.thunderstorm &&
     (!state.thunderstormC1?.trim() || !Number.isFinite(c1) || c1 <= 0);
@@ -1382,24 +1391,17 @@ export default function MesoscaleWorkspace({
                       </small>
                     </label>
                     <label>
-                      <span className="ww-field-label-row">
-                        <span>轮毂高度处空气密度（kg/m³）</span>
-                        {needsExtrapolation && (
-                          <span className="ww-required-tag">必填</span>
-                        )}
-                      </span>
+                      轮毂高度处空气密度（kg/m³）
                       <input
                         type="number"
                         step="any"
                         min="0.001"
                         max="2.999"
-                        required={needsExtrapolation}
                         aria-invalid={hubDensityInvalid ? "true" : undefined}
                         value={hubDensityText}
                         placeholder={
-                          needsExtrapolation
-                            ? "异高必填，如 1.180"
-                            : densityText || "同高可留空"
+                          estimatedHubDensity?.toFixed(3) ??
+                          "填写源层密度后自动推算"
                         }
                         onChange={(event) => {
                           setResult(undefined);
@@ -1409,6 +1411,13 @@ export default function MesoscaleWorkspace({
                           });
                         }}
                       />
+                      <small className="ww-inline-note">
+                        {hubDensity !== undefined
+                          ? "采用手填值，清空后恢复自动值"
+                          : needsExtrapolation
+                            ? "按海拔差指数公式自动推算，可手填覆盖"
+                            : "采用同高中尺度空气密度，可手填覆盖"}
+                      </small>
                     </label>
                   </div>
 
@@ -2197,7 +2206,7 @@ export default function MesoscaleWorkspace({
       {runOutdated ? (
         <div className="ww-recalc-banner" role="status">
           当前成果由旧版计算生成（v{runVersion ?? 0}，不含最新 1 h
-          雷暴法或手填轮毂密度口径），请返回「风资源分析」重新计算后再导出。
+          雷暴法或轮毂密度口径），请返回「风资源分析」重新计算后再导出。
         </div>
       ) : !state.runId && state.hasAnalyzed ? (
         <div className="ww-recalc-banner" role="status">

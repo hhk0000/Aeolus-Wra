@@ -50,6 +50,14 @@ def density_at_height(
     return source_density * math.exp(-0.034 * height_delta / temperature)
 
 
+def estimate_hub_air_density(source_density: float, height_delta: float) -> float:
+    """Apply the project's equation (2-2) to a height difference in metres."""
+    try:
+        return source_density * math.exp(-0.0001 * height_delta)
+    except OverflowError as exc:
+        raise CalculationError("源层与轮毂高度差超出空气密度推算范围。") from exc
+
+
 def wind_statistics(speed, rho: float, interval_minutes: float) -> dict:
     v = numbers(speed)
     v = v[np.isfinite(v)]

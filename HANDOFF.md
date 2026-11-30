@@ -8,6 +8,10 @@
 
 Gemini、Codex、DSH 接手风资源评估前先读 [开发前置条件与交接](docs/WIND_ASSESSMENT_HANDOFF.md)，核对规则、原因与例外。每轮交付一份独立接续文档，格式见 [协作交接文档模板](docs/COLLABORATION.md#交接文档模板)。以下按时间保留历史记录。
 
+## 2026-11-30 轮毂空气密度推算
+
+- 模板 1.3.6 及计算版本 4。以配置中的中尺度密度按式（2-2）换算轮毂密度，手填轮毂值优先。见 [本轮交接](docs/ASSESSMENT_HUB_DENSITY_HANDOFF_20261130.md)。
+
 ## 2026-11-29 评估导出复核与长期参考选年
 
 - 报告导出确认按本次 Word 实际标记列项，长期参考支持 10/20 年年际柱状图和表格直选分析年。见 [本轮交接](docs/ASSESSMENT_EXPORT_REVIEW_HANDOFF_20261129.md)。

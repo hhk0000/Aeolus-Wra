@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 from io import BytesIO
 from json import dumps, loads
-from math import log, log1p, sqrt
+from math import exp, log, log1p, sqrt
 from pathlib import Path
 from statistics import mean, stdev
 from zipfile import ZipFile
@@ -90,9 +90,9 @@ def sparse_report_fixture(monkeypatch):
 def test_assessment_library_exposes_only_updated_template(tmp_path):
     client = TestClient(create_app(tmp_path))
     base = "/api/v1/reports/templates"
-    assert [item["version"] for item in client.get(base).json()] == ["1.3.5"]
+    assert [item["version"] for item in client.get(base).json()] == ["1.3.6"]
     assert client.get(f"{base}/mesoscale/1.3.3/source").status_code == 422
-    current = client.get(f"{base}/mesoscale/1.3.5/source")
+    current = client.get(f"{base}/mesoscale/1.3.6/source")
     assert current.status_code == 200
     doc = Document(BytesIO(current.content))
     assert any("（3）五日雷暴法" == p.text for p in doc.paragraphs)
@@ -303,7 +303,7 @@ def test_versioned_mesoscale_download_and_export(tmp_path):
     doc = Document(BytesIO(result.content))
     text = "".join(p.text for p in doc.paragraphs)
     assert "测试场址" in text and "【分析高度】" not in text
-    assert entry["version"] == "1.3.5"
+    assert entry["version"] == "1.3.6"
     assert "五日雷暴法" not in text and "取风压法" in text
     assert "24.74 m/s" in text
     assert doc.tables[0].rows[-1].cells[1].text == "5.00"
@@ -420,7 +420,7 @@ def test_versioned_mesoscale_download_and_export(tmp_path):
     assert no_pressure["adopted_method"] == "平均风速倍数法" and no_pressure["multiplier"] == 5
     assert no_pressure["adopted"] == no_pressure["multiplier_standard"]
     report = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.5/export",
+        "/api/v1/reports/templates/mesoscale/1.3.6/export",
         data={"source_id": data["id"], "density": "1.2", "run_id": run.json()["id"]},
     )
     assert report.status_code == 200, report.text[:400]
@@ -860,7 +860,7 @@ def test_optional_five_day_thunderstorm_uses_hourly_observations(tmp_path):
         f"50 年一遇最大风速取 {extreme['adopted']:.2f} m/s" in paragraph for paragraph in paragraphs
     )
     revised = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.5/export",
+        "/api/v1/reports/templates/mesoscale/1.3.6/export",
         data={**options, "extreme": dumps(options["extreme"])},
     )
     assert revised.status_code == 200, revised.text[:400]
@@ -876,7 +876,7 @@ def test_optional_five_day_thunderstorm_uses_hourly_observations(tmp_path):
     ]
     assert no_pressure_extreme["adopted_method"] == "五日雷暴法"
     no_pressure_report = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.5/export",
+        "/api/v1/reports/templates/mesoscale/1.3.6/export",
         data={**options, "extreme": dumps(without_pressure)},
     )
     assert no_pressure_report.status_code == 200, no_pressure_report.text[:400]
@@ -1061,7 +1061,7 @@ def test_assessment_coordinates_flow_through_upload_existing_source_and_word(tmp
         assert source["coordinates"] == {"lat": 27.75, "lon": 106.5}
         assert source["coordinates_source"] == "filename"
     report = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.5/export",
+        "/api/v1/reports/templates/mesoscale/1.3.6/export",
         data={"source_id": older["id"], "density": "1.2", "lon": "106.55"},
     )
     assert report.status_code == 200, report.text[:400]
@@ -1114,10 +1114,21 @@ def test_assessment_uses_highest_populated_layer_for_grade_and_hub_density(tmp_p
     missing_shear = client.post(path + "/runs", json=options)
     assert missing_shear.status_code == 422 and "风切变指数" in missing_shear.json()["detail"]
     options["wind_shear_exponent"] = 0.2
-    missing_density = client.post(path + "/runs", json=options)
-    assert (
-        missing_density.status_code == 422
-        and "手填轮毂高度空气密度" in missing_density.json()["detail"]
+    estimated_run = client.post(path + "/runs", json=options)
+    assert estimated_run.status_code == 200, estimated_run.text
+    estimated = client.get(f"{path}/runs/{estimated_run.json()['id']}").json()
+    expected_density = 1.211 * exp(-0.0001 * (125 - 120))
+    assert estimated["density_adjustment"]["density_source"] == "height_exponential"
+    assert estimated["extreme"]["density"] == pytest.approx(expected_density)
+    estimate_report = client.post(
+        "/api/v1/reports/templates/mesoscale/1.3.6/export",
+        data={**options, "run_id": estimated_run.json()["id"]},
+    )
+    assert estimate_report.status_code == 200
+    estimate_doc = Document(BytesIO(estimate_report.content))
+    assert any(
+        f"按海拔差指数公式推算的空气密度为{expected_density:.3f}" in p.text
+        for p in estimate_doc.paragraphs
     )
     options["hub_density"] = 1.18
     response = client.post(path + "/runs", json=options)
@@ -1181,7 +1192,7 @@ def test_export_review_reflects_report_marks(tmp_path):
     run = client.post("/api/v1/reports/assessment/runs", json=options)
     assert run.status_code == 200
     response = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.5/export?review=1",
+        "/api/v1/reports/templates/mesoscale/1.3.6/export?review=1",
         data={**options, "run_id": run.json()["id"], "lat": "27", "lon": "106", "alt": "1000"},
     )
     assert response.status_code == 200
@@ -1195,7 +1206,7 @@ def test_export_review_reflects_report_marks(tmp_path):
     assert any(run.font.highlight_color == 6 for p in doc.paragraphs for run in p.runs)
     assert any("代表年待人工复核" in p.text for p in doc.paragraphs)
     stale = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.5/export?review=1",
+        "/api/v1/reports/templates/mesoscale/1.3.6/export?review=1",
         data={**options, "run_id": run.json()["id"], "analysis_year": 2009},
     )
     assert stale.status_code == 422 and "X-Assessment-Review" not in stale.headers

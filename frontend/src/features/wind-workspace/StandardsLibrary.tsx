@@ -43,19 +43,23 @@ export function StandardsLibrary() {
         />
       </div>
       {error && <p className="ww-error">{error}</p>}
-      <div className="ww-standard-cards">
+      <div className="ww-standard-list" role="list" aria-label="适用规范列表">
         {registry?.standards.map((s) => (
-          <article className="ww-panel" key={s.id}>
+          <div className="ww-standard-row" role="listitem" key={s.id}>
+            <span className="ww-standard-code">{s.name}</span>
+            <span className="ww-standard-title">{s.title}</span>
             <span className="ww-quiet-tag">{s.level}</span>
-            <h3>{s.name}</h3>
-            <p>{s.title}</p>
-            <small>{s.status}</small>
-            {s.url && (
-              <a href={s.url} target="_blank" rel="noreferrer">
-                查看官方状态 ↗
-              </a>
-            )}
-          </article>
+            <span className="ww-standard-status">{s.status}</span>
+            <span className="ww-standard-link">
+              {s.url ? (
+                <a href={s.url} target="_blank" rel="noreferrer">
+                  官方状态 ↗
+                </a>
+              ) : (
+                "—"
+              )}
+            </span>
+          </div>
         ))}
       </div>
       <p className="ww-callout">

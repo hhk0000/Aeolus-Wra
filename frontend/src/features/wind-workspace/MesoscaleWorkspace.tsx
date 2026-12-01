@@ -14,6 +14,11 @@ type Source = {
   coordinates: { lat?: number; lon?: number };
   coordinates_source?: "metadata" | "filename" | null;
   coverage_error?: string | null;
+  rolling_window?: boolean;
+  calculation_version?: number;
+  year_periods?: [string, string][];
+  window_start?: string;
+  window_end?: string;
   start_year?: number;
   end_year?: number;
   window_years?: number;
@@ -60,13 +65,11 @@ type Assessment = {
   pressureStation?: number;
   place?: string;
   pressureOverride?: string;
-  thunderstorm?: boolean;
   thunderstormSource?: Source;
   thunderstormYear?: number;
-  thunderstormC1?: string;
-  thunderstormC2?: string;
   multiplier: string;
   manualMultiplier?: boolean;
+  customMultiplier?: boolean;
   density: string;
   windShear?: string;
   hubHeight?: string;
@@ -147,6 +150,9 @@ type Result = {
   } | null;
   power_density_grade?: {
     grade: string | null;
+    method?: "height_extrapolation";
+    height_m?: number | null;
+    power_density?: number | null;
     manual_review?: boolean;
     threshold_heights_m?: number[];
   };
@@ -157,6 +163,8 @@ type Result = {
   >;
   window_years?: number;
   analysis_start_year?: number;
+  analysis_start_date?: string;
+  analysis_end_exclusive?: string;
   analysis_end_year?: number;
   extreme?: {
     station: (PressureStation & { library: string }) | null;
@@ -200,7 +208,7 @@ type Result = {
 
 type Template = { id: string; version: string; title: string };
 
-const REQUIRED_CALCULATION_VERSION = 4;
+const REQUIRED_CALCULATION_VERSION = 10;
 const tabs = ["数据资料", "风资源分析", "长期参考"];
 const titles = [
   "风速和风功率密度月变化图",
@@ -231,7 +239,6 @@ const initial: Assessment = {
   windShear: "",
   multiplier: "5",
   factor: "75.00",
-  thunderstorm: false,
   lat: "",
   lon: "",
   alt: "",
@@ -285,9 +292,9 @@ export default function MesoscaleWorkspace({
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const removeDialog = useRef<HTMLDialogElement>(null);
-
   const source = state.source;
   const sourceId = source?.id;
+  const rollingWindow = source?.rolling_window === true;
   const pressureId = state.pressure?.id;
   const place = (
     state.place ?? (state.pressureStation === undefined ? region : "")
@@ -333,6 +340,11 @@ export default function MesoscaleWorkspace({
   const multiplierText = manualMultiplier
     ? state.multiplier
     : String(recommendation?.multiplier ?? 5);
+  const multiplierChoice = !manualMultiplier
+    ? "auto"
+    : state.customMultiplier || !["5", "6", "7"].includes(multiplierText)
+      ? "custom"
+      : multiplierText;
   const multiplier = Number(multiplierText);
   const analysisYears = source?.start_year
     ? (source.annual ?? []).map((_, index) => source.start_year! + index)
@@ -340,23 +352,24 @@ export default function MesoscaleWorkspace({
   const stormSource =
     source?.interval_minutes === 60 ? source : state.thunderstormSource;
   const stormYears = (stormSource?.year_coverage ?? [])
-    .filter(({ valid_count, expected_count }) => valid_count === expected_count)
+    .filter(
+      ({ year, valid_count, expected_count }) =>
+        analysisYears.includes(year) && valid_count === expected_count,
+    )
     .map(({ year }) => year);
   const stormYear = combinedWindow ? state.thunderstormYear : analysisYear;
-  const c1 = Number(state.thunderstormC1);
-  const c2 = Number(state.thunderstormC2);
-  const stormReady =
-    !!stormSource &&
-    stormSource.interval_minutes === 60 &&
-    stormSource.height === source?.height &&
-    stormYear !== undefined &&
-    stormYears.includes(stormYear) &&
-    Number.isFinite(c1) &&
-    c1 > 0 &&
-    !!state.thunderstormC2?.trim() &&
-    Number.isFinite(c2);
   const analysisStart = combinedWindow ? source?.start_year : analysisYear;
   const analysisEnd = combinedWindow ? source?.end_year : analysisYear;
+  const periodText = (start: string, end: string) =>
+    `${start.replace("T", " ")} 至 ${end.replace("T", " ")}`;
+  const assessmentPeriod =
+    rollingWindow && source?.window_start && source.window_end
+      ? periodText(source.window_start, source.window_end)
+      : `${source?.start_year}–${source?.end_year} 年`;
+  const yearLabel = (year: number) => {
+    const period = source?.year_periods?.[year - (source.start_year ?? year)];
+    return period ? periodText(...period) : `${year} 年`;
+  };
 
   const autoDensity = identifiedDensity(source, analysisYear, combinedWindow);
   const densityText =
@@ -416,9 +429,12 @@ export default function MesoscaleWorkspace({
     source?.density_by_year === undefined ||
     source.temperature_by_year === undefined ||
     source.window_years === undefined ||
-    source.interval_minutes === undefined;
+    source.interval_minutes === undefined ||
+    source.calculation_version !== REQUIRED_CALCULATION_VERSION;
   const needsSourceRefresh =
-    needsAnalysisMetadata || source?.coordinates_source === undefined;
+    needsAnalysisMetadata ||
+    source?.coordinates_source === undefined ||
+    source?.rolling_window === undefined;
 
   useEffect(() => {
     try {
@@ -484,6 +500,14 @@ export default function MesoscaleWorkspace({
             ? {
                 ...current,
                 source: fresh,
+                analysisYear:
+                  current.analysisYear !== undefined &&
+                  fresh.start_year !== undefined &&
+                  fresh.end_year !== undefined &&
+                  current.analysisYear >= fresh.start_year &&
+                  current.analysisYear <= fresh.end_year
+                    ? current.analysisYear
+                    : undefined,
                 runId: needsAnalysisMetadata ? undefined : current.runId,
               }
             : current,
@@ -538,12 +562,14 @@ export default function MesoscaleWorkspace({
   useEffect(() => {
     if (!sourceId || !source?.year || !multiplierKey) return;
     const controller = new AbortController();
-    const query =
-      selectedAnalysisYear === undefined
-        ? ""
-        : `?analysis_year=${selectedAnalysisYear}`;
+    const params = new URLSearchParams();
+    if (selectedAnalysisYear !== undefined)
+      params.set("analysis_year", String(selectedAnalysisYear));
     void api<{ k: number | null; multiplier: number | null }>(
-      "/reports/assessment/multiplier-recommendation/" + sourceId + query,
+      "/reports/assessment/multiplier-recommendation/" +
+        sourceId +
+        "?" +
+        params.toString(),
       undefined,
       controller.signal,
     )
@@ -594,7 +620,6 @@ export default function MesoscaleWorkspace({
     multiplier > 0 &&
     (manualMultiplier || recommendation !== undefined) &&
     combinedFactorNum !== undefined &&
-    (!state.thunderstorm || stormReady) &&
     (pressureOverride === undefined ||
       (Number.isFinite(pressureOverride) && pressureOverride > 0));
 
@@ -603,29 +628,6 @@ export default function MesoscaleWorkspace({
     (!Number.isFinite(hubDensityPreview) ||
       hubDensityPreview <= 0 ||
       hubDensityPreview >= 3);
-  const c1Invalid =
-    !!state.thunderstorm &&
-    (!state.thunderstormC1?.trim() || !Number.isFinite(c1) || c1 <= 0);
-  const c2Invalid =
-    !!state.thunderstorm &&
-    (!state.thunderstormC2?.trim() || !Number.isFinite(c2));
-  const stormReason = !state.thunderstorm
-    ? ""
-    : !stormSource
-      ? `当前主资料为 ${source?.interval_minutes === 10 ? "10 min" : "非 1 h"} 步长，请先上传与源层同高（${source?.height ?? "—"} m）的 1 h TXT`
-      : stormSource.interval_minutes !== 60
-        ? "五日雷暴法要求 1 h 步长资料"
-        : stormSource.height !== source?.height
-          ? `1 h 资料高度（${stormSource.height} m）与源风速层（${source?.height} m）不一致`
-          : stormYears.length === 0
-            ? "当前 1 h 资料没有 100% 完整的自然年，暂不可启用"
-            : stormYear === undefined
-              ? "请选择一个完整自然年"
-              : !stormYears.includes(stormYear)
-                ? `${stormYear} 年存在缺测（要求整年 1 h 无缺测），请更换完整年或取消勾选`
-                : c1Invalid || c2Invalid
-                  ? "请填写系数 C₁（>0）和 C₂"
-                  : "";
   const runVersion =
     state.runId && runMeta?.id === state.runId ? runMeta.version : null;
   const runOutdated =
@@ -651,9 +653,6 @@ export default function MesoscaleWorkspace({
     }
     if (!Number.isFinite(multiplier) || multiplier <= 0) {
       missingRunItems.push("平均风速倍数");
-    }
-    if (state.thunderstorm && !stormReady) {
-      missingRunItems.push("五日雷暴法参数/完整 1 h 年");
     }
   }
 
@@ -745,15 +744,17 @@ export default function MesoscaleWorkspace({
     pressure_station_index: state.pressureStation,
     place,
     pressure_override: pressureOverride,
-    thunderstorm: state.thunderstorm
-      ? {
-          year: stormYear,
-          source_id:
-            source?.interval_minutes === 60 ? undefined : stormSource?.id,
-          c1,
-          c2,
-        }
-      : undefined,
+    thunderstorm:
+      (combinedWindow && state.thunderstormYear !== undefined) ||
+      (source?.interval_minutes !== 60 &&
+        stormSource &&
+        stormSource.height === source?.height)
+        ? {
+            year: combinedWindow ? state.thunderstormYear : undefined,
+            source_id:
+              source?.interval_minutes === 60 ? undefined : stormSource?.id,
+          }
+        : undefined,
   };
 
   async function analyze() {
@@ -1003,18 +1004,11 @@ export default function MesoscaleWorkspace({
                         <div className="ww-dropzone-empty">
                           <span className="ww-dropzone-badge">测风数据</span>
                           <strong>拖拽或点击上传中尺度 TXT</strong>
-                          <small>
-                            支持 ERA5 / 格林威治 1 h 或 10 min
-                            序列，自动识别高度与坐标
-                          </small>
                         </div>
                       )}
                     </label>
                     {source && (
                       <div className="ww-dropzone-actions">
-                        <span className="ww-inline-note">
-                          点击文件名区域可重新替换
-                        </span>
                         <button
                           type="button"
                           className="ww-button project-delete-confirm"
@@ -1069,17 +1063,11 @@ export default function MesoscaleWorkspace({
                             发电量计算表（选填）
                           </span>
                           <strong>拖拽或点击上传 XLSX / CSV / TSV</strong>
-                          <small>
-                            用于自动计算场址年上网电量与等效利用小时
-                          </small>
                         </div>
                       )}
                     </label>
                     {state.energy && (
                       <div className="ww-dropzone-actions">
-                        <span className="ww-inline-note">
-                          点击文件名区域可重新替换
-                        </span>
                         <button
                           type="button"
                           className="ww-button"
@@ -1157,14 +1145,15 @@ export default function MesoscaleWorkspace({
                   </p>
                 )}
                 <fieldset disabled={busy} className="ww-assessment-rows">
-                  {/* 第 1 行：项目地点 + 中尺度数据经纬度 + 海拔高度 */}
-                  <div className="ww-form-row ww-row-4">
+                  {/* 第 1 行：项目地点 + 纬度 + 经度（统一 3 列垂直对齐） */}
+                  <div className="ww-form-row ww-row-3">
                     <label>
                       项目地点（匹配风压）
                       <input
                         type="text"
                         maxLength={120}
                         placeholder="如：河北省 张家口市 怀来县"
+                        title={pressureNote}
                         value={state.place ?? place}
                         onChange={(event) =>
                           change({
@@ -1174,7 +1163,6 @@ export default function MesoscaleWorkspace({
                           })
                         }
                       />
-                      <small className="ww-inline-note">{pressureNote}</small>
                     </label>
                     <label>
                       纬度（°）
@@ -1204,6 +1192,53 @@ export default function MesoscaleWorkspace({
                         }
                       />
                     </label>
+                  </div>
+
+                  {/* 第 2 行：分析年 + 海拔高度 + 风切变指数 */}
+                  <div className="ww-form-row ww-row-3">
+                    <label>
+                      分析年
+                      {combinedWindow ? (
+                        <input
+                          type="text"
+                          readOnly
+                          value={
+                            analysisStart && analysisEnd
+                              ? `${analysisStart}–${analysisEnd} 年（合并）`
+                              : "—"
+                          }
+                        />
+                      ) : (
+                        <select
+                          aria-label="分析年"
+                          title={
+                            source?.year
+                              ? `资料期 ${assessmentPeriod}（共 ${windowYears} 年）${deviation !== undefined ? ` · 偏差 ${deviation.toFixed(2)}%` : ""}`
+                              : undefined
+                          }
+                          disabled={busy || !source?.year}
+                          value={state.analysisYear ?? ""}
+                          onChange={(event) => {
+                            selectAnalysisYear(
+                              event.target.value
+                                ? Number(event.target.value)
+                                : undefined,
+                            );
+                          }}
+                        >
+                          <option value="">
+                            {source?.year
+                              ? `自动推荐（${yearLabel(source.year)}）`
+                              : "暂无可用分析年"}
+                          </option>
+                          {analysisYears.map((year) => (
+                            <option key={year} value={year}>
+                              {yearLabel(year)}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </label>
                     <label>
                       海拔高度（m）
                       <input
@@ -1218,97 +1253,6 @@ export default function MesoscaleWorkspace({
                         }
                       />
                     </label>
-                  </div>
-
-                  {/* 第 2 行：分析年 */}
-                  <div className="ww-form-row ww-row-2">
-                    <label>
-                      分析年
-                      {combinedWindow ? (
-                        <input
-                          type="text"
-                          readOnly
-                          value={
-                            analysisStart && analysisEnd
-                              ? `${analysisStart}–${analysisEnd} 年（合并完整自然年）`
-                              : "—"
-                          }
-                        />
-                      ) : (
-                        <select
-                          aria-label="分析年"
-                          disabled={busy || !source?.year}
-                          value={state.analysisYear ?? ""}
-                          onChange={(event) => {
-                            selectAnalysisYear(
-                              event.target.value
-                                ? Number(event.target.value)
-                                : undefined,
-                            );
-                          }}
-                        >
-                          <option value="">
-                            {source?.year
-                              ? `自动推荐（${source.year} 年）`
-                              : "请先上传测风数据"}
-                          </option>
-                          {analysisYears.map((year) => (
-                            <option key={year} value={year}>
-                              {year} 年
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                      {source?.year && (
-                        <small className="ww-inline-note">
-                          资料期 {source.start_year}–{source.end_year} 年（共{" "}
-                          {windowYears} 年）
-                          {!combinedWindow &&
-                            deviation !== undefined &&
-                            ` · 较多年均值偏差 ${deviation.toFixed(2)}%`}
-                        </small>
-                      )}
-                    </label>
-                    <div className="ww-row-status-box">
-                      <span>50 年基本风压（kN/m²）</span>
-                      <div className="ww-inline-input-group">
-                        <input
-                          type="number"
-                          step="any"
-                          min="0.01"
-                          placeholder="自动匹配或手填"
-                          value={
-                            state.pressureOverride ??
-                            pressureStation?.pressure ??
-                            ""
-                          }
-                          onChange={(event) =>
-                            change({
-                              pressureOverride: event.target.value,
-                              runId: undefined,
-                            })
-                          }
-                        />
-                        {state.pressureOverride !== undefined && (
-                          <button
-                            type="button"
-                            className="ww-button"
-                            onClick={() =>
-                              change({
-                                pressureOverride: undefined,
-                                runId: undefined,
-                              })
-                            }
-                          >
-                            恢复自动
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 第 3 行：风切变 */}
-                  <div className="ww-form-row ww-row-1">
                     <label>
                       风切变指数
                       <input
@@ -1317,7 +1261,7 @@ export default function MesoscaleWorkspace({
                         min="-1"
                         max="2"
                         required={needsExtrapolation}
-                        placeholder="如 0.15（轮毂高度与导入高度不同时按风切变公式外推）"
+                        placeholder="如 0.15"
                         value={windShearText}
                         onChange={(event) => {
                           setResult(undefined);
@@ -1330,10 +1274,10 @@ export default function MesoscaleWorkspace({
                     </label>
                   </div>
 
-                  {/* 第 4 行：中尺度数据空气密度 */}
-                  <div className="ww-form-row ww-row-1">
+                  {/* 第 3 行：中尺度密度 + 轮毂高度 + 轮毂密度 */}
+                  <div className="ww-form-row ww-row-3">
                     <label>
-                      中尺度数据空气密度（kg/m³）
+                      中尺度空气密度（kg/m³）
                       <input
                         aria-label="空气密度"
                         required
@@ -1341,7 +1285,14 @@ export default function MesoscaleWorkspace({
                         step="any"
                         min="0.001"
                         max="2.999"
-                        placeholder="源文件含温压或密度时自动按国标计算填入，也可手填"
+                        placeholder={
+                          autoDensity !== undefined
+                            ? autoDensity.toFixed(3)
+                            : "如 1.225"
+                        }
+                        title={
+                          source ? `导入高度 ${source.height} m` : undefined
+                        }
                         value={densityText}
                         onChange={(event) => {
                           setResult(undefined);
@@ -1352,18 +1303,7 @@ export default function MesoscaleWorkspace({
                           });
                         }}
                       />
-                      <small className="ww-inline-note">
-                        {autoDensity !== undefined && state.density === ""
-                          ? `已按中尺度数据自动计算填入（${autoDensity.toFixed(3)} kg/m³）`
-                          : source
-                            ? `对应导入高度 ${source.height} m`
-                            : "请填写中尺度数据空气密度"}
-                      </small>
                     </label>
-                  </div>
-
-                  {/* 第 5 行：左 轮毂高度，右 轮毂高度处的空气密度 */}
-                  <div className="ww-form-row ww-row-2">
                     <label>
                       轮毂高度（m）
                       <input
@@ -1371,7 +1311,7 @@ export default function MesoscaleWorkspace({
                         min="1"
                         step="any"
                         placeholder={
-                          source ? `默认 ${source.height} m` : "如 125"
+                          source ? `默认 ${source.height}` : "如 125"
                         }
                         value={hubHeightText}
                         onChange={(event) => {
@@ -1382,16 +1322,9 @@ export default function MesoscaleWorkspace({
                           });
                         }}
                       />
-                      <small className="ww-inline-note">
-                        {hubHeightText === "" && source
-                          ? `留空时采用导入高度 ${source.height} m`
-                          : needsExtrapolation
-                            ? `导入高度 ${source?.height} m ≠ 轮毂高度，将按风切变推算风速`
-                            : "与导入高度一致，直接使用导入风速"}
-                      </small>
                     </label>
                     <label>
-                      轮毂高度处空气密度（kg/m³）
+                      轮毂空气密度（kg/m³）
                       <input
                         type="number"
                         step="any"
@@ -1400,8 +1333,7 @@ export default function MesoscaleWorkspace({
                         aria-invalid={hubDensityInvalid ? "true" : undefined}
                         value={hubDensityText}
                         placeholder={
-                          estimatedHubDensity?.toFixed(3) ??
-                          "填写源层密度后自动推算"
+                          estimatedHubDensity?.toFixed(3) ?? "自动推算"
                         }
                         onChange={(event) => {
                           setResult(undefined);
@@ -1411,172 +1343,172 @@ export default function MesoscaleWorkspace({
                           });
                         }}
                       />
-                      <small className="ww-inline-note">
-                        {hubDensity !== undefined
-                          ? "采用手填值，清空后恢复自动值"
-                          : needsExtrapolation
-                            ? "按海拔差指数公式自动推算，可手填覆盖"
-                            : "采用同高中尺度空气密度，可手填覆盖"}
-                      </small>
                     </label>
                   </div>
 
-                  {/* 第 6 行：五倍平均风速法计算倍数 + 五日雷暴法可选开关 */}
-                  <div className="ww-form-row ww-row-2">
-                    <label>
-                      平均风速倍数法计算倍数
-                      <input
-                        required
-                        type="number"
-                        step="any"
-                        min="0.1"
-                        value={multiplierText}
-                        onChange={(event) =>
-                          change({
-                            multiplier: event.target.value,
-                            manualMultiplier: true,
-                            runId: undefined,
-                          })
-                        }
-                      />
-                      <small className="ww-inline-note" role="status">
-                        {recommendation?.k != null
-                          ? `威布尔 k（最大似然法）= ${recommendation.k.toFixed(3)}，推荐 ${recommendation.multiplier} 倍。`
-                          : recommendation
-                            ? "无法拟合威布尔 k 时默认采用 5 倍，可手动修改。"
-                            : source?.year
-                              ? "正在计算推荐倍数…"
-                              : "导入资料后按威布尔 k 推荐。"}
-                      </small>
-                      {manualMultiplier && (
-                        <button
-                          type="button"
-                          className="ww-button"
-                          onClick={() =>
-                            change({
-                              manualMultiplier: false,
-                              runId: undefined,
-                            })
-                          }
+                  <section
+                    className="ww-extreme-settings"
+                    aria-labelledby="assessment-extreme-heading"
+                  >
+                    <h3 id="assessment-extreme-heading">极大风速计算</h3>
+                    <div className="ww-form-row ww-row-3">
+                      <div className="ww-field-block">
+                        <label
+                          className="ww-field-caption"
+                          htmlFor="assessment-basic-pressure"
                         >
-                          使用推荐倍数
-                        </button>
-                      )}
-                    </label>
-                    <div className="ww-field-block">
-                      <span className="ww-field-caption">五日雷暴法</span>
-                      <div className="ww-thunderstorm-box">
-                        <label className="ww-checkbox-inline">
+                          风压法 · 基本风压（kN/m²）
+                        </label>
+                        <div className="ww-inline-input-group">
                           <input
-                            type="checkbox"
-                            checked={state.thunderstorm ?? false}
+                            id="assessment-basic-pressure"
+                            type="number"
+                            step="any"
+                            min="0.01"
+                            placeholder="自动匹配或手填"
+                            value={
+                              state.pressureOverride ??
+                              pressureStation?.pressure ??
+                              ""
+                            }
                             onChange={(event) =>
                               change({
-                                thunderstorm: event.target.checked,
+                                pressureOverride: event.target.value,
                                 runId: undefined,
                               })
                             }
                           />
-                          <span>启用五日雷暴法（1 h 资料）</span>
-                        </label>
-                        {state.thunderstorm && (
-                          <div className="ww-thunderstorm-params">
-                            <p
-                              className={
-                                stormReady
-                                  ? "ww-storm-status ww-storm-ready"
-                                  : "ww-storm-status ww-storm-pending"
+                          {state.pressureOverride !== undefined && (
+                            <button
+                              type="button"
+                              className="ww-button"
+                              onClick={() =>
+                                change({
+                                  pressureOverride: undefined,
+                                  runId: undefined,
+                                })
                               }
-                              role="status"
                             >
-                              {stormReady
-                                ? `已就绪 · 采用 ${stormYear} 年完整 1 h 序列参与 3 方法比选`
-                                : stormReason}
-                            </p>
-                            {source?.interval_minutes !== 60 && (
-                              <label className="ww-storm-full">
-                                上传同高的 1 h 风速 TXT
-                                <input
-                                  type="file"
-                                  accept=".txt"
-                                  onChange={(event) =>
-                                    void upload(
-                                      event.target.files?.[0],
-                                      "thunderstorm",
-                                    )
-                                  }
-                                />
-                                {stormSource && (
-                                  <small>{stormSource.name}</small>
-                                )}
-                              </label>
+                              自动
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="ww-field-block">
+                        <label
+                          className="ww-field-caption ww-label-split"
+                          htmlFor="assessment-multiplier-select"
+                        >
+                          <span>五倍平均风速法</span>
+                          {recommendation?.k != null && (
+                            <em className="ww-label-meta">
+                              k = {recommendation.k.toFixed(2)}
+                            </em>
+                          )}
+                        </label>
+                        <select
+                          id="assessment-multiplier-select"
+                          value={multiplierChoice}
+                          onChange={(event) => {
+                            const choice = event.target.value;
+                            change({
+                              multiplier:
+                                choice === "auto"
+                                  ? state.multiplier
+                                  : choice === "custom"
+                                    ? multiplierText
+                                    : choice,
+                              manualMultiplier: choice !== "auto",
+                              customMultiplier: choice === "custom",
+                              runId: undefined,
+                            });
+                          }}
+                        >
+                          <option value="auto">
+                            {recommendation?.multiplier != null
+                              ? `自动推荐（${recommendation.multiplier} 倍）`
+                              : "自动推荐"}
+                          </option>
+                          <option value="5">5 倍</option>
+                          <option value="6">6 倍</option>
+                          <option value="7">7 倍</option>
+                          <option value="custom">自定义</option>
+                        </select>
+                        {multiplierChoice === "custom" && (
+                          <input
+                            required
+                            type="number"
+                            step="any"
+                            min="0.1"
+                            placeholder="输入自定义倍数"
+                            aria-label="自定义倍数"
+                            value={multiplierText}
+                            onChange={(event) =>
+                              change({
+                                multiplier: event.target.value,
+                                runId: undefined,
+                              })
+                            }
+                          />
+                        )}
+                      </div>
+                      <div className="ww-field-block">
+                        <span className="ww-field-caption">五日雷暴法</span>
+                        {!(source && source.interval_minutes !== 60) &&
+                          !(combinedWindow && stormYears.length > 1) && (
+                            <input
+                              type="text"
+                              readOnly
+                              value="1 h 自动计算"
+                              aria-label="五日雷暴法状态"
+                            />
+                          )}
+                        {source && source.interval_minutes !== 60 && (
+                          <label className="ww-inline-file">
+                            <input
+                              type="file"
+                              accept=".txt"
+                              aria-label="补传同高的 1 h 风速 TXT"
+                              onChange={(event) =>
+                                void upload(
+                                  event.target.files?.[0],
+                                  "thunderstorm",
+                                )
+                              }
+                            />
+                            {stormSource && (
+                              <small className="ww-inline-note">
+                                {stormSource.name}
+                                {stormSource.height !== source.height &&
+                                  ` · 须同高（${source.height} m）`}
+                              </small>
                             )}
-                            {combinedWindow && (
-                              <label className="ww-storm-full">
-                                计算年
-                                <select
-                                  value={stormYear ?? ""}
-                                  onChange={(event) =>
-                                    change({
-                                      thunderstormYear: event.target.value
-                                        ? Number(event.target.value)
-                                        : undefined,
-                                      runId: undefined,
-                                    })
-                                  }
-                                >
-                                  <option value="">选择完整自然年</option>
-                                  {stormYears.map((year) => (
-                                    <option key={year} value={year}>
-                                      {year} 年
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                            )}
-                            <label>
-                              <span className="ww-field-label-row">
-                                <span>系数 C₁</span>
-                                <span className="ww-required-tag">必填</span>
-                              </span>
-                              <input
-                                type="number"
-                                step="any"
-                                aria-invalid={c1Invalid ? "true" : undefined}
-                                placeholder="> 0，如 1.189"
-                                value={state.thunderstormC1 ?? ""}
-                                onChange={(event) =>
-                                  change({
-                                    thunderstormC1: event.target.value,
-                                    runId: undefined,
-                                  })
-                                }
-                              />
-                            </label>
-                            <label>
-                              <span className="ww-field-label-row">
-                                <span>系数 C₂</span>
-                                <span className="ww-required-tag">必填</span>
-                              </span>
-                              <input
-                                type="number"
-                                step="any"
-                                aria-invalid={c2Invalid ? "true" : undefined}
-                                placeholder="如 0.556"
-                                value={state.thunderstormC2 ?? ""}
-                                onChange={(event) =>
-                                  change({
-                                    thunderstormC2: event.target.value,
-                                    runId: undefined,
-                                  })
-                                }
-                              />
-                            </label>
-                          </div>
+                          </label>
+                        )}
+                        {combinedWindow && stormYears.length > 1 && (
+                          <select
+                            aria-label="五日雷暴法计算年"
+                            value={stormYear ?? ""}
+                            onChange={(event) =>
+                              change({
+                                thunderstormYear: event.target.value
+                                  ? Number(event.target.value)
+                                  : undefined,
+                                runId: undefined,
+                              })
+                            }
+                          >
+                            <option value="">自动选取计算年</option>
+                            {stormYears.map((year) => (
+                              <option key={year} value={year}>
+                                {year} 年
+                              </option>
+                            ))}
+                          </select>
                         )}
                       </div>
                     </div>
-                  </div>
+                  </section>
 
                   {/* 第 7 行：发电量折减系数（折叠表，末行综合折减系数加粗） */}
                   <details className="ww-assessment-collapse">
@@ -1639,37 +1571,43 @@ export default function MesoscaleWorkspace({
                   </details>
 
                   {/* 折叠图表显隐选项，保持页面简洁 */}
-                  <details className="ww-assessment-collapse ww-assessment-collapse-subtle">
+                  <details className="ww-assessment-collapse">
                     <summary>
                       <span>结果图表显示选项</span>
-                      <small>
+                      <span className="ww-collapse-meta">
                         已选 {titles.length - state.hidden.length} /{" "}
                         {titles.length} 项
-                      </small>
+                      </span>
                     </summary>
                     <div
                       role="group"
                       aria-label="结果图表选项"
-                      className="ww-output-grid"
+                      className="ww-output-grid ww-output-chips"
                     >
-                      {titles.map((title) => (
-                        <label key={title}>
-                          <input
-                            type="checkbox"
-                            checked={!state.hidden.includes(title)}
-                            onChange={(event) =>
-                              change({
-                                hidden: event.target.checked
-                                  ? state.hidden.filter(
-                                      (item) => item !== title,
-                                    )
-                                  : [...state.hidden, title],
-                              })
-                            }
-                          />
-                          {title}
-                        </label>
-                      ))}
+                      {titles.map((title) => {
+                        const checked = !state.hidden.includes(title);
+                        return (
+                          <label
+                            key={title}
+                            className={`ww-output-chip${checked ? " is-checked" : ""}`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(event) =>
+                                change({
+                                  hidden: event.target.checked
+                                    ? state.hidden.filter(
+                                        (item) => item !== title,
+                                      )
+                                    : [...state.hidden, title],
+                                })
+                              }
+                            />
+                            <span>{title}</span>
+                          </label>
+                        );
+                      })}
                     </div>
                   </details>
 
@@ -1711,8 +1649,7 @@ export default function MesoscaleWorkspace({
                   <>
                     <div className="ww-assessment-summary-bar">
                       <span>
-                        资料期 {source.start_year}–{source.end_year} 年（
-                        {windowYears} 年）
+                        资料期 {assessmentPeriod}（{windowYears} 年）
                       </span>
                       <span>
                         多年平均风速 {source.mean_speed?.toFixed(2)} m/s
@@ -1720,12 +1657,10 @@ export default function MesoscaleWorkspace({
                       <span>
                         {combinedWindow
                           ? "合并完整自然年分析"
-                          : `推荐代表年：${source.year} 年`}
+                          : `推荐代表年 ${yearLabel(source.year)}`}
                       </span>
                     </div>
-                    {(windowYears === 5 ||
-                      windowYears === 10 ||
-                      windowYears === 20) && (
+                    {windowYears === 20 && (
                       <section
                         className="ww-assessment-annual-chart"
                         aria-label="年际平均风速"
@@ -1753,7 +1688,7 @@ export default function MesoscaleWorkspace({
                       <table className="ww-result-table ww-longterm-table">
                         <thead>
                           <tr>
-                            <th>自然年</th>
+                            <th>{rollingWindow ? "年度起止" : "自然年"}</th>
                             <th>平均风速（m/s）</th>
                             <th>较多年均值偏差</th>
                             <th>风年与偏差条</th>
@@ -1774,9 +1709,10 @@ export default function MesoscaleWorkspace({
                               const isSelected =
                                 !combinedWindow && year === analysisYear;
                               const canSelect =
-                                windowYears === 5 ||
-                                windowYears === 10 ||
-                                windowYears === 20;
+                                !combinedWindow && windowYears >= 5;
+                              const label = rollingWindow
+                                ? yearLabel(year)
+                                : year;
                               const pickYear = () => {
                                 if (!busy && state.analysisYear !== year)
                                   selectAnalysisYear(year);
@@ -1810,16 +1746,16 @@ export default function MesoscaleWorkspace({
                                         type="button"
                                         className="ww-year-select"
                                         disabled={busy}
-                                        aria-label={`将 ${year} 年设为分析年`}
+                                        aria-label={`将 ${yearLabel(year)} 设为分析年`}
                                         onClick={(event) => {
                                           event.stopPropagation();
                                           pickYear();
                                         }}
                                       >
-                                        {year}
+                                        {label}
                                       </button>
                                     ) : (
-                                      year
+                                      label
                                     )}
                                     {isSelected ? "（当前分析年）" : ""}
                                     {!combinedWindow &&
@@ -1888,12 +1824,20 @@ export default function MesoscaleWorkspace({
             <strong>结果数据</strong>
             {result && (
               <span>
-                {result.analysis_start_year !== undefined &&
-                result.analysis_end_year !== undefined &&
-                result.analysis_start_year !== result.analysis_end_year
-                  ? `${result.analysis_start_year}–${result.analysis_end_year}`
-                  : result.year}{" "}
-                年 · 轮毂 {result.hub_height_m ?? result.height} m
+                {rollingWindow &&
+                result.analysis_start_date &&
+                result.analysis_end_exclusive
+                  ? periodText(
+                      result.analysis_start_date,
+                      result.analysis_end_exclusive,
+                    )
+                  : (result.analysis_start_year !== undefined &&
+                    result.analysis_end_year !== undefined &&
+                    result.analysis_start_year !== result.analysis_end_year
+                      ? `${result.analysis_start_year}–${result.analysis_end_year}`
+                      : result.year) + " 年"}
+                {" · 轮毂 "}
+                {result.hub_height_m ?? result.height} m
                 {result.density_adjustment
                   ? ` · 密度 ${result.density_adjustment.hub_density.toFixed(3)} kg/m³`
                   : ""}
@@ -1995,6 +1939,10 @@ export default function MesoscaleWorkspace({
                         ? "报告留空，待人工填写"
                         : "待复核"}
                   </strong>
+                  {result.power_density_grade.method ===
+                    "height_extrapolation" &&
+                    result.power_density_grade.power_density != null &&
+                    ` · ${result.power_density_grade.height_m} m 推算风功率密度 ${result.power_density_grade.power_density.toFixed(2)} W/m²`}
                 </p>
               )}
             {resultError ? (
@@ -2181,9 +2129,11 @@ export default function MesoscaleWorkspace({
           <div>
             <span>分析期</span>
             <strong>
-              {analysisStart === analysisEnd
-                ? `${analysisStart} 年`
-                : `${analysisStart}–${analysisEnd} 年`}
+              {rollingWindow && analysisYear !== undefined
+                ? yearLabel(analysisYear)
+                : analysisStart === analysisEnd
+                  ? `${analysisStart} 年`
+                  : `${analysisStart}–${analysisEnd} 年`}
             </strong>
           </div>
           <div>

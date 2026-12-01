@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { getHealth } from "./api";
-import HeroFormulaCards from "./HeroFormulaCards";
 import MesoscaleWorkspace from "./features/wind-workspace/MesoscaleWorkspace";
 import SavedRunPreview from "./features/wind-workspace/SavedRunPreview";
 import AnalysisWorkspace from "./features/wind-workspace/AnalysisWorkspace";
@@ -266,7 +265,6 @@ function WorkspaceApp() {
   const [page, setPage] = useState(0);
   const [galleryJobId, setGalleryJobId] = useState<string>();
   const [galleryTarget, setGalleryTarget] = useState<GalleryTarget>();
-  const [pageHistory, setPageHistory] = useState<number[]>([]);
   const [projects, setProjects] = useState<Project[]>(() => {
     try {
       const saved = JSON.parse(
@@ -508,7 +506,6 @@ function WorkspaceApp() {
     setNotice("已删除项目「" + project.name + "」");
   }
   const go = (i: number, target?: string | GalleryTarget) => {
-    if (i !== page) setPageHistory((v) => [...v, page]);
     if (typeof target === "string") {
       setGalleryJobId(target);
       setGalleryTarget(undefined);
@@ -605,354 +602,292 @@ function WorkspaceApp() {
             );
           })}
         </nav>
-        <details className="sidebar-appearance">
-          <summary>
-            <span>外观主题</span>
-            <span className="appearance-current">
-              {themeOptions.find((t) => t.id === theme)?.label}
-            </span>
-          </summary>
-          <div
-            className="appearance-swatches"
-            role="group"
-            aria-label="界面配色方案"
-          >
-            {themeOptions.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={`theme-chip ${theme === item.id ? "active" : ""}`}
-                onClick={() => setTheme(item.id)}
-                aria-pressed={theme === item.id}
-                title={`切换至${item.label}主题`}
-              >
-                <i style={{ background: item.swatch }} aria-hidden="true" />
-                <span>{item.label}</span>
-              </button>
-            ))}
-          </div>
-        </details>
-        <button
-          className="profile profile-edit"
-          type="button"
-          onClick={openProfile}
-          aria-label="编辑个人信息"
-        >
-          <span className="avatar">
-            {profile.avatar ? (
-              <img src={profile.avatar} alt="" />
-            ) : (
-              profileInitials(profile.nickname)
-            )}
-          </span>
-          <span className="profile-copy">
-            <strong>{profile.nickname} 的工作空间</strong>
-            <small>编辑个人信息</small>
-          </span>
-          <span className="online-dot" />
-        </button>
-      </aside>
-      <main>
-        <header className="topbar">
-          <button
-            className="ww-button"
-            disabled={!pageHistory.length}
-            onClick={() => {
-              setGalleryJobId(undefined);
-              setGalleryTarget(undefined);
-              setPage(pageHistory.at(-1) ?? 0);
-              setPageHistory((v) => v.slice(0, -1));
-            }}
-          >
-            ← 返回
-          </button>
-          <span className="topbar-crumb">
-            <button type="button" className="crumb-home" onClick={() => go(0)}>
-              Aeolus Wra
-            </button>
-            <span className="slash">/</span> <strong>{sections[page]}</strong>
-          </span>
-          <div className="topbar-right">
-            {page !== 0 && page !== 5 && (
-              <span className="topbar-type-badge">{reportType}</span>
-            )}
+        <div className="sidebar-footer">
+          <details className="sidebar-appearance">
+            <summary>
+              <span>外观主题</span>
+              <span className="appearance-current">
+                {themeOptions.find((t) => t.id === theme)?.label}
+              </span>
+            </summary>
+            <div
+              className="appearance-swatches"
+              role="group"
+              aria-label="界面配色方案"
+            >
+              {themeOptions.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`theme-chip ${theme === item.id ? "active" : ""}`}
+                  onClick={() => setTheme(item.id)}
+                  aria-pressed={theme === item.id}
+                  title={`切换至${item.label}主题`}
+                >
+                  <i style={{ background: item.swatch }} aria-hidden="true" />
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+          </details>
+          <div className="sidebar-service">
             <span className="service">
               <i className={health === "分析服务已连接" ? "connected" : ""} />
               {health}
             </span>
-            <span className="avatar mini">
+          </div>
+          <button
+            className="profile profile-edit"
+            type="button"
+            onClick={openProfile}
+            aria-label="编辑个人信息"
+          >
+            <span className="avatar">
               {profile.avatar ? (
-                <img src={profile.avatar} alt={profile.nickname} />
+                <img src={profile.avatar} alt="" />
               ) : (
                 profileInitials(profile.nickname)
               )}
             </span>
+            <span className="profile-copy">
+              <strong>{profile.nickname}</strong>
+              <small>工作空间设置</small>
+            </span>
+          </button>
+        </div>
+      </aside>
+      <main>
+        <header className="topbar">
+          <div className="topbar-left">
+            <span className="topbar-crumb">
+              <button
+                type="button"
+                className="crumb-home"
+                onClick={() => go(0)}
+              >
+                Aeolus Wra
+              </button>
+              {page !== 0 && page !== 5 && current && (
+                <>
+                  <span className="slash">/</span>
+                  <select
+                    className="topbar-project-select"
+                    aria-label="当前项目"
+                    value={selected}
+                    onChange={(e) => setSelected(Number(e.target.value))}
+                  >
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
+              <span className="slash">/</span> <strong>{sections[page]}</strong>
+            </span>
+          </div>
+          <div className="topbar-right">
+            <button
+              type="button"
+              className="topbar-avatar-btn"
+              onClick={openProfile}
+              aria-label="个人信息"
+            >
+              <span className="avatar mini">
+                {profile.avatar ? (
+                  <img src={profile.avatar} alt={profile.nickname} />
+                ) : (
+                  profileInitials(profile.nickname)
+                )}
+              </span>
+            </button>
           </div>
         </header>
         <div className="content">
-          <div className="page-heading">
-            <div>
-              <h1>{sections[page]}</h1>
+          {(page === 0 || page === 5) && (
+            <div className="page-heading">
+              <div>
+                <h1>{sections[page]}</h1>
+              </div>
+              <div className="heading-actions">
+                {page === 0 && (
+                  <button className="primary" onClick={() => setModal(true)}>
+                    <Icon name="plus" size={16} />
+                    新建项目
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="heading-actions">
-              <span className="preview-badge">本机分析引擎 · 原始文件只读</span>
-              {page === 0 && (
-                <button className="primary" onClick={() => setModal(true)}>
-                  <Icon name="plus" size={17} />
-                  新建项目
-                </button>
-              )}
-            </div>
-          </div>
+          )}
           {page === 0 ? (
             <>
-              <section className="hero hero-compact">
-                <div className="hero-copy">
-                  <h2>风资源分析与报告工作空间</h2>
-                  <p>
-                    项目数据本机只读保留，计算快照与图表、Word 报告同源可追溯。
-                  </p>
-                  <button onClick={() => (current ? go(1) : setModal(true))}>
-                    继续分析工作流 <Icon name="arrow" size={17} />
-                  </button>
-                </div>
-                <div className="hero-cover" aria-hidden="true" />
-                <HeroFormulaCards />
-              </section>
-              <div className="stats">
+              <div className="stat-band" aria-label="工作空间统计概览">
                 {[
-                  [
-                    "项目空间",
-                    String(projects.length).padStart(2, "0"),
-                    "集中管理你的分析项目",
-                    "grid",
-                  ],
-                  [
-                    "测风数据",
-                    totalFiles > 0 ? String(totalFiles).padStart(2, "0") : "—",
-                    totalFiles > 0
-                      ? `已接入 ${totalTowers} 座测风塔数据资料`
-                      : "等待接入真实测风数据",
-                    "wind",
-                  ],
-                  [
-                    "分析任务",
-                    totalRuns > 0 ? String(totalRuns).padStart(2, "0") : "—",
-                    totalRuns > 0
-                      ? "本机计算快照已存档可追溯"
-                      : "按项目配置分析流程",
-                    "chart",
-                  ],
-                  [
-                    "成果报告",
-                    totalOutputs > 0
-                      ? String(totalOutputs).padStart(2, "0")
-                      : "—",
-                    totalOutputs > 0
-                      ? "图表与 Word 报告随时可导出"
-                      : "从图表到完整报告",
-                    "file",
-                  ],
-                ].map(([title, value, desc, icon], i) => (
-                  <div className="stat" key={title}>
-                    <div>
-                      <span>{title}</span>
-                      <strong>{value}</strong>
-                      <small>{desc}</small>
-                    </div>
-                    <span className={`stat-icon tint${i}`}>
-                      <Icon name={icon} />
-                    </span>
+                  ["项目", projects.length],
+                  ["测风塔", totalTowers],
+                  ["资料", totalFiles],
+                  ["计算快照", totalRuns],
+                  ["成果项", totalOutputs],
+                ].map(([label, value]) => (
+                  <div className="stat-band-cell" key={String(label)}>
+                    <span>{label}</span>
+                    <strong>{value}</strong>
                   </div>
                 ))}
-              </div>
-              <div className="section-title">
-                <div>
-                  <h2>
-                    我的项目 <span>{projects.length}</span>
-                  </h2>
+                <div className="stat-band-meta">
+                  <span>存储模式</span>
+                  <strong>本机只读存储</strong>
                 </div>
-                <label className="search">
-                  <Icon name="search" size={17} />
-                  <input
-                    aria-label="搜索项目"
-                    placeholder="搜索项目名称或地区"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                  />
-                </label>
               </div>
-              <div className="filter-row">
-                <div className="segments">
-                  {["全部项目", ...reportTypes].map((s) => (
-                    <button
-                      className={filter === s ? "chosen" : ""}
-                      key={s}
-                      onClick={() => setFilter(s)}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-                <span>按创建顺序排列</span>
-              </div>
-              <div className="project-grid">
-                {projects
-                  .map((p, i) => ({ ...p, index: i }))
-                  .filter(
-                    (p) =>
-                      (filter === "全部项目" || filter === p.type) &&
-                      (p.name + p.region).includes(query),
-                  )
-                  .map((p) => {
-                    const pWs =
-                      workspaces[engineeringWorkspaceFor(p, workspaces)];
-                    const pFiles = pWs?.files.length ?? 0;
-                    const pRuns =
-                      Object.keys(pWs?.analysisRuns ?? {}).length +
-                      Object.keys(pWs?.longTermRuns ?? {}).length +
-                      (pWs?.correlationJobs.length ?? 0) +
-                      (pWs?.concurrentJobs?.length ?? 0);
-                    return (
-                      <article
-                        className={`project-card project-${p.index % 3} ${p.id === selected ? "is-selected" : ""}`}
-                        key={p.id}
-                      >
+              <section className="home-paper" aria-label="我的项目">
+                <div className="section-title">
+                  <div>
+                    <h2>
+                      我的项目 <span>{projects.length}</span>
+                    </h2>
+                  </div>
+                  <div className="home-controls">
+                    <div className="segments">
+                      {["全部项目", ...reportTypes].map((s) => (
                         <button
-                          className="project-open"
-                          onClick={() => {
-                            setSelected(p.id);
-                            go(1);
-                          }}
+                          className={filter === s ? "chosen" : ""}
+                          key={s}
+                          onClick={() => setFilter(s)}
                         >
-                          <div className="project-art">
-                            <WindScene />
-                            <span className="project-tag">
-                              {p.demo ? "示例项目" : "本地草稿"}
-                              {p.id === selected ? " · 当前" : ""}
-                            </span>
-                          </div>
-                          <div className="project-info">
-                            <span className="project-type">{p.type}</span>
-                            <h3>{p.name}</h3>
-                            <p>{p.region || "地区待填写"}</p>
-                            <div className="project-bottom">
-                              <span>
-                                <i
-                                  className={
-                                    pFiles > 0 || pRuns > 0 ? "is-ready" : ""
-                                  }
-                                />{" "}
-                                {pFiles > 0 || pRuns > 0
-                                  ? `已导入 ${pFiles} 份资料${pRuns > 0 ? ` · ${pRuns} 项分析` : ""}`
-                                  : p.demo
-                                    ? "探索示例工作流"
-                                    : "等待导入数据"}
-                              </span>
-                              <span>进入项目 →</span>
-                            </div>
-                          </div>
+                          {s}
                         </button>
-                        <details className="project-more">
-                          <summary
-                            aria-label={`项目 ${p.name} 更多操作`}
-                            title="更多操作"
+                      ))}
+                    </div>
+                    <label className="search">
+                      <Icon name="search" size={16} />
+                      <input
+                        aria-label="搜索项目"
+                        placeholder="搜索项目名称或地区"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                </div>
+                <div className="project-grid">
+                  {projects
+                    .map((p, i) => ({ ...p, index: i }))
+                    .filter(
+                      (p) =>
+                        (filter === "全部项目" || filter === p.type) &&
+                        (p.name + p.region).includes(query),
+                    )
+                    .map((p) => {
+                      const pWs =
+                        workspaces[engineeringWorkspaceFor(p, workspaces)];
+                      const pFiles = pWs?.files.length ?? 0;
+                      const pRuns =
+                        Object.keys(pWs?.analysisRuns ?? {}).length +
+                        Object.keys(pWs?.longTermRuns ?? {}).length +
+                        (pWs?.correlationJobs.length ?? 0) +
+                        (pWs?.concurrentJobs?.length ?? 0);
+                      return (
+                        <article
+                          className={`project-card project-${p.index % 3} ${p.id === selected ? "is-selected" : ""}`}
+                          key={p.id}
+                        >
+                          <button
+                            className="project-open"
+                            onClick={() => {
+                              setSelected(p.id);
+                              go(1);
+                            }}
                           >
-                            ···
-                          </summary>
-                          <div className="project-more-menu">
-                            {reportTypes
-                              .filter((choice) => choice !== p.type)
-                              .map((choice) => (
-                                <button
-                                  key={choice}
-                                  type="button"
-                                  onClick={(event) => {
-                                    setProjects((previous) =>
-                                      previous.map((item) =>
-                                        item.id === p.id
-                                          ? { ...item, type: choice }
-                                          : item,
-                                      ),
-                                    );
-                                    event.currentTarget
-                                      .closest("details")
-                                      ?.removeAttribute("open");
-                                  }}
-                                >
-                                  切换为「{choice}」
-                                </button>
-                              ))}
-                            <button
-                              type="button"
-                              className="project-more-danger"
-                              aria-label={`删除项目 ${p.name}`}
-                              onClick={(event) => {
-                                event.currentTarget
-                                  .closest("details")
-                                  ?.removeAttribute("open");
-                                setDeleteCandidate(p);
-                              }}
+                            <div className="project-art">
+                              <WindScene />
+                              <span className="project-tag">
+                                {p.demo ? "示例项目" : "本地草稿"}
+                                {p.id === selected ? " · 当前" : ""}
+                              </span>
+                            </div>
+                            <div className="project-info">
+                              <span className="project-type">{p.type}</span>
+                              <h3>{p.name}</h3>
+                              <p>{p.region || "地区待填写"}</p>
+                              <div className="project-bottom">
+                                <span>
+                                  <i
+                                    className={
+                                      pFiles > 0 || pRuns > 0 ? "is-ready" : ""
+                                    }
+                                  />{" "}
+                                  {pFiles > 0 || pRuns > 0
+                                    ? `已导入 ${pFiles} 份资料${pRuns > 0 ? ` · ${pRuns} 项分析` : ""}`
+                                    : p.demo
+                                      ? "探索示例工作流"
+                                      : "等待导入数据"}
+                                </span>
+                                <span>进入项目 →</span>
+                              </div>
+                            </div>
+                          </button>
+                          <details className="project-more">
+                            <summary
+                              aria-label={`项目 ${p.name} 更多操作`}
+                              title="更多操作"
                             >
-                              删除项目
-                            </button>
-                          </div>
-                        </details>
-                      </article>
-                    );
-                  })}
-                <button className="new-card" onClick={() => setModal(true)}>
-                  <span>
-                    <Icon name="plus" size={26} />
-                  </span>
-                  <strong>创建新的风资源项目</strong>
-                  <p>从一个想法，开始新的探索</p>
-                </button>
-              </div>
+                              ···
+                            </summary>
+                            <div className="project-more-menu">
+                              {reportTypes
+                                .filter((choice) => choice !== p.type)
+                                .map((choice) => (
+                                  <button
+                                    key={choice}
+                                    type="button"
+                                    onClick={(event) => {
+                                      setProjects((previous) =>
+                                        previous.map((item) =>
+                                          item.id === p.id
+                                            ? { ...item, type: choice }
+                                            : item,
+                                        ),
+                                      );
+                                      event.currentTarget
+                                        .closest("details")
+                                        ?.removeAttribute("open");
+                                    }}
+                                  >
+                                    切换为「{choice}」
+                                  </button>
+                                ))}
+                              <button
+                                type="button"
+                                className="project-more-danger"
+                                aria-label={`删除项目 ${p.name}`}
+                                onClick={(event) => {
+                                  event.currentTarget
+                                    .closest("details")
+                                    ?.removeAttribute("open");
+                                  setDeleteCandidate(p);
+                                }}
+                              >
+                                删除项目
+                              </button>
+                            </div>
+                          </details>
+                        </article>
+                      );
+                    })}
+                  <button className="new-card" onClick={() => setModal(true)}>
+                    <span>
+                      <Icon name="plus" size={20} />
+                    </span>
+                    <strong>新建项目</strong>
+                  </button>
+                </div>
+              </section>
             </>
           ) : page === 5 ? (
             <StandardsLibrary />
           ) : (
             <>
-              {current && (
-                <div className="project-context">
-                  <span className="context-icon">
-                    <Icon name="grid" />
-                  </span>
-                  <div>
-                    <small>当前项目</small>
-                    <select
-                      aria-label="当前项目"
-                      value={selected}
-                      onChange={(e) => {
-                        setSelected(Number(e.target.value));
-                      }}
-                    >
-                      {projects.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="context-badges">
-                    {current.region && (
-                      <span className="context-pill">{current.region}</span>
-                    )}
-                    {reportType === "风资源评估" ? (
-                      <span className="context-pill">中尺度风资源评估</span>
-                    ) : (
-                      <span className="context-pill">
-                        {workspace.towers.length} 塔 · {workspace.files.length}{" "}
-                        份资料
-                      </span>
-                    )}
-                  </div>
-                  <span className="context-status">
-                    {current.demo ? "示例工作空间" : "本地项目草稿"}
-                  </span>
-                </div>
-              )}
               {!current && (
                 <fieldset className="ww-panel ww-report-type-picker">
                   <legend>临时工作区类型</legend>
@@ -1085,13 +1020,6 @@ function WorkspaceApp() {
               )}
             </>
           )}
-          <footer className="footer">
-            <span>
-              <Icon name="wind" size={15} /> AEOLUS WRA{" "}
-              <span className="footer-divider">|</span> 让风的价值被看见
-            </span>
-            <span>原始数据留存 · 分析过程可追溯</span>
-          </footer>
         </div>
       </main>
       {notice && (

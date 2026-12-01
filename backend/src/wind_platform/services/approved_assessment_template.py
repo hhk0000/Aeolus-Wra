@@ -224,6 +224,14 @@ def select_thunderstorm_section(doc, enabled):
     if not enabled:
         for child in children[start:end]:
             doc.element.body.remove(child)
+    else:
+        for child, text in zip(children[start:end], texts[start:end], strict=True):
+            if "由分析配置按 73 个样本的查表值填写" in text:
+                replace_wording(
+                    child,
+                    "由分析配置按 73 个样本的查表值填写",
+                    "按 73 个样本对应的系数取值",
+                )
 
 
 def omit_pressure_section(doc, *, thunderstorm):

@@ -90,11 +90,18 @@ def sparse_report_fixture(monkeypatch):
 def test_assessment_library_exposes_only_updated_template(tmp_path):
     client = TestClient(create_app(tmp_path))
     base = "/api/v1/reports/templates"
-    assert [item["version"] for item in client.get(base).json()] == ["1.3.6"]
+    assert [item["version"] for item in client.get(base).json()] == ["1.3.7"]
     assert client.get(f"{base}/mesoscale/1.3.3/source").status_code == 422
-    current = client.get(f"{base}/mesoscale/1.3.6/source")
+    current = client.get(f"{base}/mesoscale/1.3.7/source")
     assert current.status_code == 200
     doc = Document(BytesIO(current.content))
+    certificate = next(
+        shape for shape in doc.inline_shapes if shape._inline.docPr.name == "编制单位资信证书"
+    )
+    assert certificate.width == 5040000
+    assert certificate.width / certificate.height == pytest.approx(593 / 838)
+    assert certificate._inline.graphic.graphicData.pic.spPr.xpath("./a:ln")[0].get("w") == "6350"
+    assert "在此替换编制单位资信证书" not in "\n".join(p.text for p in doc.paragraphs)
     assert any("（3）五日雷暴法" == p.text for p in doc.paragraphs)
     assert any("5 天 1 h 平均风速" in p.text for p in doc.paragraphs)
     assert "威布尔形状参数 k" in "\n".join(p.text for p in doc.paragraphs)
@@ -161,11 +168,11 @@ def test_recent_ten_year_reference_and_signed_deviation():
     assert result["extreme"]["mean_speed"] == pytest.approx(7.9)
 
 
-def test_five_year_window_selects_representative_and_under_five_combines():
-    cov_7 = [{"year": y, "valid_count": 8760, "expected_count": 8760} for y in range(2020, 2027)]
-    assert mesoscale_report.natural_window(cov_7) == (2022, 2026)
+def test_short_reference_keeps_all_contiguous_eligible_years():
+    cov_7 = [{"year": y, "valid_count": 8760, "dates_covered": True} for y in range(2020, 2027)]
+    assert mesoscale_report.natural_window(cov_7) == (2020, 2026)
 
-    cov_4 = [{"year": y, "valid_count": 8760, "expected_count": 8760} for y in range(2023, 2027)]
+    cov_4 = [{"year": y, "valid_count": 8760, "dates_covered": True} for y in range(2023, 2027)]
     assert mesoscale_report.natural_window(cov_4) == (2023, 2026)
 
     step = timedelta(hours=1)
@@ -188,11 +195,90 @@ def test_five_year_window_selects_representative_and_under_five_combines():
         + [f"{t:%Y-%m-%d %H:%M}\t{s}\t{d}" for t, (s, d) in records.items()]
     ).encode()
     source = assessment_source(raw)
-    assert source["start_year"] == 2022 and source["end_year"] == 2026
-    assert source["window_years"] == 5 and source["year_selection_enabled"] is True
-    assert source["year"] == 2024
+    assert source["start_year"] == 2020 and source["end_year"] == 2026
+    assert source["window_years"] == 7 and source["year_selection_enabled"] is True
+    assert source["year"] == 2025
     result = mesoscale_report.build(None, raw, 1.2, "")
-    assert result["analysis_start_year"] == result["analysis_end_year"] == 2024
+    assert result["analysis_start_year"] == result["analysis_end_year"] == 2025
+
+
+def test_natural_twenty_year_window_uses_dates_with_fewer_than_95_percent_of_records():
+    records = {
+        stamp: (5, 90)
+        for year in range(2007, 2027)
+        for stamp in (datetime(year, 1, 1, 8), datetime(year, 12, 31, 22))
+    }
+    coverage = mesoscale_report.natural_year_coverage(records, 60)
+    assert mesoscale_report.assessment_window(records, 60, coverage) == (2007, 2026, None)
+
+
+@pytest.mark.parametrize("head_gap_hours", [0, 7])
+def test_rolling_twenty_year_assessment_uses_latest_sample_end_to_end(tmp_path, head_gap_hours):
+    client = TestClient(create_app(tmp_path))
+    path = "/api/v1/reports/assessment"
+    first, end = datetime(2000, 6, 1, 14), datetime(2020, 6, 1, 14)
+    step = timedelta(hours=1)
+    lines = ["Date/Time\tSpeed_100m [m/s]\tDirection_100m [Deg]"]
+    if head_gap_hours == 0:
+        lines.append("2000-06-01 13:00\t50\t90")
+    for index in range(head_gap_hours, (end - first).days * 24):
+        if head_gap_hours and 24 <= index < 600:
+            continue
+        stamp = first + index * step
+        year = stamp.year - (stamp < stamp.replace(month=6, day=1, hour=14))
+        speed = 5 if year == 2000 else 4 if year % 2 else 6
+        if stamp == end - step:
+            speed = 9
+        lines.append(f"{stamp:%Y-%m-%d %H:%M}\t{speed}\t90")
+    upload = client.post(path + "/files/source", files={"file": ("wind.txt", "\n".join(lines))})
+    assert upload.status_code == 200, upload.text
+    uploaded = upload.json()
+    source_id = uploaded["id"]
+    if head_gap_hours:
+        # An existing upload can still carry the earlier short-window result.
+        stale = client.app.state.wind_store.put(
+            "assessment-files",
+            {**uploaded, "calculation_version": 6, "window_years": 19, "rolling_window": False},
+        )
+        source_id = stale["id"]
+    ready = client.get(f"{path}/files/source/{source_id}")
+    assert ready.status_code == 200, ready.text
+    details = ready.json()
+    assert details["rolling_window"] is True
+    assert details["window_years"] == 20
+    assert details["year_selection_enabled"] is True
+    assert (details["window_start"], details["window_end"]) == (
+        "2000-06-01T14:00",
+        "2020-06-01T14:00",
+    )
+    assert details["annual"][0] == 5
+    assert details["annual"][-1] == pytest.approx(4 + 5 / (366 * 24))
+    options = {
+        "source_id": source_id,
+        "density": 1.2,
+    }
+    if head_gap_hours:
+        options["analysis_year"] = 2019
+        assert details["year"] == 2000
+    chosen_year = options.get("analysis_year", details["year"])
+    run = client.post(path + "/runs", json=options)
+    assert run.status_code == 200, run.text
+    run_id = run.json()["id"]
+    result = client.get(f"{path}/runs/{run_id}").json()
+    assert result["analysis_start_date"] == f"{chosen_year}-06-01T14:00"
+    assert result["analysis_end_exclusive"] == f"{chosen_year + 1}-06-01T14:00"
+    assert result["extreme"]["mean_speed"] == pytest.approx(details["annual"][chosen_year - 2000])
+    report = client.post(
+        "/api/v1/reports/templates/mesoscale/1.3.7/export", data={**options, "run_id": run_id}
+    )
+    assert report.status_code == 200, report.text[:300]
+    exported = Document(BytesIO(report.content))
+    assert sum(s._inline.docPr.name == "编制单位资信证书" for s in exported.inline_shapes) == 1
+    paragraphs = [p.text for p in exported.paragraphs]
+    assert any("2000-06-01 14:00—2020-06-01 13:00" in p for p in paragraphs)
+    assert any(
+        f"选取{chosen_year}-06-01 14:00—{chosen_year + 1}-06-01 13:00" in p for p in paragraphs
+    )
 
 
 @pytest.mark.parametrize(
@@ -303,7 +389,7 @@ def test_versioned_mesoscale_download_and_export(tmp_path):
     doc = Document(BytesIO(result.content))
     text = "".join(p.text for p in doc.paragraphs)
     assert "测试场址" in text and "【分析高度】" not in text
-    assert entry["version"] == "1.3.6"
+    assert entry["version"] == "1.3.7"
     assert "五日雷暴法" not in text and "取风压法" in text
     assert "24.74 m/s" in text
     assert doc.tables[0].rows[-1].cells[1].text == "5.00"
@@ -420,7 +506,7 @@ def test_versioned_mesoscale_download_and_export(tmp_path):
     assert no_pressure["adopted_method"] == "平均风速倍数法" and no_pressure["multiplier"] == 5
     assert no_pressure["adopted"] == no_pressure["multiplier_standard"]
     report = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.6/export",
+        "/api/v1/reports/templates/mesoscale/1.3.7/export",
         data={"source_id": data["id"], "density": "1.2", "run_id": run.json()["id"]},
     )
     assert report.status_code == 200, report.text[:400]
@@ -638,14 +724,7 @@ def test_figure_review_template_binds_location_density_and_extreme_conclusion(tm
     assert "（5）风电场138m高度处按当地空气密度估算" in text
     assert "IEC I 类及以上" in text
     assert "【结论主风" not in text
-    assert (
-        sum(
-            run.text == "\u00a0" * 6 and str(run.font.highlight_color) == "RED (6)"
-            for para in doc.paragraphs
-            for run in para.runs
-        )
-        == 1
-    )
+    assert "风功率密度等级及风能资源评价：2 级" in text
 
 
 @pytest.mark.parametrize("year_count", [1, 2])
@@ -799,7 +878,7 @@ def test_selected_natural_year_is_shared_by_results_and_word(tmp_path):
 
 
 @pytest.mark.usefixtures("sparse_report_fixture")
-def test_optional_five_day_thunderstorm_uses_hourly_observations(tmp_path):
+def test_five_day_thunderstorm_automatically_uses_hourly_observations(tmp_path):
     client = TestClient(create_app(tmp_path))
     path = "/api/v1/reports/assessment"
     hourly = (
@@ -810,10 +889,12 @@ def test_optional_five_day_thunderstorm_uses_hourly_observations(tmp_path):
     options = {
         "source_id": source["id"],
         "density": 1.2,
-        "extreme": {"pressure_override": 0.45, "thunderstorm": {"c1": 1.2, "c2": 0.55}},
+        "extreme": {"pressure_override": 0.45},
     }
-    rejected = client.post(path + "/runs", json=options)
-    assert rejected.status_code == 422 and "缺测" in rejected.json()["detail"]
+    incomplete = client.post(path + "/runs", json=options)
+    assert incomplete.status_code == 200
+    incomplete_id = incomplete.json()["id"]
+    assert client.get(f"{path}/runs/{incomplete_id}").json()["extreme"]["thunderstorm"] is None
 
     beginning = datetime(2023, 1, 1)
     step = timedelta(hours=1)
@@ -830,14 +911,26 @@ def test_optional_five_day_thunderstorm_uses_hourly_observations(tmp_path):
         path + "/files/thunderstorm", files={"file": ("hourly-storm.txt", measured)}
     )
     assert upload.status_code == 200, upload.text
-    options["extreme"]["thunderstorm"]["source_id"] = upload.json()["id"]
+    c1, c2 = 1.187907, 0.555403
+    main = "\n".join(
+        line + ("\tDirection_100m [Deg]" if index == 0 else "\t90")
+        for index, line in enumerate(measured.splitlines())
+    )
+    main_upload = client.post(path + "/files/source", files={"file": ("hourly.txt", main)})
+    assert main_upload.status_code == 200, main_upload.text
+    automatic = client.post(path + "/runs", json={**options, "source_id": main_upload.json()["id"]})
+    assert automatic.status_code == 200, automatic.text
+    auto_extreme = client.get(f"{path}/runs/{automatic.json()['id']}").json()["extreme"]
+    options["extreme"]["thunderstorm"] = {"source_id": upload.json()["id"]}
     response = client.post(path + "/runs", json=options)
     assert response.status_code == 200, response.text
     extreme = client.get(f"{path}/runs/{response.json()['id']}").json()["extreme"]
-    alpha = 1.2 / stdev(block_sizes)
-    site_speed = mean(block_sizes) - 0.55 / alpha - log(-log1p(-1 / (50 * 73))) / alpha
+    alpha = c1 / stdev(block_sizes)
+    site_speed = mean(block_sizes) - c2 / alpha - log(-log1p(-1 / (50 * 73))) / alpha
     assert extreme["thunderstorm"]["site_speed"] == pytest.approx(site_speed)
     assert extreme["thunderstorm"]["sample_size"] == 73
+    assert (extreme["thunderstorm"]["c1"], extreme["thunderstorm"]["c2"]) == (c1, c2)
+    assert auto_extreme["thunderstorm"] == extreme["thunderstorm"]
     assert extreme["adopted_method"] == "五日雷暴法"
     assert extreme["adopted"] == pytest.approx(site_speed * sqrt(1.2 / 1.225))
     report = client.post(
@@ -860,13 +953,14 @@ def test_optional_five_day_thunderstorm_uses_hourly_observations(tmp_path):
         f"50 年一遇最大风速取 {extreme['adopted']:.2f} m/s" in paragraph for paragraph in paragraphs
     )
     revised = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.6/export",
+        "/api/v1/reports/templates/mesoscale/1.3.7/export",
         data={**options, "extreme": dumps(options["extreme"])},
     )
     assert revised.status_code == 200, revised.text[:400]
     revised_doc = Document(BytesIO(revised.content))
     assert any(p.text == "（3）五日雷暴法" for p in revised_doc.paragraphs)
     assert all("【勾选并完成计算时输出本小节】" not in p.text for p in revised_doc.paragraphs)
+    assert any("C₁＝1.187907，C₂＝0.555403" in p.text for p in revised_doc.paragraphs)
 
     without_pressure = {"thunderstorm": options["extreme"]["thunderstorm"], "place": "未知县"}
     no_pressure_run = client.post(path + "/runs", json={**options, "extreme": without_pressure})
@@ -876,7 +970,7 @@ def test_optional_five_day_thunderstorm_uses_hourly_observations(tmp_path):
     ]
     assert no_pressure_extreme["adopted_method"] == "五日雷暴法"
     no_pressure_report = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.6/export",
+        "/api/v1/reports/templates/mesoscale/1.3.7/export",
         data={**options, "extreme": dumps(without_pressure)},
     )
     assert no_pressure_report.status_code == 200, no_pressure_report.text[:400]
@@ -888,9 +982,6 @@ def test_optional_five_day_thunderstorm_uses_hourly_observations(tmp_path):
     source = client.post(path + "/files/source", files={"file": ("two-years.txt", two_years)})
     assert source.status_code == 200 and source.json()["window_years"] == 2
     options["source_id"] = source.json()["id"]
-    missing_year = client.post(path + "/runs", json=options)
-    assert missing_year.status_code == 422 and "完整自然年" in missing_year.json()["detail"]
-    options["extreme"]["thunderstorm"]["year"] = 2023
     response = client.post(path + "/runs", json=options)
     assert response.status_code == 200, response.text
     combined = client.get(f"{path}/runs/{response.json()['id']}").json()
@@ -1061,7 +1152,7 @@ def test_assessment_coordinates_flow_through_upload_existing_source_and_word(tmp
         assert source["coordinates"] == {"lat": 27.75, "lon": 106.5}
         assert source["coordinates_source"] == "filename"
     report = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.6/export",
+        "/api/v1/reports/templates/mesoscale/1.3.7/export",
         data={"source_id": older["id"], "density": "1.2", "lon": "106.55"},
     )
     assert report.status_code == 200, report.text[:400]
@@ -1121,7 +1212,7 @@ def test_assessment_uses_highest_populated_layer_for_grade_and_hub_density(tmp_p
     assert estimated["density_adjustment"]["density_source"] == "height_exponential"
     assert estimated["extreme"]["density"] == pytest.approx(expected_density)
     estimate_report = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.6/export",
+        "/api/v1/reports/templates/mesoscale/1.3.7/export",
         data={**options, "run_id": estimated_run.json()["id"]},
     )
     assert estimate_report.status_code == 200
@@ -1159,6 +1250,63 @@ def test_assessment_uses_highest_populated_layer_for_grade_and_hub_density(tmp_p
     assert client.post(path + "/runs", json=options).status_code == 200
 
 
+@pytest.mark.usefixtures("sparse_report_fixture")
+def test_assessment_extrapolates_power_grade_to_120m_only_without_an_available_layer(tmp_path):
+    client = TestClient(create_app(tmp_path))
+    path = "/api/v1/reports/assessment"
+    header = "Date/Time\tSpeed_150m [m/s]\tDirection_150m [Deg]"
+    rows = ["2025-01-01 00:00\t9\t90", "2025-01-01 01:00\t10\t90", "2025-12-31 23:00\t11\t90"]
+
+    def upload(lines):
+        response = client.post(
+            path + "/files/source", files={"file": ("wind.txt", "\n".join(lines))}
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["id"]
+
+    def run(options):
+        response = client.post(path + "/runs", json=options)
+        assert response.status_code == 200, response.text
+        run_id = response.json()["id"]
+        return run_id, client.get(f"{path}/runs/{run_id}").json()
+
+    source_id = upload([header, *rows])
+    options = {"source_id": source_id, "density": 1.05, "hub_height_m": 150, "hub_density": 0.7}
+    _, no_shear = run(options)
+    assert no_shear["power_density_grade"]["manual_review"] is True
+
+    options["wind_shear_exponent"] = 0.2
+    run_id, result = run(options)
+    grade = result["power_density_grade"]
+    expected_density = 1.05 * exp(-0.0001 * (120 - 150))
+    expected_factor = (120 / 150) ** 0.2
+    expected_power = mean(0.5 * expected_density * (v * expected_factor) ** 3 for v in (9, 10, 11))
+    assert grade["method"] == "height_extrapolation"
+    assert grade["height_m"] == 120
+    assert grade["mean_speed_m_s"] == pytest.approx(10 * expected_factor)
+    assert grade["density_kg_m3"] == pytest.approx(expected_density)
+    assert grade["power_density"] == pytest.approx(expected_power)
+    assert grade["grade"] == "3"
+    report = client.post(
+        "/api/v1/reports/templates/mesoscale/1.3.7/export", data={**options, "run_id": run_id}
+    )
+    assert report.status_code == 200, report.text[:400]
+    assert any(
+        "风功率密度等级及风能资源评价：3 级" in p.text
+        for p in Document(BytesIO(report.content)).paragraphs
+    )
+
+    lower_layer = "\tSpeed_120m [m/s]\tDirection_120m [Deg]\tAir Density_120m [kg/m3]"
+    measured_source = upload([header + lower_layer, *(f"{row}\t8\t90\t1.2" for row in rows)])
+    _, measured = run({**options, "source_id": measured_source})
+    assert measured["power_density_grade"]["power_density"] == pytest.approx(0.5 * 1.2 * 8**3)
+    assert "method" not in measured["power_density_grade"]
+
+    _, lower_hub = run({**options, "hub_height_m": 110})
+    assert lower_hub["power_density_grade"]["height_m"] == 110
+    assert "method" not in lower_hub["power_density_grade"]
+
+
 @pytest.mark.parametrize(
     ("height", "power_density", "grade"),
     [
@@ -1192,7 +1340,7 @@ def test_export_review_reflects_report_marks(tmp_path):
     run = client.post("/api/v1/reports/assessment/runs", json=options)
     assert run.status_code == 200
     response = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.6/export?review=1",
+        "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
         data={**options, "run_id": run.json()["id"], "lat": "27", "lon": "106", "alt": "1000"},
     )
     assert response.status_code == 200
@@ -1206,7 +1354,7 @@ def test_export_review_reflects_report_marks(tmp_path):
     assert any(run.font.highlight_color == 6 for p in doc.paragraphs for run in p.runs)
     assert any("代表年待人工复核" in p.text for p in doc.paragraphs)
     stale = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.6/export?review=1",
+        "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
         data={**options, "run_id": run.json()["id"], "analysis_year": 2009},
     )
     assert stale.status_code == 422 and "X-Assessment-Review" not in stale.headers

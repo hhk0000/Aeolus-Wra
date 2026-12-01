@@ -1,5 +1,7 @@
 # Aeolus-Wra 风资源评估开发前置条件与交接
 
+20 年优先、跨年截窗和短期资料入口以[2026-11-30 选年交接](ASSESSMENT_TWENTY_YEAR_HANDOFF_20261130.md)为准。下文较早的年份口径供追溯。
+
 1.3.5 已调整五日雷暴法步长和轮毂密度输入。这两项现行规则见[最新交接](ASSESSMENT_HOURLY_STORM_HANDOFF_20261127.md)，以下同类旧规则供追溯。
 
 供 Gemini、Codex 和 DSH 接续开发使用。核对日期为 2026-11-27，程序基线为本地分支 `codex/assessment-updated-template-20261127` 的 `759bd1f`，发布标签为 `report-mesoscale/template-v1.3.4`。当前内置 Word 版本为 `mesoscale/1.3.4`，来源为项目负责人提供的《更新模板.docx》。本机已运行该版本，提交尚未推送。此次核对时远端 SSH 代理拒绝连接，远端分支状态未核实。

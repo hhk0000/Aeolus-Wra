@@ -78,11 +78,11 @@ def report_templates():
 def report_template_source(key: str, version: str):
     data, _ = release(key, version)
     settings = catalog().get(key, {}).get("releases", {}).get(version, {})
-    if settings.get("renderer") == "mesoscale-updated-template" and not settings.get(
-        "download_include_thunderstorm"
-    ):
+    if settings.get("renderer") == "mesoscale-updated-template":
         template = Document(BytesIO(data))
-        select_thunderstorm_section(template, enabled=False)
+        select_thunderstorm_section(
+            template, enabled=bool(settings.get("download_include_thunderstorm"))
+        )
         output = BytesIO()
         template.save(output)
         data = output.getvalue()
@@ -125,7 +125,9 @@ async def upload_assessment_file(kind: str, request: Request):
             detail = await run_in_threadpool(mesoscale_report.assessment_source, raw, True)
             if detail["interval_minutes"] != 60:
                 raise CalculationError("五日雷暴法资料须为 1 h 步长。")
-            if detail["coverage_error"]:
+            if detail["coverage_error"] and not any(
+                row["valid_count"] > 0 for row in detail["year_coverage"]
+            ):
                 raise CalculationError(detail["coverage_error"])
         elif kind == "pressure":
             detail = {
@@ -149,20 +151,27 @@ def get_assessment_source(file_id: str, request: Request):
     record = local.get("assessment-files", file_id)
     if record["kind"] != "source":
         raise CalculationError("上传文件用途不匹配。")
-    if {
-        "density_by_year",
-        "temperature_by_year",
-        "window_years",
-        "interval_minutes",
-        "missing_speed_count",
-        "year_coverage",
-        "coordinates_source",
-    } <= record.keys():
+    if (
+        record.get("calculation_version") == mesoscale_report.ASSESSMENT_CALCULATION_VERSION
+        and (not record.get("rolling_window") or record.get("year_selection_enabled"))
+        and {
+            "density_by_year",
+            "temperature_by_year",
+            "window_years",
+            "interval_minutes",
+            "missing_speed_count",
+            "year_coverage",
+            "coordinates_source",
+            "rolling_window",
+        }
+        <= record.keys()
+    ):
         return record
     return {
-        **record,
+        **{key: record[key] for key in ("id", "kind", "name", "sha256")},
         **mesoscale_report.assessment_source(
-            local.read_original(record["sha256"]), source_name=record.get("name", "")
+            local.read_original(record["sha256"]),
+            source_name=record.get("name", ""),
         ),
     }
 
@@ -183,7 +192,9 @@ def get_pressure_match(place: str = ""):
 
 @router.get("/reports/assessment/multiplier-recommendation/{source_id}")
 def get_multiplier_recommendation(
-    source_id: str, request: Request, analysis_year: int | None = None
+    source_id: str,
+    request: Request,
+    analysis_year: int | None = None,
 ):
     local = request.app.state.wind_store
     raw = assessment_file(local, source_id, "source")
@@ -193,8 +204,6 @@ def get_multiplier_recommendation(
 class ThunderstormOptions(BaseModel):
     source_id: str | None = None
     year: int | None = Field(default=None, ge=1, le=9998)
-    c1: float = Field(gt=0, allow_inf_nan=False)
-    c2: float = Field(allow_inf_nan=False)
 
 
 class ExtremeOptions(BaseModel):

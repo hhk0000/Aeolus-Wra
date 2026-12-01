@@ -1,7 +1,6 @@
 """Single-grid-point preliminary extreme wind methods."""
 
 import re
-from calendar import isleap
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from math import isfinite, log, log1p, sqrt
@@ -72,9 +71,21 @@ def pressure_site_speed(standard_speed, density):
     return standard_speed * sqrt(STANDARD_DENSITY / density) if standard_speed is not None else None
 
 
-def five_day_thunderstorm(records, year, height, c1, c2, *, speed_factor=1.0):
+FIVE_DAY_C1 = 1.187907
+FIVE_DAY_C2 = 0.555403
+
+
+class ThunderstormUnavailable(CalculationError):
+    pass
+
+
+def five_day_thunderstorm(records, year, height, *, speed_factor=1.0, period=None):
     """Apply the report's equations (1-7) and (1-8) to 73 five-day maxima."""
-    start = datetime(year, 1, 1)
+    start, end = period or (datetime(year, 1, 1), datetime(year + 1, 1, 1))
+    if period is not None:
+        offset = timedelta(minutes=(min(records).minute - start.minute) % 60)
+        start += offset
+        end += offset
     sample_size = 73
     steps_per_block = 5 * 24
     step = timedelta(hours=1)
@@ -85,7 +96,7 @@ def five_day_thunderstorm(records, year, height, c1, c2, *, speed_factor=1.0):
             timestamp = start + (block * steps_per_block + index) * step
             sample = records.get(timestamp)
             if sample is None or not isfinite(sample[0]):
-                raise CalculationError(
+                raise ThunderstormUnavailable(
                     f"五日雷暴法需要连续有效的 1 h 风速，{timestamp:%Y-%m-%d %H:%M} 缺测。"
                 )
             speeds.append(sample[0])
@@ -93,22 +104,22 @@ def five_day_thunderstorm(records, year, height, c1, c2, *, speed_factor=1.0):
         if not isfinite(maximum):
             raise CalculationError("五日最大风速外推结果无效，请检查风切变指数。")
         maxima.append(maximum)
-    if isleap(year):
+    if (end - start).days == 366:
         # Equation (1-7) uses 73 groups. Require the full leap year's coverage.
         for index in range(steps_per_block // 5):
             timestamp = start + timedelta(days=365) + index * step
             sample = records.get(timestamp)
             if sample is None or not isfinite(sample[0]):
-                raise CalculationError(
-                    f"五日雷暴法需要完整自然年资料，{timestamp:%Y-%m-%d %H:%M} 缺测。"
+                raise ThunderstormUnavailable(
+                    f"五日雷暴法需要完整年度资料，{timestamp:%Y-%m-%d %H:%M} 缺测。"
                 )
     mu, sigma = mean(maxima), stdev(maxima)
     if sigma <= 0:
-        raise CalculationError("五日雷暴法的五日最大风速样本标准差为零，无法拟合。")
-    alpha = c1 / sigma
+        raise ThunderstormUnavailable("五日雷暴法的五日最大风速样本标准差为零，无法拟合。")
+    alpha = FIVE_DAY_C1 / sigma
     if not isfinite(alpha) or alpha <= 0:
         raise CalculationError("五日雷暴法的 C₁ 过大或过小，请核对系数。")
-    u = mu - c2 / alpha
+    u = mu - FIVE_DAY_C2 / alpha
     site_speed = u - log(-log1p(-1 / (50 * sample_size))) / alpha
     if not isfinite(site_speed) or site_speed <= 0:
         raise CalculationError("五日雷暴法未得到有效风速，请核对样本与系数。")
@@ -116,8 +127,8 @@ def five_day_thunderstorm(records, year, height, c1, c2, *, speed_factor=1.0):
         "year": year,
         "height": float(height),
         "sample_size": sample_size,
-        "c1": c1,
-        "c2": c2,
+        "c1": FIVE_DAY_C1,
+        "c2": FIVE_DAY_C2,
         "mean": mu,
         "stdev": sigma,
         "alpha": alpha,

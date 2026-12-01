@@ -5,7 +5,7 @@ import re
 from calendar import isleap
 from collections import Counter
 from copy import deepcopy
-from datetime import datetime
+from datetime import datetime, timedelta
 from io import BytesIO
 from itertools import pairwise
 
@@ -32,13 +32,15 @@ from wind_platform.core.ingestion import decode_text, preview, split_line
 from wind_platform.services import approved_assessment_template
 from wind_platform.services.assessment_extreme import (
     DEFAULT_MULTIPLIER,
+    ThunderstormUnavailable,
     extreme_wind,
     five_day_thunderstorm,
 )
 from wind_platform.services.assessment_power_grade import HEIGHTS, classify_power_density
 from wind_platform.services.mesoscale_word_charts import formal_figure, power_density_axis
 
-ASSESSMENT_CALCULATION_VERSION = 4
+ASSESSMENT_CALCULATION_VERSION = 10
+MAX_ROLLING_START_GAP = timedelta(hours=8)
 
 DENSITY_NAME = r"空气密度|(?:air[ _-]*)?density(?![a-z])|rho(?![a-z])|ρ"
 DENSITY_UNIT = r"kg\s*(?:/\s*m\s*\^?[3³]|[· ]\s*m\s*(?:\^?-3|⁻³))"
@@ -228,8 +230,7 @@ def _read_hourly(raw, source_details=False, speed_only=False, *, below_height=No
                     continue
             elif not 0 < value < 3:
                 continue
-            total, count = bucket.get(dt.year, (0.0, 0))
-            bucket[dt.year] = (total + value, count + 1)
+            bucket[dt] = value
     if not records:
         raise CalculationError("TXT 无数据。")
     return (
@@ -259,45 +260,82 @@ def record_interval(records):
 
 def natural_year_coverage(records, interval_minutes):
     valid_counts = Counter(t.year for t, (speed, _) in records.items() if math.isfinite(speed))
+    calendar_edges = {
+        (t.year, t.month, t.day) for t in records if (t.month, t.day) in {(1, 1), (12, 31)}
+    }
     return [
         {
             "year": year,
             "valid_count": valid_counts[year],
             "expected_count": (365 + isleap(year)) * 1440 // interval_minutes,
+            "dates_covered": (year, 1, 1) in calendar_edges and (year, 12, 31) in calendar_edges,
         }
         for year in range(min(records).year, max(records).year + 1)
     ]
 
 
+def period_start(year, boundary):
+    if boundary is None:
+        return datetime(year, 1, 1)
+    try:
+        return boundary.replace(year=year)
+    except ValueError:
+        return boundary.replace(year=year, day=28)
+
+
+def period_year(stamp, boundary):
+    if boundary is None:
+        return stamp.year
+    return stamp.year - (stamp < period_start(stamp.year, boundary))
+
+
+def annual_observations(observations, boundary):
+    buckets = {}
+    for stamp, value in observations.items():
+        year = period_year(stamp, boundary)
+        total, count = buckets.get(year, (0.0, 0))
+        buckets[year] = (total + value, count + 1)
+    return buckets
+
+
 def natural_window(coverage):
     complete_years = {
-        row["year"] for row in coverage if row["valid_count"] * 100 >= row["expected_count"] * 95
+        row["year"] for row in coverage if row["dates_covered"] and row["valid_count"]
     }
     if not complete_years:
-        raise CalculationError("没有自然年的有效风速覆盖率达到 95%，无法开启风资源分析。")
+        return None
+    for end in sorted(complete_years, reverse=True):
+        if end >= 20 and all(year in complete_years for year in range(end - 19, end + 1)):
+            return end - 19, end
     end = start = max(complete_years)
     while start - 1 in complete_years and end - start < 19:
         start -= 1
-    span = end - start + 1
-    if 10 <= span < 20:
-        start = end - 9
-    elif 5 <= span < 10:
-        start = end - 4
     return start, end
 
 
-def hourly(raw):
-    return select_year(*hourly_records(raw))
+def assessment_window(records, interval, coverage):
+    natural = natural_window(coverage)
+    if natural and natural[1] - natural[0] == 19:
+        return *natural, None
+    boundary = max(records) + timedelta(minutes=interval)
+    start, end = boundary.year - 20, boundary.year - 1
+    # Local-time exports can omit the first eight hours of an otherwise 20-year series.
+    if start < 1 or min(records) - period_start(start, boundary) > MAX_ROLLING_START_GAP:
+        if natural is None:
+            raise CalculationError("资料中没有覆盖 1 月 1 日至 12 月 31 日且有有效风速的自然年。")
+        return *natural, None
+    return start, end, boundary
 
 
 def select_year(height, records, interval_minutes=None, coverage=None):
     interval_minutes = interval_minutes or record_interval(records)
     if coverage is None:
         coverage = natural_year_coverage(records, interval_minutes)
-    start, end = natural_window(coverage)
-    times = sorted(t for t in records if start <= t.year <= end)
+    start, end, boundary = assessment_window(records, interval_minutes, coverage)
+    lower, upper = period_start(start, boundary), period_start(end + 1, boundary)
+    times = sorted(t for t in records if lower <= t < upper)
     v, d = np.array([records[t] for t in times]).T
-    years = np.array([t.year for t in times])
+    years = np.array([period_year(t, boundary) for t in times])
     annual = []
     for y in range(start, end + 1):
         a = v[(years == y) & np.isfinite(v)]
@@ -308,11 +346,13 @@ def select_year(height, records, interval_minutes=None, coverage=None):
     if avg <= 0:
         raise CalculationError("资料期平均风速为零，无法选择分析年。")
     idx = int(np.argmin(np.abs(np.array(annual) - avg))) if len(annual) >= 5 else len(annual) - 1
-    return height, times, v, d, years, start, annual, avg, start + idx, interval_minutes
+    return height, times, v, d, years, start, annual, avg, start + idx, interval_minutes, boundary
 
 
 def recommend_extreme_multiplier(raw, analysis_year=None):
-    _, _, speed, _, years, start, annual, _, suggested_year, _ = hourly(raw)
+    _, _, speed, _, years, start, annual, _, suggested_year, _, _ = select_year(
+        *hourly_records(raw)
+    )
     end = start + len(annual) - 1
     if analysis_year is not None and not start <= analysis_year <= end:
         raise CalculationError(f"分析年须在本次资料期（{start}–{end}年）内。")
@@ -332,8 +372,30 @@ def period_mean(buckets, start, end):
     return sum(total for total, _ in totals) / count if count else None
 
 
+def wind_speed_height_factor(source_height, target_height, exponent):
+    try:
+        factor = (target_height / source_height) ** exponent
+    except (OverflowError, ZeroDivisionError) as exc:
+        raise CalculationError("风速外推系数无效，请检查高度和风切变指数。") from exc
+    if not math.isfinite(factor) or factor <= 0:
+        raise CalculationError("风速外推系数无效，请检查高度和风切变指数。")
+    return factor
+
+
 def assessment_power_grade(
-    raw, hub_height, hub_power, source_height, source_density, temperature, start, end, interval
+    raw,
+    hub_height,
+    hub_power,
+    source_height,
+    source_density,
+    temperature,
+    start,
+    end,
+    interval,
+    boundary=None,
+    *,
+    source_speed,
+    wind_shear_exponent,
 ):
     maximum_height = HEIGHTS[-1]
     if hub_height <= maximum_height:
@@ -349,7 +411,27 @@ def assessment_power_grade(
         height = float(height)
         if height >= below:
             break
-        coverage = natural_year_coverage(records, interval)
+        if boundary is not None:
+            lower, upper = period_start(start, boundary), period_start(end + 1, boundary)
+            counts = Counter(
+                period_year(t, boundary)
+                for t, (speed, _) in records.items()
+                if lower <= t < upper and math.isfinite(speed)
+            )
+            coverage = [
+                {
+                    "year": year,
+                    "valid_count": counts[year],
+                    "expected_count": (
+                        period_start(year + 1, boundary) - period_start(year, boundary)
+                    ).days
+                    * 1440
+                    // interval,
+                }
+                for year in range(start, end + 1)
+            ]
+        else:
+            coverage = natural_year_coverage(records, interval)
         eligible_years = {
             row["year"]
             for row in coverage
@@ -357,23 +439,47 @@ def assessment_power_grade(
         }
         if all(year in eligible_years for year in range(start, end + 1)):
             density = (
-                source_density if height == source_height else period_mean(densities, start, end)
+                source_density
+                if height == source_height
+                else period_mean(annual_observations(densities, boundary), start, end)
             )
             if density is None:
                 reference_temperature = temperature
                 if reference_temperature is None:
-                    reference_temperature = period_mean(temperatures, start, end)
+                    reference_temperature = period_mean(
+                        annual_observations(temperatures, boundary), start, end
+                    )
                 if reference_temperature is not None:
                     density = density_at_height(
                         source_density, height - source_height, reference_temperature
                     )
             if density is not None and 0 < density < 3:
                 speed = [
-                    values[0] for stamp, values in records.items() if start <= stamp.year <= end
+                    values[0]
+                    for stamp, values in records.items()
+                    if start <= period_year(stamp, boundary) <= end
                 ]
                 power = wind_statistics(speed, density, interval)["power_density"]
                 return classify_power_density(height, power)
         below = height
+    if (
+        source_height > maximum_height
+        and wind_shear_exponent is not None
+        and math.isfinite(wind_shear_exponent)
+    ):
+        factor = wind_speed_height_factor(source_height, maximum_height, wind_shear_exponent)
+        density = estimate_hub_air_density(source_density, maximum_height - source_height)
+        if not 0 < density < 3:
+            raise CalculationError("推算的 120 m 空气密度超出范围，请检查源层空气密度。")
+        stats = wind_statistics(source_speed * factor, density, interval)
+        return {
+            **classify_power_density(maximum_height, stats["power_density"]),
+            "method": "height_extrapolation",
+            "source_height_m": source_height,
+            "density_kg_m3": density,
+            "mean_speed_m_s": stats["mean_speed"],
+            "wind_shear_exponent": wind_shear_exponent,
+        }
     return {
         "height_m": None,
         "power_density": None,
@@ -428,7 +534,9 @@ def source_coordinates(preamble, filename=""):
 
 def assessment_source(raw, speed_only=False, *, source_name=""):
     height, records, preamble, densities, temperatures = _read_hourly(
-        raw, source_details=not speed_only, speed_only=speed_only
+        raw,
+        source_details=not speed_only,
+        speed_only=speed_only,
     )
     coordinates, coordinates_source = source_coordinates(preamble, source_name)
     source = {
@@ -437,30 +545,49 @@ def assessment_source(raw, speed_only=False, *, source_name=""):
         "last": max(records).isoformat(),
         "coordinates": coordinates,
         "coordinates_source": coordinates_source,
-        "density_by_year": {str(y): total / count for y, (total, count) in densities.items()},
         "density_constant": density_metadata(preamble),
-        "temperature_by_year": {
-            str(y): total / count for y, (total, count) in temperatures.items()
-        },
         "interval_minutes": record_interval(records),
         "missing_speed_count": sum(not math.isfinite(v) for v, _ in records.values()),
         "missing_direction_count": (
             None if speed_only else sum(not math.isfinite(d) for _, d in records.values())
         ),
+        "rolling_window": False,
+        "calculation_version": ASSESSMENT_CALCULATION_VERSION,
     }
     source["year_coverage"] = natural_year_coverage(records, source["interval_minutes"])
+    coverage_error = None
     try:
-        _, _, _, _, _, start, annual, mean, year, _ = select_year(
+        selection = select_year(
             height, records, source["interval_minutes"], source["year_coverage"]
         )
     except CalculationError as exc:
-        return {**source, "window_years": 0, "coverage_error": str(exc)}
+        coverage_error = str(exc)
+        selection = None
+    boundary = selection[-1] if selection is not None else None
+    densities = annual_observations(densities, boundary)
+    temperatures = annual_observations(temperatures, boundary)
+    source["density_by_year"] = {str(y): total / count for y, (total, count) in densities.items()}
+    source["temperature_by_year"] = {
+        str(y): total / count for y, (total, count) in temperatures.items()
+    }
+    if selection is None:
+        return {**source, "window_years": 0, "coverage_error": coverage_error}
+    _, _, _, _, _, start, annual, mean, year, _, _ = selection
     end = start + len(annual) - 1
     return {
         **source,
         "start_year": start,
         "end_year": end,
         "window_years": len(annual),
+        "window_start": period_start(start, boundary).isoformat(timespec="minutes"),
+        "window_end": period_start(end + 1, boundary).isoformat(timespec="minutes"),
+        "rolling_window": boundary is not None,
+        "year_periods": [
+            [period_start(y, boundary).isoformat(timespec="minutes") for y in (year, year + 1)]
+            for year in range(start, end + 1)
+        ]
+        if boundary is not None
+        else [],
         "year_selection_enabled": len(annual) >= 5,
         "density_period": period_mean(densities, start, end),
         "temperature_period": period_mean(temperatures, start, end),
@@ -737,9 +864,10 @@ def build(
     if weibull_method not in WEIBULL_METHOD_LABELS:
         raise CalculationError("请选择有效的威布尔拟合算法。")
     source_height, records, preamble, densities, temperatures = _read_hourly(
-        raw, source_details=hub_height_m is not None or reviewed_layout
+        raw,
+        source_details=hub_height_m is not None or reviewed_layout,
     )
-    height, times, v, d, years, start, annual, avg, recommended_year, interval_minutes = (
+    height, times, v, d, years, start, annual, avg, recommended_year, interval_minutes, boundary = (
         select_year(source_height, records)
     )
     window_years = len(annual)
@@ -749,13 +877,28 @@ def build(
         raise CalculationError(f"分析年须在本次资料期（{start}–{end}年）内。")
     combined = 1 < window_years < 5
     if combined and analysis_year is not None:
-        raise CalculationError("不足10年的已选资料按达标自然年合并分析。")
+        raise CalculationError("不足 5 个达标自然年的短期资料按合并方式分析。")
     year = recommended_year if analysis_year is None else analysis_year
     analysis_start = start if combined else year
     analysis_end = end if combined else year
+    analysis_first = period_start(analysis_start, boundary)
+    analysis_until = period_start(analysis_end + 1, boundary)
+
+    def period_label(first_year, last_year):
+        if boundary is None:
+            return f"{first_year}年1月—{last_year}年12月"
+        first = period_start(first_year, boundary)
+        until = period_start(last_year + 1, boundary)
+        if first.hour == first.minute == 0:
+            return f"{first.date()}—{until.date() - timedelta(days=1)}"
+        last = until - timedelta(minutes=interval_minutes)
+        return f"{first:%Y-%m-%d %H:%M}—{last:%Y-%m-%d %H:%M}"
+
     hub_height = float(height) if hub_height_m is None else hub_height_m
     source_height_str = height
     source_density = rho
+    mask = (years >= analysis_start) & (years <= analysis_end)
+    source_speed = v[mask]
     if hub_density is not None:
         if not 0 < hub_density < 3:
             raise CalculationError("轮毂高度空气密度须大于0且小于3 kg/m³。")
@@ -766,12 +909,7 @@ def build(
     if hub_height != float(height):
         if wind_shear_exponent is None or not math.isfinite(wind_shear_exponent):
             raise CalculationError("源风速层与轮毂高度不同，请手填风切变指数。")
-        try:
-            speed_factor = (hub_height / float(height)) ** wind_shear_exponent
-        except (OverflowError, ZeroDivisionError) as exc:
-            raise CalculationError("风速外推系数无效，请检查高度和风切变指数。") from exc
-        if not math.isfinite(speed_factor) or speed_factor <= 0:
-            raise CalculationError("风速外推系数无效，请检查高度和风切变指数。")
+        speed_factor = wind_speed_height_factor(float(height), hub_height, wind_shear_exponent)
         if hub_density is None:
             rho = estimate_hub_air_density(source_density, hub_height - float(height))
             if not 0 < rho < 3:
@@ -787,7 +925,6 @@ def build(
         annual = [val * speed_factor for val in annual]
         avg = avg * speed_factor
         height = f"{hub_height:g}"
-    mask = (years >= analysis_start) & (years <= analysis_end)
     a, b = v[mask], d[mask]
     stats = wind_statistics(a, rho, interval_minutes)
     if template is None or figure_review_layout:
@@ -801,33 +938,47 @@ def build(
             analysis_start,
             analysis_end,
             interval_minutes,
+            boundary,
+            source_speed=source_speed,
+            wind_shear_exponent=wind_shear_exponent,
         )
     else:
         power_grade = classify_power_density(hub_height, stats["power_density"])
     thunderstorm = None
-    if thunderstorm_options is not None:
-        storm_year = thunderstorm_options.year if combined else year
-        if storm_year is None:
-            raise CalculationError("合并多年分析时，请选择五日雷暴法使用的完整自然年。")
-        storm_height, storm_records = source_height_str, records
-        storm_interval = interval_minutes
-        if thunderstorm_raw is not None:
-            storm_height, storm_records, _, _, _ = _read_hourly(thunderstorm_raw, speed_only=True)
-            storm_interval = record_interval(storm_records)
-        if storm_interval != 60:
+    storm_records = records if interval_minutes == 60 else None
+    if thunderstorm_raw is not None:
+        storm_height, storm_records, _, _, _ = _read_hourly(thunderstorm_raw, speed_only=True)
+        if record_interval(storm_records) != 60:
             raise CalculationError("五日雷暴法需要 1 h 风速资料，请另传 1 h TXT。")
         if storm_height != source_height_str:
             raise CalculationError(
                 f"五日雷暴法资料的最高有效风速层须与源风速层 {float(source_height_str):g} m 一致。"
             )
-        thunderstorm = five_day_thunderstorm(
-            storm_records,
-            storm_year,
-            hub_height,
-            thunderstorm_options.c1,
-            thunderstorm_options.c2,
-            speed_factor=speed_factor,
-        )
+    if storm_records is not None:
+        selected_storm_year = thunderstorm_options.year if thunderstorm_options else None
+        if not combined:
+            storm_years = (year,)
+        elif selected_storm_year is None:
+            storm_years = range(analysis_end, analysis_start - 1, -1)
+        elif analysis_start <= selected_storm_year <= analysis_end:
+            storm_years = (selected_storm_year,)
+        else:
+            raise CalculationError("五日雷暴法计算年须在本次分析期内。")
+        for storm_year in storm_years:
+            try:
+                thunderstorm = five_day_thunderstorm(
+                    storm_records,
+                    storm_year,
+                    hub_height,
+                    speed_factor=speed_factor,
+                    period=(
+                        period_start(storm_year, boundary),
+                        period_start(storm_year + 1, boundary),
+                    ),
+                )
+            except ThunderstormUnavailable:
+                continue
+            break
     hub_mean_speed = stats["mean_speed"]
     if not math.isfinite(hub_mean_speed) or hub_mean_speed <= 0:
         raise CalculationError("轮毂平均风速无效，请检查高度和风切变指数。")
@@ -839,7 +990,7 @@ def build(
             "source_mean_speed": stats["mean_speed"] / speed_factor,
             "exponent": wind_shear_exponent,
         }
-    dates = [t for t in times if analysis_start <= t.year <= analysis_end]
+    dates = [t for t in times if analysis_first <= t < analysis_until]
 
     def groups(keys, choices):
         result = []
@@ -915,13 +1066,13 @@ def build(
         "源风速层高度": source_height_str,
         "时间步长": "1 h" if interval_minutes == 60 else "10 min",
         "代表年份": str(year),
-        "20年起止年月": f"{start}年1月—{end}年12月" if not short_window else "资料不足",
+        "20年起止年月": period_label(start, end) if not short_window else "资料不足",
         "20年平均风速": fmt(avg) if not short_window else "—",
         "10年平均风速": fmt(np.nanmean(v[years >= end - 9])) if window_years >= 10 else "—",
-        "资料期": f"{start}年1月—{end}年12月",
+        "资料期": period_label(start, end),
         "资料期年数": str(window_years),
         "资料期平均风速": fmt(avg),
-        "分析期": f"{analysis_start}年1月—{analysis_end}年12月",
+        "分析期": period_label(analysis_start, analysis_end),
         "相对偏差": fmt(deviation * 100),
         "代表年选取说明": selection_note,
         "轮毂高度空气密度": f"{rho:.3f}",
@@ -1059,6 +1210,8 @@ def build(
             "monthly_roses": monthly_roses,
             "analysis_start_year": analysis_start,
             "analysis_end_year": analysis_end,
+            "analysis_start_date": analysis_first.isoformat(timespec="minutes"),
+            "analysis_end_exclusive": analysis_until.isoformat(timespec="minutes"),
             "fields": fields,
             "tables": tables,
             "charts": list(assessment_charts(series, fit)),
@@ -1288,13 +1441,17 @@ def build(
         if "海拔高度" in fields:
             fields["中尺度点位海拔"] = fields["海拔高度"]
             reviewed_marks["中尺度点位海拔"] = updated_template_layout or not figure_review_layout
-        metadata_density = period_mean(densities, analysis_start, analysis_end) or density_metadata(
-            preamble
-        )
+        metadata_density = period_mean(
+            annual_observations(densities, boundary), analysis_start, analysis_end
+        ) or density_metadata(preamble)
         fields.update(
             {
-                "20年统计起止年份": f"{start}—{end}年",
-                "10年统计起止年份": f"{end - 9}—{end}年",
+                "20年统计起止年份": period_label(start, end)
+                if boundary is not None
+                else f"{start}—{end}年",
+                "10年统计起止年份": period_label(end - 9, end)
+                if boundary is not None
+                else f"{end - 9}—{end}年",
                 "偏差最小年份": str(recommended_year),
                 "分析高度空气密度": f"{source_density:.3f}",
                 "轮毂高度": f"{hub_height:g}",
@@ -1405,11 +1562,15 @@ def build(
         if thunderstorm:
             fields.update(
                 {
-                    "五日雷暴分析年": str(thunderstorm["year"]),
+                    "五日雷暴分析年": (
+                        period_label(thunderstorm["year"], thunderstorm["year"])
+                        if boundary is not None
+                        else str(thunderstorm["year"])
+                    ),
                     "样本均值": f"{thunderstorm['mean']:.2f}",
                     "样本标准差": f"{thunderstorm['stdev']:.2f}",
-                    "C₁": f"{thunderstorm['c1']:g}",
-                    "C₂": f"{thunderstorm['c2']:g}",
+                    "C₁": f"{thunderstorm['c1']:.6f}",
+                    "C₂": f"{thunderstorm['c2']:.6f}",
                     "α": f"{thunderstorm['alpha']:.4f}",
                     "u": f"{thunderstorm['u']:.2f}",
                     "五日雷暴法场址风速": f"{thunderstorm['site_speed']:.2f}",
@@ -1447,7 +1608,7 @@ def build(
             para.insert_paragraph_before(
                 f"样本均值 μ＝{thunderstorm['mean']:.2f} m/s，"
                 f"样本标准差 σ＝{thunderstorm['stdev']:.2f} m/s，"
-                f"C₁＝{thunderstorm['c1']:g}，C₂＝{thunderstorm['c2']:g}，"
+                f"C₁＝{thunderstorm['c1']:.6f}，C₂＝{thunderstorm['c2']:.6f}，"
                 f"α＝{thunderstorm['alpha']:.4f}，u＝{thunderstorm['u']:.2f} m/s。"
                 f"场址空气密度下的估算风速为 {thunderstorm['site_speed']:.2f} m/s，"
                 f"折算至标准空气密度后为 {extreme['thunderstorm']['standard_speed']:.2f} m/s。",
@@ -1516,6 +1677,16 @@ def build(
                 review_required,
                 analysis_year is None and review_required,
                 abs(deviation) <= 0.02 + 1e-12,
+            )
+            txt = para.text
+        if boundary is not None and "【代表年份】年1—12月" in txt:
+            approved_assessment_template.replace_wording(
+                para._p, "【代表年份】年1—12月", "【分析期】"
+            )
+            txt = para.text
+        if boundary is not None and "【五日雷暴分析年】年" in txt:
+            approved_assessment_template.replace_wording(
+                para._p, "【五日雷暴分析年】年", "【五日雷暴分析年】"
             )
             txt = para.text
         if (combined or figure_review_layout) and "区间累计时数为" in txt:

@@ -208,7 +208,7 @@ type Result = {
 
 type Template = { id: string; version: string; title: string };
 
-const REQUIRED_CALCULATION_VERSION = 10;
+const REQUIRED_CALCULATION_VERSION = 11;
 const tabs = ["数据资料", "风资源分析", "长期参考"];
 const titles = [
   "风速和风功率密度月变化图",

@@ -23,7 +23,6 @@ from wind_platform.core.calculations import (
     CalculationError,
     density_at_height,
     estimate_hub_air_density,
-    frequencies,
     rose,
     wind_statistics,
 )
@@ -39,7 +38,7 @@ from wind_platform.services.assessment_extreme import (
 from wind_platform.services.assessment_power_grade import HEIGHTS, classify_power_density
 from wind_platform.services.mesoscale_word_charts import formal_figure, power_density_axis
 
-ASSESSMENT_CALCULATION_VERSION = 10
+ASSESSMENT_CALCULATION_VERSION = 11
 MAX_ROLLING_START_GAP = timedelta(hours=8)
 
 DENSITY_NAME = r"空气密度|(?:air[ _-]*)?density(?![a-z])|rho(?![a-z])|ρ"
@@ -1004,7 +1003,25 @@ def build(
     month_numbers = np.array([t.month for t in dates])
     months = groups(month_numbers, range(1, 13))
     hours = groups([t.hour for t in dates], range(24))
-    freq = frequencies(a)
+    valid_speed = a[np.isfinite(a)]
+    displayed_bins = range(26)
+    bin_upper_edges = np.arange(len(displayed_bins)) + 0.5
+    # The Excel plugin uses right-closed bins for counts and left-closed bins for energy.
+    speed_bins = np.searchsorted(bin_upper_edges, valid_speed, side="left")
+    energy_bins = np.searchsorted(bin_upper_edges, valid_speed, side="right")
+    speed_counts = np.bincount(speed_bins, minlength=len(displayed_bins) + 1)
+    energy_weights = np.bincount(
+        energy_bins, weights=valid_speed**3, minlength=len(displayed_bins) + 1
+    )
+    total_energy = energy_weights.sum()
+    if not total_energy:
+        raise CalculationError("代表年风能为零。")
+    # The yearly denominators include the overflow bin, which the plugin leaves off the table.
+    speed_frequency = 100 * speed_counts / len(valid_speed)
+    energy_frequency = 100 * energy_weights / total_energy
+    reported_speed_frequency = speed_frequency[:-1]
+    reported_energy_frequency = energy_frequency[:-1]
+    effective_bins = slice(3, len(displayed_bins))
 
     def directions(speeds, dirs):
         if not np.isfinite(dirs).any():
@@ -1037,11 +1054,6 @@ def build(
         )
         monthly_roses["frequency"].append(rose_points("frequency", monthly_direction))
         monthly_roses["energy_frequency"].append(rose_points("energy_frequency", monthly_energy))
-    if not np.nansum(a**3):
-        raise CalculationError("代表年风能为零。")
-    effective = (a >= 3) & (a <= 25)
-    f = [r["frequency"] for r in freq]
-    e = [r["energy_frequency"] or 0 for r in freq]
     deviation = (annual[year - start] - avg) / avg
 
     def fmt(x):
@@ -1058,9 +1070,18 @@ def build(
     else:
         selection_note = "无平风年，取偏差最小年份"
 
-    effective_hours = effective.sum() * interval_minutes / 60
+    # The plugin counts hours using the same boundaries as the energy column.
+    effective_count = np.count_nonzero(
+        (energy_bins >= effective_bins.start) & (energy_bins < effective_bins.stop)
+    )
+    effective_hours = effective_count * interval_minutes / 60
     if combined:
         effective_hours /= window_years
+
+    def peak_bin(frequency):
+        center = int(np.argmax(frequency))
+        return f"{center} m/s 档" if frequency[center] else "无有效档"
+
     fields = {
         "分析高度": height,
         "源风速层高度": source_height_str,
@@ -1081,10 +1102,10 @@ def build(
         "大风月": f"{np.nanargmax(months[:, 0]) + 1}月",
         "小风月": f"{np.nanargmin(months[:, 0]) + 1}月",
         "区间累计时数": f"{effective_hours:.2f}".rstrip("0").rstrip("."),
-        "区间风速频率": fmt(100 * effective.sum() / np.isfinite(a).sum()),
-        "区间风能频率": fmt(100 * np.nansum(a[effective] ** 3) / np.nansum(a**3)),
-        "风速频率最高区间": freq[np.argmax(f)]["label"],
-        "风能频率最高区间": freq[np.argmax(e)]["label"],
+        "区间风速频率": fmt(speed_frequency[effective_bins].sum()),
+        "区间风能频率": fmt(energy_frequency[effective_bins].sum()),
+        "风速频率最高区间": peak_bin(reported_speed_frequency),
+        "风能频率最高区间": peak_bin(reported_energy_frequency),
         "主风向": COMPASS[np.argmax(direction)],
         "主风向频率": fmt(max(direction)),
         "主风能方向": COMPASS[np.argmax(energy)],
@@ -1124,7 +1145,12 @@ def build(
             [("风速 m/s", hours[:, 0]), ("风功率密度 W/m²", hours[:, 1])],
             "line",
         ),
-        ("风速和风能频率图", range(27), [("风速频率 %", f), ("风能频率 %", e)], "freq"),
+        (
+            "风速和风能频率图",
+            displayed_bins,
+            [("风速频率 %", reported_speed_frequency), ("风能频率 %", reported_energy_frequency)],
+            "freq",
+        ),
         ("风向频率玫瑰图", COMPASS, [("frequency", direction)], "rose"),
         ("风能频率玫瑰图", COMPASS, [("energy_frequency", energy)], "rose"),
     ]
@@ -1132,9 +1158,9 @@ def build(
     def weibull_series(fitted):
         return (
             "威布尔分布图",
-            range(27),
+            range(len(speed_frequency)),
             [
-                ("风速频率 %", f),
+                ("风速频率 %", speed_frequency),
                 ("Weibull 拟合 %", [r["fitted_frequency"] for r in fitted["rows"]]),
             ],
             "fit",
@@ -1165,11 +1191,11 @@ def build(
         "风速和风能频率图": {
             "headers": ["风速区间", "风速分布频率", "风功率分布频率"],
             "rows": [
-                [r["label"], fmt(f[i]) + "%", fmt(e[i]) + "%"] for i, r in enumerate(freq[:25])
+                [str(i), fmt(speed_frequency[i]) + "%", fmt(energy_frequency[i]) + "%"]
+                for i in displayed_bins
             ]
             + [
-                [">=24.5", fmt(sum(f[25:])) + "%", fmt(sum(e[25:])) + "%"],
-                ["3～25 m/s", fields["区间风速频率"] + "%", fields["区间风能频率"] + "%"],
+                ["3～25m/s之和", fields["区间风速频率"] + "%", fields["区间风能频率"] + "%"],
             ],
             "summary_rows": 1,
         },
@@ -1284,9 +1310,6 @@ def build(
         unused._tr.getparent().remove(unused._tr)
     for table_index, table in enumerate(tables.values(), 1):
         for row_index, values in enumerate(table["rows"], 1):
-            if formal_layout and table_index == 3 and row_index <= 26:
-                center = str(row_index - 1) if row_index < 26 else "25（≥24.5）"
-                values = [center, *values[1:]]
             row(table_index, row_index, values)
     shapes = {s._inline.docPr.name: s for s in doc.inline_shapes}
 
@@ -1310,10 +1333,6 @@ def build(
         if formal_layout:
             if kind == "line" and len(labels) == 12:
                 labels = [f"{month}月" for month in labels]
-            elif kind == "freq":
-                has_tail = any(values[-1] > 0 for _, values in ss)
-                labels = [*range(25), "25+" if has_tail else "25"]
-                ss = [(name, [*values[:25], sum(values[25:])]) for name, values in ss]
             png = formal_figure(
                 labels,
                 ss,
@@ -1392,12 +1411,6 @@ def build(
         energy_table(None if approved_layout else doc.tables[6], energy_file, factor, fill_cell)
     )
     if formal_layout:
-        for frequencies_at_bins, field in (
-            (f, "风速频率最高区间"),
-            (e, "风能频率最高区间"),
-        ):
-            center = np.argmax([*frequencies_at_bins[:25], sum(frequencies_at_bins[25:])])
-            fields[field] = f"{center} m/s 档" if center < 25 else "≥24.5 m/s（25 m/s 档）"
         fields["理论发电量汇总"] = (
             f"尾流后理论年发电量合计为 {fields['理论电量合计']} MWh，"
             f"单机平均为 {fields['单机理论电量均值']} MWh。"

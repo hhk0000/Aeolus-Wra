@@ -795,6 +795,67 @@ def test_short_assessment_exports_only_the_actual_period(tmp_path, year_count):
 
 
 @pytest.mark.usefixtures("sparse_report_fixture")
+def test_assessment_frequency_matches_excel_boundaries_in_preview_and_word(tmp_path):
+    client = TestClient(create_app(tmp_path))
+    speeds = [0, 0.5, 2.499, 2.5, 2.5, 2.501, 3, 4.5, 24.5, 24.501, 25, 25.5, 25.501, 32]
+    records = [f"2023-01-01 {hour:02}:00\t{speed}\t90" for hour, speed in enumerate(speeds)]
+    raw = "\n".join(
+        [
+            "Date/Time\tSpeed_100m [m/s]\tDirection_100m [Deg]",
+            *records,
+            "2023-12-31 22:00\tNA\t90",
+            "2023-12-31 23:00\t32\t90",
+        ]
+    ).encode()
+    speeds.append(32)
+    path = "/api/v1/reports/assessment"
+    source = client.post(path + "/files/source", files={"file": ("excel-bins.txt", raw)})
+    assert source.status_code == 200, source.text
+    options = {"source_id": source.json()["id"], "density": 1.108}
+    saved = client.post(path + "/runs", json=options)
+    assert saved.status_code == 200, saved.text
+    run_id = saved.json()["id"]
+    result = client.get(f"{path}/runs/{run_id}").json()
+    assert result["calculation_version"] == mesoscale_report.ASSESSMENT_CALCULATION_VERSION
+
+    speed_total = len(speeds)
+    energy_total = sum(speed**3 for speed in speeds)
+    chart = next(chart for chart in result["charts"] if chart["plot"] == "frequency")
+    assert [row["bin"] for row in chart["rows"]] == list(range(26))
+    table = result["tables"]["风速和风能频率图"]["rows"]
+    for row in chart["rows"]:
+        center = row["bin"]
+        lower, upper = center - 0.5, center + 0.5
+        count = sum(lower < speed <= upper for speed in speeds)
+        weight = sum(speed**3 for speed in speeds if lower <= speed < upper)
+        assert row["frequency"] == pytest.approx(100 * count / speed_total)
+        assert row["energy_frequency"] == pytest.approx(100 * weight / energy_total)
+        assert table[center] == [
+            str(center),
+            f"{count / speed_total:.2%}",
+            f"{weight / energy_total:.2%}",
+        ]
+
+    interval_speed = sum(2.5 < speed <= 25.5 for speed in speeds) / speed_total
+    interval_energy = sum(speed**3 for speed in speeds if 2.5 <= speed < 25.5) / energy_total
+    assert table[-1] == ["3～25m/s之和", f"{interval_speed:.2%}", f"{interval_energy:.2%}"]
+    assert result["fields"]["区间累计时数"] == "8"
+    assert result["fields"]["风能频率最高区间"] == "25 m/s 档"
+    report = client.post(
+        "/api/v1/reports/templates/mesoscale/1.3.7/export",
+        data={**options, "run_id": run_id},
+    )
+    assert report.status_code == 200, report.text[:400]
+    doc = Document(BytesIO(report.content))
+    assert [[cell.text for cell in row.cells] for row in doc.tables[3].rows[1:]] == table
+    body = "\n".join(p.text for p in doc.paragraphs)
+    assert f"3～25 m/s区间风速频率为{interval_speed:.2%}" in body
+    assert f"处风速在3m/s～25m/s之间的出现频率占{interval_speed:.2%}" in body
+    assert "区间年均有效时数为8h" in body
+    assert "风能频率最高的风速区间为25 m/s 档" in body
+
+
+@pytest.mark.usefixtures("sparse_report_fixture")
 def test_ten_minute_assessment_uses_native_samples_and_real_hours(tmp_path):
     client = TestClient(create_app(tmp_path))
     raw = (

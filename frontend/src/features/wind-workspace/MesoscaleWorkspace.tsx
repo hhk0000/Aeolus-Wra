@@ -211,6 +211,7 @@ type Result = {
 
 type Template = { id: string; version: string; title: string };
 
+const REQUIRED_CALCULATION_VERSION = 3;
 const tabs = ["数据资料", "风资源分析", "长期参考"];
 const titles = [
   "风速和风功率密度月变化图",
@@ -514,7 +515,7 @@ export default function MesoscaleWorkspace({
     )
       .then((saved) => {
         if (controller.signal.aborted) return;
-        if (saved.calculation_version === undefined) {
+        if (saved.calculation_version !== REQUIRED_CALCULATION_VERSION) {
           setResult(undefined);
           setResultError("该成果由旧版计算生成，请回到分析配置重新分析。");
           return;

@@ -4,6 +4,7 @@ import csv
 from datetime import UTC, datetime
 from io import StringIO
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
@@ -87,6 +88,18 @@ async def upload(
 class PreviewOptions(BaseModel):
     header_line: int = Field(ge=1)
     delimiter: str
+
+
+@router.get("/files/{id_}/download")
+def download_file(id_: str, request: Request):
+    local = store(request)
+    meta = local.get("files", id_)
+    name = quote(meta["filename"], safe="")
+    return Response(
+        local.read_original(meta["sha256"]),
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"},
+    )
 
 
 @router.post("/files/{id_}/preview")

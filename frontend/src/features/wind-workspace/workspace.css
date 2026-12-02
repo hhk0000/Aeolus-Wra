@@ -3928,37 +3928,57 @@
   font-variant-numeric: tabular-nums;
 }
 .ww-reduction-table-wrap {
-  padding: 12px 16px 16px;
+  overflow-x: auto;
+  padding: 12px 0;
 }
 .ww-reduction-table {
-  width: 100%;
-  max-width: 460px;
+  min-width: 720px;
   border: 1px solid var(--ui-line);
-  border-radius: 8px;
-  overflow: hidden;
-  font-size: 13px !important;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 .ww-reduction-table th,
 .ww-reduction-table td {
-  padding: 8px 14px !important;
-  font-size: 13px !important;
+  padding: 8px 10px;
+  text-align: center;
   color: var(--ui-ink);
 }
-.ww-reduction-table th:last-child,
-.ww-reduction-table td:last-child {
-  width: 148px;
-  text-align: right;
+.ww-reduction-table tr > :first-child {
+  text-align: left;
+}
+.ww-reduction-table td:last-child,
+.ww-reduction-table th:last-child {
+  width: auto;
+  text-align: center;
+}
+.ww-reduction-table th[scope="row"] {
+  font-weight: 500;
+}
+.ww-reduction-table td:nth-child(even),
+.ww-reduction-table thead tr:first-child > th {
+  border-left: 1px solid var(--ui-line);
 }
 .ww-reduction-table input[type="number"] {
-  width: 112px !important;
-  height: 32px !important;
-  padding: 0 10px !important;
-  text-align: right;
-  font-size: 13px !important;
-  font-weight: 400 !important;
-  border: 1px solid var(--ui-control-border, var(--ui-line)) !important;
-  border-radius: 6px !important;
-  background: var(--ui-paper) !important;
+  width: 76px;
+  background: var(--ui-paper);
+}
+.ww-reduction-table input[aria-invalid="true"] {
+  border-color: var(--ui-danger, #b42318);
+}
+.ww-reduction-total > th,
+.ww-reduction-total > td {
+  background: var(--ui-sage-soft);
+  font-weight: 700;
+}
+.ww-custom-loss {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ww-custom-loss input {
+  width: 100%;
+  min-width: 100px;
+  padding: 4px 6px;
 }
 .ww-output-chips {
   display: grid !important;

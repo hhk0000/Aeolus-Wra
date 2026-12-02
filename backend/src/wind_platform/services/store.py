@@ -57,3 +57,19 @@ class LocalStore:
         if hashlib.sha256(content).hexdigest() != digest:
             raise CalculationError("原始文件哈希校验失败。")
         return content
+
+    def save_assessment_report(self, content: bytes) -> str:
+        folder = self.root / "assessment-reports"
+        folder.mkdir(parents=True, exist_ok=True)
+        report_id = uuid4().hex
+        with (folder / f"{report_id}.docx").open("xb") as stream:
+            stream.write(content)
+        return report_id
+
+    def assessment_report_path(self, report_id: str) -> Path:
+        if not re.fullmatch(r"[0-9a-f]{32}", report_id):
+            raise CalculationError("无效的报告标识。")
+        path = self.root / "assessment-reports" / f"{report_id}.docx"
+        if not path.is_file():
+            raise CalculationError("本地报告不存在。")
+        return path

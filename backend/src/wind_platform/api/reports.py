@@ -3,10 +3,11 @@
 from base64 import b64encode
 from io import BytesIO
 from json import dumps
+from urllib.parse import quote
 
 from docx import Document
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
@@ -176,6 +177,24 @@ def get_assessment_source(file_id: str, request: Request):
     }
 
 
+@router.get("/reports/assessment/files/{file_id}/download")
+def download_assessment_file(file_id: str, request: Request):
+    local = request.app.state.wind_store
+    record = local.get("assessment-files", file_id)
+    name = quote(record.get("name") or "data.txt", safe="")
+    return Response(
+        local.read_original(record["sha256"]),
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"},
+    )
+
+
+@router.get("/reports/assessment/documents/{report_id}")
+def download_assessment_report(report_id: str, request: Request):
+    path = request.app.state.wind_store.assessment_report_path(report_id)
+    return FileResponse(path, media_type=DOCX, headers={"Content-Disposition": "attachment"})
+
+
 @router.get("/reports/assessment/files/pressure/{file_id}")
 def get_pressure_library(file_id: str, request: Request):
     record = request.app.state.wind_store.get("assessment-files", file_id)
@@ -267,6 +286,7 @@ class ExtremeOptions(BaseModel):
 class AssessmentHeights(BaseModel):
     hub_height_m: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     hub_density: float | None = Field(default=None, gt=0, lt=3, allow_inf_nan=False)
+    density_reference_height_m: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     mean_temperature_c: float | None = Field(default=None, ge=-100, le=100)
     wind_shear_exponent: float | None = Field(default=None, allow_inf_nan=False)
 
@@ -290,6 +310,7 @@ def run_assessment(options: AssessmentOptions, request: Request):
         analysis_year=options.analysis_year,
         hub_height_m=options.hub_height_m,
         hub_density=options.hub_density,
+        density_reference_height_m=options.density_reference_height_m,
         mean_temperature_c=options.mean_temperature_c,
         wind_shear_exponent=options.wind_shear_exponent,
         **options.extreme.calculation_options(local),
@@ -319,10 +340,20 @@ def get_assessment(run_id: str, request: Request):
     return run
 
 
+class CustomEnergyLoss(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    loss: float = Field(ge=0, lt=100, allow_inf_nan=False)
+
+
+class EnergySensitivityOptions(BaseModel):
+    standard: dict[str, float]
+    custom: list[CustomEnergyLoss] = Field(default_factory=list)
+
+
 @router.post("/reports/templates/{key}/{version}/export")
 async def export_registered(key: str, version: str, request: Request):
     data, render = release(key, version)
-    async with request.form(max_files=2, max_fields=16) as form:
+    async with request.form(max_files=2, max_fields=18) as form:
         upload = form.get("data")
         source_id = form.get("source_id")
         local = request.app.state.wind_store
@@ -352,7 +383,15 @@ async def export_registered(key: str, version: str, request: Request):
                 {key: form.get(key) or None for key in AssessmentHeights.model_fields}
             )
         except ValidationError as exc:
-            raise CalculationError("请检查轮毂高度、轮毂空气密度和风切变指数。") from exc
+            raise CalculationError(
+                "请检查密度参考高度、轮毂高度、轮毂空气密度和风切变指数。"
+            ) from exc
+        sensitivity = None
+        if sensitivity_json := form.get("energy_sensitivity"):
+            try:
+                sensitivity = EnergySensitivityOptions.model_validate_json(sensitivity_json)
+            except ValidationError as exc:
+                raise CalculationError("请检查发电量敏感性分析的折减项目。") from exc
         energy = form.get("energy")
         if energy is not None and (
             not isinstance(energy, UploadFile) or energy.size is None or energy.size > 4 * MIB
@@ -395,7 +434,11 @@ async def export_registered(key: str, version: str, request: Request):
                 extreme=extreme,
                 **heights.model_dump(),
             )
-            if saved.get("calculation_options") != current.model_dump():
+            saved_options = {
+                "density_reference_height_m": None,
+                **(saved.get("calculation_options") or {}),
+            }
+            if saved_options != current.model_dump():
                 raise CalculationError("分析配置与当前结果不一致，请重新分析后导出。")
         result = await run_in_threadpool(
             render,
@@ -411,11 +454,17 @@ async def export_registered(key: str, version: str, request: Request):
             weibull_method=str(form.get("weibull_method", "mle")),
             hub_height_m=heights.hub_height_m,
             hub_density=heights.hub_density,
+            density_reference_height_m=heights.density_reference_height_m,
+            energy_sensitivity=sensitivity.model_dump() if sensitivity is not None else None,
             mean_temperature_c=heights.mean_temperature_c,
             wind_shear_exponent=heights.wind_shear_exponent,
             **extreme.calculation_options(local),
         )
     review_header = {}
+    if key == "mesoscale" and isinstance(run_id, str) and run_id:
+        review_header["X-Assessment-Report-Id"] = await run_in_threadpool(
+            local.save_assessment_report, result
+        )
     if key == "mesoscale" and request.query_params.get("review") == "1":
         review = await run_in_threadpool(export_review, result)
         review_header["X-Assessment-Review"] = b64encode(

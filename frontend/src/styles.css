@@ -2660,6 +2660,52 @@ main {
   justify-content: center;
   gap: 10px;
 }
+
+.project-history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 6px;
+  margin: 0 14px;
+  padding: 0 0 12px;
+}
+.project-card:has(.project-history-actions) .project-open {
+  height: auto;
+}
+.project-downloads summary {
+  cursor: pointer;
+  list-style: none;
+}
+.project-download-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.project-downloads[open] {
+  flex-basis: 100%;
+}
+.project-download-items {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.project-download-items li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 6px 8px;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+}
+.project-download-items li > span {
+  min-width: 0;
+  font-size: 12px;
+}
 .new-card span {
   width: 36px;
   height: 36px;

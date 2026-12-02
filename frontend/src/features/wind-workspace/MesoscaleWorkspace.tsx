@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { CartesianPlot } from "./BaseResultView";
 import { api } from "./api";
+import { assessmentFiles, type ArchivedReport } from "./assessmentHistory";
+import EnergySensitivityTable from "./EnergySensitivityTable";
+import {
+  convertLegacyAirDensity,
+  convertLegacyEnergyLosses,
+  energySensitivity,
+  type CustomEnergyLoss,
+} from "./energySensitivity";
+import { chooseSaveFile } from "./fileSave";
 import { Plot } from "./InteractiveResultView";
 import { RoseChart } from "./RoseChart";
 import { weibullMethods, type WeibullMethod } from "./weibullMethods";
@@ -39,25 +48,6 @@ type Source = {
   temperature_period?: number | null;
 };
 
-type ReductionItem = {
-  key: string;
-  label: string;
-  value: string;
-};
-
-const DEFAULT_REDUCTIONS: ReductionItem[] = [
-  { key: "air_density", label: "空气密度修正", value: "100" },
-  { key: "outage", label: "受外界影响的停机", value: "95.89" },
-  { key: "availability", label: "风机利用率", value: "96" },
-  { key: "power_curve", label: "功率曲线修正", value: "96" },
-  { key: "blade", label: "叶片污染影响", value: "98" },
-  { key: "turbulence", label: "控制和湍流强度影响", value: "97" },
-  { key: "electrical", label: "风电场内能量损耗", value: "97" },
-  { key: "wake", label: "尾流折减修正", value: "100" },
-  { key: "other", label: "其他影响因素", value: "95" },
-  { key: "uncertainty", label: "风资源不确定性", value: "97" },
-];
-
 type Assessment = {
   source?: Source;
   energy?: { id: string; name: string };
@@ -71,20 +61,25 @@ type Assessment = {
   manualMultiplier?: boolean;
   customMultiplier?: boolean;
   density: string;
+  densityReferenceHeight?: string;
   windShear?: string;
   hubHeight?: string;
   hubDensity?: string;
   meanTemperature?: string;
   factor: string;
   reductions?: Record<string, string>;
+  energyLosses?: Record<string, string>;
+  customEnergyLosses?: CustomEnergyLoss[];
   lat: string;
   lon: string;
   alt: string;
   runId?: string;
+  lastRunId?: string;
+  runFiles?: ReturnType<typeof assessmentFiles>;
+  reports?: ArchivedReport[];
   hasAnalyzed?: boolean;
   weibullMethod?: WeibullMethod;
   analysisYear?: number;
-  hidden: string[];
 };
 
 type PressureStation = {
@@ -122,19 +117,6 @@ function identifiedDensity(
     source?.density_constant ??
     undefined
   );
-}
-
-function computeCombinedReduction(
-  reductions: Record<string, string> | undefined,
-) {
-  let product = 1;
-  for (const item of DEFAULT_REDUCTIONS) {
-    const raw = reductions?.[item.key] ?? item.value;
-    const val = Number(raw);
-    if (!Number.isFinite(val) || val <= 0 || val > 100) return undefined;
-    product *= val / 100;
-  }
-  return product * 100;
 }
 
 type Result = {
@@ -209,7 +191,8 @@ type Result = {
 type Template = { id: string; version: string; title: string };
 
 const REQUIRED_CALCULATION_VERSION = 11;
-const tabs = ["数据资料", "风资源分析", "长期参考"];
+const tabs = ["数据资料", "长期分析", "风资源分析", "发电量分析"];
+const [DATA, LONG_TERM, WIND, ENERGY] = [0, 1, 2, 3];
 const titles = [
   "风速和风功率密度月变化图",
   "风速和风功率密度日变化图",
@@ -242,7 +225,6 @@ const initial: Assessment = {
   lat: "",
   lon: "",
   alt: "",
-  hidden: [],
 };
 
 export default function MesoscaleWorkspace({
@@ -251,27 +233,38 @@ export default function MesoscaleWorkspace({
   workspaceId,
   page,
   onNavigate,
+  viewHistory = false,
 }: {
   project: string;
   region: string;
   workspaceId: number;
   page: number;
   onNavigate: (page: number) => void;
+  viewHistory?: boolean;
 }) {
   const storage = "aeolus.assessment.v1." + workspaceId;
   const [state, setState] = useState<Assessment>(() => {
     try {
+      const saved = JSON.parse(
+        localStorage.getItem(storage) ?? "{}",
+      ) as Partial<Assessment>;
       return {
         ...initial,
-        ...JSON.parse(localStorage.getItem(storage) ?? "{}"),
+        ...saved,
+        lastRunId: saved.lastRunId ?? saved.runId,
+        energyLosses:
+          saved.energyLosses ?? convertLegacyEnergyLosses(saved.reductions),
+        customEnergyLosses:
+          saved.customEnergyLosses ?? convertLegacyAirDensity(saved.reductions),
+        runFiles: saved.runFiles ?? (saved.runId ? assessmentFiles(saved) : []),
       };
     } catch {
       return initial;
     }
   });
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState(DATA);
   const [chosen, setChosen] = useState(titles[0]);
-  const [result, setResult] = useState<Result>();
+  const [savedResult, setResult] = useState<Result>();
   const [pressureLibrary, setPressureLibrary] = useState<PressureLibrary>();
   const [pressureLookup, setPressureLookup] = useState<{
     place: string;
@@ -372,10 +365,20 @@ export default function MesoscaleWorkspace({
   };
 
   const autoDensity = identifiedDensity(source, analysisYear, combinedWindow);
+  const densityReferenceText = state.densityReferenceHeight ?? "";
+  const densityReferenceHeight =
+    densityReferenceText === "" ? undefined : Number(densityReferenceText);
+  const densityHeight =
+    densityReferenceHeight ??
+    (page === 3 && state.runId ? source?.height : undefined);
+  const validDensityHeight =
+    densityHeight !== undefined &&
+    Number.isFinite(densityHeight) &&
+    densityHeight >= 0;
   const densityText =
     state.density !== ""
       ? state.density
-      : autoDensity !== undefined
+      : autoDensity !== undefined && densityHeight === source?.height
         ? autoDensity.toFixed(3)
         : "";
   const density = Number(densityText);
@@ -400,13 +403,18 @@ export default function MesoscaleWorkspace({
     source &&
     hubHeight !== undefined &&
     Number.isFinite(hubHeight) &&
+    validDensityHeight &&
+    densityHeight !== undefined &&
     density > 0 &&
     density < 3
-      ? density * Math.exp(-0.0001 * (hubHeight - source.height))
+      ? density * Math.exp(-0.0001 * (hubHeight - densityHeight))
       : undefined;
   const hubDensityPreview = hubDensity ?? estimatedHubDensity;
 
-  const combinedFactorNum = computeCombinedReduction(state.reductions);
+  const energyLosses = state.energyLosses ?? {};
+  const customEnergyLosses = state.customEnergyLosses ?? [];
+  const sensitivity = energySensitivity(energyLosses, customEnergyLosses);
+  const combinedFactorNum = sensitivity?.totals[0];
   const combinedFactorText =
     combinedFactorNum !== undefined
       ? combinedFactorNum.toFixed(2)
@@ -519,10 +527,12 @@ export default function MesoscaleWorkspace({
     return () => controller.abort();
   }, [sourceId, needsSourceRefresh, needsAnalysisMetadata]);
 
+  const visibleRunId =
+    state.runId ?? (page === 2 && viewHistory ? state.lastRunId : undefined);
   useEffect(() => {
-    if ((page !== 2 && page !== 3) || !state.runId) return;
+    if ((page !== 2 && page !== 3) || !visibleRunId) return;
     const controller = new AbortController();
-    const runId = state.runId;
+    const runId = visibleRunId;
     void api<Result>(
       "/reports/assessment/runs/" + runId,
       undefined,
@@ -532,7 +542,10 @@ export default function MesoscaleWorkspace({
         if (controller.signal.aborted) return;
         const version = saved.calculation_version ?? 0;
         setRunMeta({ id: runId, version });
-        if (version < REQUIRED_CALCULATION_VERSION) {
+        if (
+          version < REQUIRED_CALCULATION_VERSION &&
+          !(page === 2 && viewHistory)
+        ) {
           setResult(undefined);
           setResultError(
             "当前成果为旧版计算结果，请返回「风资源分析」重新计算后再查看或导出。",
@@ -546,7 +559,7 @@ export default function MesoscaleWorkspace({
         if (!controller.signal.aborted) setResultError(cause.message);
       });
     return () => controller.abort();
-  }, [page, state.runId]);
+  }, [page, viewHistory, visibleRunId]);
 
   useEffect(() => {
     if (page !== 3) return;
@@ -605,6 +618,7 @@ export default function MesoscaleWorkspace({
     Number.isFinite(density) &&
     density > 0 &&
     density < 3 &&
+    validDensityHeight &&
     hubHeight !== undefined &&
     Number.isFinite(hubHeight) &&
     hubHeight > 0 &&
@@ -619,7 +633,6 @@ export default function MesoscaleWorkspace({
     Number.isFinite(multiplier) &&
     multiplier > 0 &&
     (manualMultiplier || recommendation !== undefined) &&
-    combinedFactorNum !== undefined &&
     (pressureOverride === undefined ||
       (Number.isFinite(pressureOverride) && pressureOverride > 0));
 
@@ -629,13 +642,14 @@ export default function MesoscaleWorkspace({
       hubDensityPreview <= 0 ||
       hubDensityPreview >= 3);
   const runVersion =
-    state.runId && runMeta?.id === state.runId ? runMeta.version : null;
+    visibleRunId && runMeta?.id === visibleRunId ? runMeta.version : null;
   const runOutdated =
-    !!state.runId &&
+    !!visibleRunId &&
     runVersion !== null &&
     runVersion < REQUIRED_CALCULATION_VERSION;
   const missingRunItems: string[] = [];
   if (source?.year) {
+    if (!validDensityHeight) missingRunItems.push("中尺度空气密度参考高度");
     if (!Number.isFinite(density) || density <= 0 || density >= 3) {
       missingRunItems.push("中尺度数据空气密度（0–3）");
     }
@@ -675,6 +689,7 @@ export default function MesoscaleWorkspace({
       hasAnalyzed: false,
       analysisYear: undefined,
       density: "",
+      densityReferenceHeight: undefined,
       hubHeight: undefined,
       hubDensity: undefined,
       lat: "",
@@ -716,6 +731,7 @@ export default function MesoscaleWorkspace({
           thunderstormSource: undefined,
           thunderstormYear: undefined,
           density: "",
+          densityReferenceHeight: undefined,
           hubHeight: String(next.height),
           hubDensity: undefined,
           runId: undefined,
@@ -765,6 +781,7 @@ export default function MesoscaleWorkspace({
       const run = await api<{ id: string }>("/reports/assessment/runs", {
         source_id: source.id,
         density,
+        density_reference_height_m: densityReferenceHeight,
         hub_height_m: hubHeight,
         hub_density: hubDensity,
         wind_shear_exponent: windShear,
@@ -775,6 +792,8 @@ export default function MesoscaleWorkspace({
       setResultError("");
       change({
         runId: run.id,
+        lastRunId: run.id,
+        runFiles: assessmentFiles(state),
         hasAnalyzed: true,
         factor: combinedFactorText,
         weibullMethod: undefined,
@@ -796,42 +815,21 @@ export default function MesoscaleWorkspace({
 
   const [savedNotice, setSavedNotice] = useState("");
   async function download() {
-    if (!templateUrl || !source || !state.runId || busy) return;
+    if (!templateUrl || !source || !state.runId || busy || !sensitivity) return;
     const defaultName = "风资源评估报告.docx";
-    type SavePickerWindow = Window & {
-      showSaveFilePicker?: (options?: {
-        suggestedName?: string;
-        types?: { description?: string; accept: Record<string, string[]> }[];
-      }) => Promise<{
-        name: string;
-        createWritable: () => Promise<{
-          write: (data: Blob) => Promise<void>;
-          close: () => Promise<void>;
-        }>;
-      }>;
-    };
-    const picker = (window as SavePickerWindow).showSaveFilePicker;
-    let fileHandle: Awaited<
-      ReturnType<NonNullable<SavePickerWindow["showSaveFilePicker"]>>
-    > | null = null;
-    if (picker) {
-      try {
-        fileHandle = await picker({
-          suggestedName: defaultName,
-          types: [
-            {
-              description: "Word 文档",
-              accept: {
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
-                  [".docx"],
-              },
-            },
-          ],
-        });
-      } catch (cause) {
-        if ((cause as DOMException)?.name === "AbortError") return;
-        fileHandle = null;
-      }
+    let fileHandle;
+    try {
+      fileHandle = await chooseSaveFile(defaultName, [
+        {
+          description: "Word 文档",
+          accept: {
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+              [".docx"],
+          },
+        },
+      ]);
+    } catch (cause) {
+      if ((cause as DOMException)?.name === "AbortError") return;
     }
     setBusy(true);
     setError("");
@@ -841,6 +839,8 @@ export default function MesoscaleWorkspace({
       form.set("source_id", source.id);
       form.set("run_id", state.runId);
       form.set("density", String(density));
+      if (densityReferenceHeight !== undefined)
+        form.set("density_reference_height_m", String(densityReferenceHeight));
       if (hubHeight !== undefined) form.set("hub_height_m", String(hubHeight));
       if (hubDensity !== undefined) form.set("hub_density", String(hubDensity));
       if (windShear !== undefined)
@@ -849,6 +849,15 @@ export default function MesoscaleWorkspace({
         form.set("analysis_year", String(selectedAnalysisYear));
       }
       form.set("factor", combinedFactorText);
+      form.set(
+        "energy_sensitivity",
+        JSON.stringify({
+          standard: Object.fromEntries(
+            sensitivity.standard.map(({ name, loss }) => [name, loss]),
+          ),
+          custom: sensitivity.custom,
+        }),
+      );
       form.set("project", project);
       if (state.weibullMethod && state.weibullMethod !== "mle") {
         form.set("weibull_method", state.weibullMethod);
@@ -871,6 +880,16 @@ export default function MesoscaleWorkspace({
         );
       }
       const file = await response.blob();
+      const reportId = response.headers.get("X-Assessment-Report-Id");
+      if (reportId) {
+        setState((current) => ({
+          ...current,
+          reports: [
+            { id: reportId, name: defaultName, files: assessmentFiles(state) },
+            ...(current.reports ?? []),
+          ],
+        }));
+      }
       if (fileHandle) {
         const writable = await fileHandle.createWritable();
         await writable.write(file);
@@ -910,19 +929,25 @@ export default function MesoscaleWorkspace({
             >
               {tabs.map((title, index) => {
                 const dotState =
-                  index === 0
+                  index === DATA
                     ? source?.year
                       ? "done"
                       : "warn"
-                    : index === 1
+                    : index === WIND
                       ? state.runId && !runOutdated
                         ? "done"
                         : source?.year && !canRun
                           ? "warn"
                           : ""
-                      : source?.year
-                        ? "done"
-                        : "";
+                      : index === LONG_TERM
+                        ? source?.year
+                          ? "done"
+                          : ""
+                        : combinedFactorNum === undefined
+                          ? "warn"
+                          : state.energy
+                            ? "done"
+                            : "";
                 return (
                   <button
                     key={title}
@@ -957,7 +982,7 @@ export default function MesoscaleWorkspace({
             aria-labelledby={"assessment-tab-" + tab}
             className="ww-panel"
           >
-            {tab === 0 && (
+            {tab === DATA && (
               <div className="ww-assessment-upload-section">
                 <div className="ww-assessment-upload-grid">
                   <div
@@ -1025,7 +1050,6 @@ export default function MesoscaleWorkspace({
                       </p>
                     )}
                   </div>
-
                   <div
                     className={`ww-dropzone ${state.energy ? "is-loaded" : ""}`}
                     onDragOver={(event) => event.preventDefault()}
@@ -1092,9 +1116,9 @@ export default function MesoscaleWorkspace({
                     <button
                       className="ww-button primary"
                       type="button"
-                      onClick={() => setTab(1)}
+                      onClick={() => setTab(LONG_TERM)}
                     >
-                      进入风资源分析
+                      进入长期分析
                     </button>
                   </div>
                 )}
@@ -1131,7 +1155,7 @@ export default function MesoscaleWorkspace({
               </div>
             )}
 
-            {tab === 1 && (
+            {tab === WIND && (
               <form
                 className="ww-assessment-form"
                 onSubmit={(event) => {
@@ -1274,25 +1298,39 @@ export default function MesoscaleWorkspace({
                     </label>
                   </div>
 
-                  {/* 第 3 行：中尺度密度 + 轮毂高度 + 轮毂密度 */}
-                  <div className="ww-form-row ww-row-3">
+                  <div className="ww-form-row ww-row-2">
                     <label>
-                      中尺度空气密度（kg/m³）
+                      中尺度空气密度参考高度（m）
                       <input
-                        aria-label="空气密度"
+                        type="number"
+                        min="0"
+                        step="any"
                         required
+                        placeholder="请输入参考高度"
+                        value={densityReferenceText}
+                        onChange={(event) => {
+                          setResult(undefined);
+                          change({
+                            densityReferenceHeight: event.target.value,
+                            density: "",
+                            runId: undefined,
+                          });
+                        }}
+                      />
+                    </label>
+                    <label>
+                      {validDensityHeight
+                        ? densityReferenceText +
+                          " m 高度的中尺度空气密度（kg/m³）"
+                        : "参考高度对应的中尺度空气密度（kg/m³）"}
+                      <input
+                        required
+                        disabled={!validDensityHeight}
                         type="number"
                         step="any"
                         min="0.001"
                         max="2.999"
-                        placeholder={
-                          autoDensity !== undefined
-                            ? autoDensity.toFixed(3)
-                            : "如 1.225"
-                        }
-                        title={
-                          source ? `导入高度 ${source.height} m` : undefined
-                        }
+                        placeholder="如 1.225"
                         value={densityText}
                         onChange={(event) => {
                           setResult(undefined);
@@ -1304,6 +1342,8 @@ export default function MesoscaleWorkspace({
                         }}
                       />
                     </label>
+                  </div>
+                  <div className="ww-form-row ww-row-2">
                     <label>
                       轮毂高度（m）
                       <input
@@ -1510,107 +1550,6 @@ export default function MesoscaleWorkspace({
                     </div>
                   </section>
 
-                  {/* 第 7 行：发电量折减系数（折叠表，末行综合折减系数加粗） */}
-                  <details className="ww-assessment-collapse">
-                    <summary>
-                      <span>发电量折减系数</span>
-                      <strong>综合折减系数：{combinedFactorText}%</strong>
-                    </summary>
-                    <div className="ww-reduction-table-wrap">
-                      <table className="ww-result-table ww-reduction-table">
-                        <thead>
-                          <tr>
-                            <th>折减项目</th>
-                            <th>折减系数（%）</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {DEFAULT_REDUCTIONS.map((item) => (
-                            <tr key={item.key}>
-                              <td>{item.label}</td>
-                              <td>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  min="0.01"
-                                  max="100"
-                                  aria-label={item.label}
-                                  value={
-                                    state.reductions?.[item.key] ?? item.value
-                                  }
-                                  onChange={(event) => {
-                                    const nextReductions = {
-                                      ...(state.reductions ?? {}),
-                                      [item.key]: event.target.value,
-                                    };
-                                    const nextFactor =
-                                      computeCombinedReduction(nextReductions);
-                                    change({
-                                      reductions: nextReductions,
-                                      factor:
-                                        nextFactor !== undefined
-                                          ? nextFactor.toFixed(2)
-                                          : state.factor,
-                                    });
-                                  }}
-                                />
-                              </td>
-                            </tr>
-                          ))}
-                          <tr className="ww-reduction-total">
-                            <td>
-                              <strong>综合折减系数</strong>
-                            </td>
-                            <td>
-                              <strong>{combinedFactorText}%</strong>
-                            </td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                  </details>
-
-                  {/* 折叠图表显隐选项，保持页面简洁 */}
-                  <details className="ww-assessment-collapse">
-                    <summary>
-                      <span>结果图表显示选项</span>
-                      <span className="ww-collapse-meta">
-                        已选 {titles.length - state.hidden.length} /{" "}
-                        {titles.length} 项
-                      </span>
-                    </summary>
-                    <div
-                      role="group"
-                      aria-label="结果图表选项"
-                      className="ww-output-grid ww-output-chips"
-                    >
-                      {titles.map((title) => {
-                        const checked = !state.hidden.includes(title);
-                        return (
-                          <label
-                            key={title}
-                            className={`ww-output-chip${checked ? " is-checked" : ""}`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(event) =>
-                                change({
-                                  hidden: event.target.checked
-                                    ? state.hidden.filter(
-                                        (item) => item !== title,
-                                      )
-                                    : [...state.hidden, title],
-                                })
-                              }
-                            />
-                            <span>{title}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </details>
-
                   {missingRunItems.length > 0 && (
                     <p className="ww-inline-note ww-inline-warn" role="status">
                       待完善：{missingRunItems.join("、")}
@@ -1638,7 +1577,7 @@ export default function MesoscaleWorkspace({
               </form>
             )}
 
-            {tab === 2 && (
+            {tab === LONG_TERM && (
               <div className="ww-assessment-longterm">
                 {!source?.year ? (
                   <p className="ww-inline-note">
@@ -1799,6 +1738,18 @@ export default function MesoscaleWorkspace({
                 )}
               </div>
             )}
+
+            {tab === ENERGY && (
+              <EnergySensitivityTable
+                losses={energyLosses}
+                custom={customEnergyLosses}
+                totals={sensitivity?.totals}
+                onChange={(energyLosses) => change({ energyLosses })}
+                onChangeCustom={(customEnergyLosses) =>
+                  change({ customEnergyLosses })
+                }
+              />
+            )}
             {errorNotice}
           </section>
         </div>
@@ -1806,9 +1757,12 @@ export default function MesoscaleWorkspace({
     );
 
   if (page === 2) {
-    const shown = titles.filter((title) => !state.hidden.includes(title));
-    const active = shown.includes(chosen) ? chosen : shown[0];
-    const defaultChart = result?.charts.find((entry) => entry.title === active);
+    const shown = titles;
+    const active = chosen;
+    const result = runMeta?.id === visibleRunId ? savedResult : undefined;
+    const defaultChart = result?.charts?.find(
+      (entry) => entry.title === active,
+    );
     const isWeibull = active === "威布尔分布图";
     const preferredMethod = state.weibullMethod ?? "mle";
     const alternate = isWeibull
@@ -1819,6 +1773,11 @@ export default function MesoscaleWorkspace({
     const statistics = active ? result?.tables?.[active] : undefined;
     return (
       <div className="ww-results ww-assessment">
+        {viewHistory && (runOutdated || visibleRunId !== state.runId) && (
+          <p className="ww-recalc-banner" role="status">
+            正在查看已保存的历史结果。使用当前配置或最新规则生成报告时，请重新运行风资源分析。
+          </p>
+        )}
         <div className="ww-gallery-filter ww-assessment-topbar">
           <div className="ww-assessment-topbar-meta">
             <strong>结果数据</strong>
@@ -1855,7 +1814,7 @@ export default function MesoscaleWorkspace({
               className="ww-button"
               type="button"
               onClick={() => {
-                setTab(1);
+                setTab(WIND);
                 onNavigate(1);
               }}
             >
@@ -1952,14 +1911,14 @@ export default function MesoscaleWorkspace({
                   className="ww-button primary"
                   type="button"
                   onClick={() => {
-                    setTab(1);
+                    setTab(WIND);
                     onNavigate(1);
                   }}
                 >
                   前往风资源分析
                 </button>
               </div>
-            ) : !state.runId ? (
+            ) : !visibleRunId ? (
               <div className="ww-assessment-empty">
                 <strong>0 / {shown.length} 组成果可用</strong>
                 <p className="ww-inline-note">
@@ -1969,7 +1928,7 @@ export default function MesoscaleWorkspace({
                   className="ww-button primary"
                   type="button"
                   onClick={() => {
-                    setTab(1);
+                    setTab(WIND);
                     onNavigate(1);
                   }}
                 >
@@ -1978,8 +1937,6 @@ export default function MesoscaleWorkspace({
               </div>
             ) : !result ? (
               <p role="status">正在读取计算结果…</p>
-            ) : !active ? (
-              <p className="ww-inline-note">请在分析配置选择要显示的图表。</p>
             ) : active === "五十年极大风速" && result.extreme ? (
               <ExtremeWindResult result={result.extreme} />
             ) : !chart ? (
@@ -2154,8 +2111,8 @@ export default function MesoscaleWorkspace({
 
       {runOutdated ? (
         <div className="ww-recalc-banner" role="status">
-          当前成果由旧版计算生成（v{runVersion ?? 0}，不含最新 1 h
-          雷暴法或轮毂密度口径），请返回「风资源分析」重新计算后再导出。
+          当前成果由旧版计算生成（v{runVersion ?? 0}
+          ），请返回「风资源分析」重新计算后再导出。
         </div>
       ) : !state.runId && state.hasAnalyzed ? (
         <div className="ww-recalc-banner" role="status">
@@ -2166,11 +2123,22 @@ export default function MesoscaleWorkspace({
           请先在「风资源分析」完成配置并运行分析。
         </p>
       ) : null}
+      {combinedFactorNum === undefined && (
+        <p className="ww-inline-note ww-inline-warn" role="status">
+          请在「发电量分析」检查折减系数后再导出。
+        </p>
+      )}
       <div className="ww-report-actions">
         <button
           className="ww-button primary"
           type="button"
-          disabled={!templateUrl || !state.runId || runOutdated || busy}
+          disabled={
+            !templateUrl ||
+            !state.runId ||
+            runOutdated ||
+            busy ||
+            combinedFactorNum === undefined
+          }
           onClick={() => void download()}
         >
           {busy ? "正在生成报告…" : "生成 Word 评估报告"}
@@ -2188,7 +2156,7 @@ export default function MesoscaleWorkspace({
           }
           type="button"
           onClick={() => {
-            setTab(1);
+            setTab(WIND);
             onNavigate(1);
           }}
         >

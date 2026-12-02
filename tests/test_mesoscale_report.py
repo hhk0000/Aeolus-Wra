@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 from io import BytesIO
 from json import dumps, loads
-from math import exp, log, log1p, sqrt
+from math import exp, log, log1p, prod, sqrt
 from pathlib import Path
 from statistics import mean, stdev
 from zipfile import ZipFile
@@ -853,6 +853,126 @@ def test_assessment_frequency_matches_excel_boundaries_in_preview_and_word(tmp_p
     assert f"处风速在3m/s～25m/s之间的出现频率占{interval_speed:.2%}" in body
     assert "区间年均有效时数为8h" in body
     assert "风能频率最高的风速区间为25 m/s 档" in body
+
+
+@pytest.mark.usefixtures("sparse_report_fixture")
+def test_assessment_density_reference_and_history_downloads(tmp_path):
+    client = TestClient(create_app(tmp_path))
+    raw = (
+        b"Date/Time\tSpeed_100m [m/s]\tDirection_100m [Deg]\n"
+        b"2023-01-01 00:00\t5\t90\n"
+        b"2023-01-01 01:00\t6\t90\n"
+        b"2023-12-31 23:00\t8\t90\n"
+    )
+    path = "/api/v1/reports/assessment"
+    source = client.post(path + "/files/source", files={"file": ("\u4e2d\u5c3a\u5ea6.txt", raw)})
+    assert source.status_code == 200, source.text
+    source_id = source.json()["id"]
+    download = client.get(f"{path}/files/{source_id}/download")
+    assert download.content == raw
+    assert "%E4%B8%AD%E5%B0%BA%E5%BA%A6.txt" in download.headers["Content-Disposition"]
+
+    options = {
+        "source_id": source_id,
+        "density": 1.2,
+        "density_reference_height_m": 50,
+        "hub_height_m": 100,
+    }
+    run = client.post(path + "/runs", json=options)
+    assert run.status_code == 200, run.text
+    run_id = run.json()["id"]
+    result = client.get(f"{path}/runs/{run_id}").json()
+    expected = 1.2 * exp(-0.0001 * 50)
+    assert result["density_adjustment"]["hub_density"] == pytest.approx(expected)
+    assert result["density_adjustment"]["density_reference_height_m"] == 50
+    assert "wind_shear" not in result["extreme"]
+    assert result["extreme"]["density"] == pytest.approx(expected)
+
+    report = client.post(
+        "/api/v1/reports/templates/mesoscale/1.3.7/export",
+        data={**options, "run_id": run_id},
+    )
+    assert report.status_code == 200, report.text[:400]
+    paragraphs = [p.text for p in Document(BytesIO(report.content)).paragraphs]
+    assert f"中尺度50m空气密度为1.200kg/m³，100m轮毂高度处空气密度为{expected:.3f}kg/m³。" in (
+        paragraphs
+    )
+    report_id = report.headers["X-Assessment-Report-Id"]
+    archived = client.get(f"{path}/documents/{report_id}")
+    assert archived.status_code == 200
+    assert archived.content == report.content
+
+
+@pytest.mark.usefixtures("sparse_report_fixture")
+def test_energy_sensitivity_export_updates_table_values_in_green(tmp_path):
+    client = TestClient(create_app(tmp_path))
+    raw = (
+        b"Date/Time\tSpeed_100m [m/s]\tDirection_100m [Deg]\n"
+        b"2023-01-01 00:00\t5\t90\n"
+        b"2023-01-01 01:00\t6\t90\n"
+        b"2023-12-31 23:00\t8\t90\n"
+    )
+    template_bytes, _ = release("mesoscale", "1.3.7")
+    template = Document(BytesIO(template_bytes))
+    sample = template.tables[-1]
+    names = [row.cells[0].text for row in sample.rows[2:-2]]
+    losses = [4.11, 4, 4, 2, 3, 3, 0, 3, 3, 2]
+    custom = {"name": "自定义检修折减", "loss": 2.5}
+    response = client.post(
+        "/api/v1/reports/templates/mesoscale/1.3.7/export",
+        files={"data": ("wind.txt", raw)},
+        data={
+            "density": 1.2,
+            "energy_sensitivity": dumps(
+                {"standard": dict(zip(names, losses, strict=True)), "custom": [custom]}
+            ),
+        },
+    )
+    assert response.status_code == 200, response.text[:400]
+    doc = Document(BytesIO(response.content))
+    table = doc.tables[-1]
+    assert [[cell.text for cell in row.cells] for row in table.rows[:2]] == [
+        [cell.text for cell in row.cells] for row in sample.rows[:2]
+    ]
+    assert [cell.text for cell in table.rows[2].cells[1:]] == [
+        "4.11%",
+        "95.89%",
+        "5.11%",
+        "94.89%",
+        "3.11%",
+        "96.89%",
+    ]
+    wake = table.rows[names.index("尾流折减修正") + 2].cells
+    assert [cell.text for cell in wake[-2:]] == ["-1.00%", "101.00%"]
+    added = table.rows[-3].cells
+    assert [cell.text for cell in added] == [
+        "自定义检修折减",
+        "2.50%",
+        "97.50%",
+        "3.50%",
+        "96.50%",
+        "1.50%",
+        "98.50%",
+    ]
+    totals = [
+        100 * prod((100 - loss - shift) / 100 for loss in losses + [2.5]) for shift in (0, 1, -1)
+    ]
+    assert [table.rows[-2].cells[i].text for i in (2, 3, 5)] == [
+        f"{value:.2f}%" for value in totals
+    ]
+    impact = " ~ ".join(f"{(value / totals[0] - 1) * 100:.2f}%" for value in totals[1:])
+    assert table.rows[-1].cells[-1].text == impact
+    assert table.rows[-1].cells[0].text == sample.rows[-1].cells[0].text.replace(
+        "【不确定因素影响范围】", impact
+    )
+    assert all(
+        str(run.font.color.rgb) == "008000" and run.font.highlight_color is None
+        for cell in [*table.rows[2].cells[1:], *added, table.rows[-1].cells[-1]]
+        for paragraph in cell.paragraphs
+        for run in paragraph.runs
+        if run.text
+    )
+    assert all(custom["name"] not in paragraph.text for paragraph in doc.paragraphs)
 
 
 @pytest.mark.usefixtures("sparse_report_fixture")

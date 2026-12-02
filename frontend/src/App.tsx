@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { getHealth } from "./api";
 import MesoscaleWorkspace from "./features/wind-workspace/MesoscaleWorkspace";
+import { loadAssessmentHistory } from "./features/wind-workspace/assessmentHistory";
+import ProjectDownloads from "./features/wind-workspace/ProjectDownloads";
 import SavedRunPreview from "./features/wind-workspace/SavedRunPreview";
 import AnalysisWorkspace from "./features/wind-workspace/AnalysisWorkspace";
 import {
@@ -34,6 +36,8 @@ const engineeringReport = "可研 / 初设";
 const reportTypes = [engineeringReport, "风资源评估"] as const;
 type ReportType = (typeof reportTypes)[number];
 type EngineeringSource = "feasibility" | "initial";
+type AssessmentSource = "mesoscale" | "mast";
+const historyTab = "历史项目";
 
 function reportTypeFor(value?: string): ReportType {
   return value === "风资源评估" ? value : engineeringReport;
@@ -46,6 +50,7 @@ type Project = {
   type: string;
   demo: boolean;
   engineeringSource?: EngineeringSource;
+  assessmentSource?: AssessmentSource;
 };
 
 function engineeringWorkspaceFor(
@@ -263,6 +268,7 @@ function WorkspaceApp() {
   const [draftEngineeringSource, setDraftEngineeringSource] =
     useState<EngineeringSource>("feasibility");
   const [page, setPage] = useState(0);
+  const [viewHistory, setViewHistory] = useState(false);
   const [galleryJobId, setGalleryJobId] = useState<string>();
   const [galleryTarget, setGalleryTarget] = useState<GalleryTarget>();
   const [projects, setProjects] = useState<Project[]>(() => {
@@ -271,50 +277,45 @@ function WorkspaceApp() {
         localStorage.getItem("aeolus.projects.v1") ?? "null",
       );
       if (
-        Array.isArray(saved) &&
-        saved.every(
+        !Array.isArray(saved) ||
+        !saved.every(
           (p) =>
             typeof p?.name === "string" &&
             typeof p.region === "string" &&
             typeof p.type === "string",
         )
       )
-        return saved.map((p, index) => ({
+        return [];
+      const cachedWorkspaces = loadWorkspaceCache();
+      return saved
+        .map((p, index): Project => ({
           ...p,
           // Older projects use their original index as the workspace key.
           id: Number.isSafeInteger(p.id) ? p.id : index,
           type: reportTypeFor(p.type),
+          assessmentSource:
+            p.assessmentSource === "mast" ? "mast" : "mesoscale",
           engineeringSource:
             p.engineeringSource === "initial" || p.type === "初设"
               ? "initial"
               : "feasibility",
-        }));
+        }))
+        .filter((p) => {
+          if (!p.demo) return true;
+          const assessment = loadAssessmentHistory(p.id);
+          return !!(
+            assessment.files.length ||
+            assessment.runId ||
+            assessment.reports.length ||
+            cachedWorkspaces[p.id]?.files.length ||
+            cachedWorkspaces[-p.id - 10]?.files.length
+          );
+        })
+        .map((p) => ({ ...p, demo: false }));
     } catch {
       /* A corrupt browser cache must not prevent opening the application. */
     }
-    return [
-      {
-        id: 0,
-        name: "张北风电场风资源评估",
-        region: "河北 · 张家口",
-        type: engineeringReport,
-        demo: true,
-      },
-      {
-        id: 1,
-        name: "沿海风电项目可行性研究",
-        region: "江苏 · 盐城",
-        type: engineeringReport,
-        demo: true,
-      },
-      {
-        id: 2,
-        name: "山地风电场测风数据分析",
-        region: "云南 · 曲靖",
-        type: engineeringReport,
-        demo: true,
-      },
-    ];
+    return [];
   });
   const [selected, setSelected] = useState(() => {
     const saved = Number(localStorage.getItem("aeolus.selected.v1"));
@@ -357,13 +358,15 @@ function WorkspaceApp() {
           },
     );
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("全部项目");
+  const [filter, setFilter] = useState<string>(historyTab);
   const [modal, setModal] = useState(false);
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const [deleteCandidate, setDeleteCandidate] = useState<Project>();
   const [name, setName] = useState("");
   const [region, setRegion] = useState("");
   const [type, setType] = useState<ReportType>(engineeringReport);
+  const [assessmentSource, setAssessmentSource] =
+    useState<AssessmentSource>("mesoscale");
   const [notice, setNotice] = useState("");
   function openProfile() {
     setDraftProfile(profile);
@@ -505,7 +508,7 @@ function WorkspaceApp() {
     if (selected === project.id) setSelected(remaining[0]?.id ?? -1);
     setNotice("已删除项目「" + project.name + "」");
   }
-  const go = (i: number, target?: string | GalleryTarget) => {
+  const go = (i: number, target?: string | GalleryTarget, history = false) => {
     if (typeof target === "string") {
       setGalleryJobId(target);
       setGalleryTarget(undefined);
@@ -514,12 +517,35 @@ function WorkspaceApp() {
       setGalleryTarget(target);
     }
     setPage(i);
+    setViewHistory(history);
     setQuery("");
   };
+  function openProject(project: Project, page: number, history = false) {
+    setSelected(project.id);
+    go(page, undefined, history);
+  }
+
+  function openCreateProject() {
+    setType(filter === "风资源评估" ? filter : engineeringReport);
+    setAssessmentSource("mesoscale");
+    setModal(true);
+  }
+
+  const visibleProjects = projects.filter(
+    (project) =>
+      (filter === historyTab || filter === project.type) &&
+      (project.name + project.region).includes(query.trim()),
+  );
   const allWorkspaces = projects.map((p) => workspaces[p.id]).filter(Boolean);
+  const assessmentHistories = new Map(
+    projects
+      .filter((p) => p.type === "风资源评估" && p.assessmentSource !== "mast")
+      .map((p) => [p.id, loadAssessmentHistory(p.id)]),
+  );
+  const assessments = [...assessmentHistories.values()];
   const totalFiles = allWorkspaces.reduce(
     (sum, ws) => sum + (ws?.files.length ?? 0),
-    0,
+    assessments.reduce((sum, project) => sum + project.files.length, 0),
   );
   const totalTowers = allWorkspaces.reduce(
     (sum, ws) => sum + (ws?.towers.length ?? 0),
@@ -533,24 +559,27 @@ function WorkspaceApp() {
       (ws?.correlationJobs.length ?? 0) +
       (ws?.concurrentJobs?.length ?? 0) +
       (ws?.toolRuns.length ?? 0),
-    0,
+    assessments.filter((project) => project.runId).length,
   );
-  const totalOutputs = allWorkspaces.reduce((sum, ws) => {
-    const runs = [
-      ...Object.values(ws?.analysisRuns ?? {}),
-      ...Object.values(ws?.longTermRuns ?? {}),
-    ];
-    return (
-      sum +
-      runs.reduce(
-        (acc, run) =>
-          acc +
-          Object.values(run.outputs ?? {}).filter((o) => o.status === "ready")
-            .length,
-        0,
-      )
-    );
-  }, 0);
+  const totalOutputs = allWorkspaces.reduce(
+    (sum, ws) => {
+      const runs = [
+        ...Object.values(ws?.analysisRuns ?? {}),
+        ...Object.values(ws?.longTermRuns ?? {}),
+      ];
+      return (
+        sum +
+        runs.reduce(
+          (acc, run) =>
+            acc +
+            Object.values(run.outputs ?? {}).filter((o) => o.status === "ready")
+              .length,
+          0,
+        )
+      );
+    },
+    assessments.reduce((sum, project) => sum + project.reports.length, 0),
+  );
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -674,7 +703,10 @@ function WorkspaceApp() {
                     className="topbar-project-select"
                     aria-label="当前项目"
                     value={selected}
-                    onChange={(e) => setSelected(Number(e.target.value))}
+                    onChange={(e) => {
+                      setSelected(Number(e.target.value));
+                      setViewHistory(false);
+                    }}
                   >
                     {projects.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -712,7 +744,7 @@ function WorkspaceApp() {
               </div>
               <div className="heading-actions">
                 {page === 0 && (
-                  <button className="primary" onClick={() => setModal(true)}>
+                  <button className="primary" onClick={openCreateProject}>
                     <Icon name="plus" size={16} />
                     新建项目
                   </button>
@@ -740,18 +772,19 @@ function WorkspaceApp() {
                   <strong>本机只读存储</strong>
                 </div>
               </div>
-              <section className="home-paper" aria-label="我的项目">
+              <section className="home-paper" aria-label={filter}>
                 <div className="section-title">
                   <div>
                     <h2>
-                      我的项目 <span>{projects.length}</span>
+                      {filter} <span>{visibleProjects.length}</span>
                     </h2>
                   </div>
                   <div className="home-controls">
                     <div className="segments">
-                      {["全部项目", ...reportTypes].map((s) => (
+                      {[historyTab, ...reportTypes].map((s) => (
                         <button
                           className={filter === s ? "chosen" : ""}
+                          aria-pressed={filter === s}
                           key={s}
                           onClick={() => setFilter(s)}
                         >
@@ -770,112 +803,170 @@ function WorkspaceApp() {
                     </label>
                   </div>
                 </div>
+                {visibleProjects.length === 0 && (
+                  <p className="ww-inline-note">
+                    {query.trim()
+                      ? "未找到匹配的项目。"
+                      : "此处会显示已保存的项目。"}
+                  </p>
+                )}
                 <div className="project-grid">
-                  {projects
-                    .map((p, i) => ({ ...p, index: i }))
-                    .filter(
-                      (p) =>
-                        (filter === "全部项目" || filter === p.type) &&
-                        (p.name + p.region).includes(query),
-                    )
-                    .map((p) => {
-                      const pWs =
-                        workspaces[engineeringWorkspaceFor(p, workspaces)];
-                      const pFiles = pWs?.files.length ?? 0;
-                      const pRuns =
-                        Object.keys(pWs?.analysisRuns ?? {}).length +
+                  {visibleProjects.map((p, index) => {
+                    const isAssessment = p.type === "风资源评估";
+                    const isMast =
+                      isAssessment && p.assessmentSource === "mast";
+                    const assessment = assessmentHistories.get(p.id);
+                    const pWs =
+                      workspaces[engineeringWorkspaceFor(p, workspaces)];
+                    const files = isAssessment
+                      ? (assessment?.files.map(({ id, name }) => ({
+                          name,
+                          href: `/api/v1/reports/assessment/files/${id}/download`,
+                        })) ?? [])
+                      : [workspaces[p.id], workspaces[-p.id - 10]].flatMap(
+                          (ws) =>
+                            ws?.files.flatMap((file) =>
+                              file.server
+                                ? [
+                                    {
+                                      name: file.file.name,
+                                      href: `/api/v1/files/${file.server.id}/download`,
+                                    },
+                                  ]
+                                : [],
+                            ) ?? [],
+                        );
+                    const pFiles = isAssessment
+                      ? files.length
+                      : (pWs?.files.length ?? 0);
+                    const pRuns = isAssessment
+                      ? Number(!!assessment?.runId)
+                      : Object.keys(pWs?.analysisRuns ?? {}).length +
                         Object.keys(pWs?.longTermRuns ?? {}).length +
                         (pWs?.correlationJobs.length ?? 0) +
                         (pWs?.concurrentJobs?.length ?? 0);
-                      return (
-                        <article
-                          className={`project-card project-${p.index % 3} ${p.id === selected ? "is-selected" : ""}`}
-                          key={p.id}
+                    return (
+                      <article
+                        className={`project-card project-${index % 3} ${p.id === selected ? "is-selected" : ""}`}
+                        key={p.id}
+                      >
+                        <button
+                          className="project-open"
+                          onClick={() => openProject(p, 1)}
                         >
-                          <button
-                            className="project-open"
-                            onClick={() => {
-                              setSelected(p.id);
-                              go(1);
-                            }}
-                          >
-                            <div className="project-art">
-                              <WindScene />
-                              <span className="project-tag">
-                                {p.demo ? "示例项目" : "本地草稿"}
-                                {p.id === selected ? " · 当前" : ""}
+                          <div className="project-art">
+                            <WindScene />
+                          </div>
+                          <div className="project-info">
+                            <span className="project-type">
+                              {p.type}
+                              {isAssessment &&
+                                (isMast ? " · 实际测风塔" : " · 中尺度")}
+                            </span>
+                            <h3>{p.name}</h3>
+                            <p>{p.region || "地区待填写"}</p>
+                            <div className="project-bottom">
+                              <span>
+                                <i
+                                  className={
+                                    pFiles > 0 || pRuns > 0 ? "is-ready" : ""
+                                  }
+                                />{" "}
+                                {pFiles > 0 || pRuns > 0
+                                  ? `已导入 ${pFiles} 份资料${pRuns > 0 ? ` · ${pRuns} 项分析` : ""}`
+                                  : isMast
+                                    ? "工作区待配置"
+                                    : "等待导入数据"}
                               </span>
+                              <span>进入项目 →</span>
                             </div>
-                            <div className="project-info">
-                              <span className="project-type">{p.type}</span>
-                              <h3>{p.name}</h3>
-                              <p>{p.region || "地区待填写"}</p>
-                              <div className="project-bottom">
-                                <span>
-                                  <i
-                                    className={
-                                      pFiles > 0 || pRuns > 0 ? "is-ready" : ""
-                                    }
-                                  />{" "}
-                                  {pFiles > 0 || pRuns > 0
-                                    ? `已导入 ${pFiles} 份资料${pRuns > 0 ? ` · ${pRuns} 项分析` : ""}`
-                                    : p.demo
-                                      ? "探索示例工作流"
-                                      : "等待导入数据"}
-                                </span>
-                                <span>进入项目 →</span>
-                              </div>
+                          </div>
+                        </button>
+                        {filter === historyTab &&
+                          !isMast &&
+                          (pRuns > 0 ||
+                            files.length > 0 ||
+                            !!assessment?.reports.length) && (
+                            <div className="project-history-actions">
+                              {pRuns > 0 && (
+                                <button
+                                  className="ww-button"
+                                  type="button"
+                                  onClick={() => openProject(p, 2, true)}
+                                >
+                                  查看分析结果
+                                </button>
+                              )}
+                              <ProjectDownloads
+                                projectId={p.id}
+                                files={files}
+                                reports={
+                                  assessment?.reports.map(({ id, name }) => ({
+                                    name,
+                                    href: `/api/v1/reports/assessment/documents/${id}`,
+                                  })) ?? []
+                                }
+                              />
+                              {pRuns > 0 && (
+                                <button
+                                  className="ww-button"
+                                  type="button"
+                                  onClick={() => openProject(p, 3)}
+                                >
+                                  报告导出
+                                </button>
+                              )}
                             </div>
-                          </button>
-                          <details className="project-more">
-                            <summary
-                              aria-label={`项目 ${p.name} 更多操作`}
-                              title="更多操作"
+                          )}
+                        <details className="project-more">
+                          <summary
+                            aria-label={`项目 ${p.name} 更多操作`}
+                            title="更多操作"
+                          >
+                            ···
+                          </summary>
+                          <div className="project-more-menu">
+                            {reportTypes
+                              .filter((choice) => choice !== p.type)
+                              .map((choice) => (
+                                <button
+                                  key={choice}
+                                  type="button"
+                                  onClick={(event) => {
+                                    setProjects((previous) =>
+                                      previous.map((item) =>
+                                        item.id === p.id
+                                          ? { ...item, type: choice }
+                                          : item,
+                                      ),
+                                    );
+                                    event.currentTarget
+                                      .closest("details")
+                                      ?.removeAttribute("open");
+                                  }}
+                                >
+                                  切换为「{choice}」
+                                </button>
+                              ))}
+                            <button
+                              type="button"
+                              className="project-more-danger"
+                              aria-label={`删除项目 ${p.name}`}
+                              onClick={(event) => {
+                                event.currentTarget
+                                  .closest("details")
+                                  ?.removeAttribute("open");
+                                setDeleteCandidate(p);
+                              }}
                             >
-                              ···
-                            </summary>
-                            <div className="project-more-menu">
-                              {reportTypes
-                                .filter((choice) => choice !== p.type)
-                                .map((choice) => (
-                                  <button
-                                    key={choice}
-                                    type="button"
-                                    onClick={(event) => {
-                                      setProjects((previous) =>
-                                        previous.map((item) =>
-                                          item.id === p.id
-                                            ? { ...item, type: choice }
-                                            : item,
-                                        ),
-                                      );
-                                      event.currentTarget
-                                        .closest("details")
-                                        ?.removeAttribute("open");
-                                    }}
-                                  >
-                                    切换为「{choice}」
-                                  </button>
-                                ))}
-                              <button
-                                type="button"
-                                className="project-more-danger"
-                                aria-label={`删除项目 ${p.name}`}
-                                onClick={(event) => {
-                                  event.currentTarget
-                                    .closest("details")
-                                    ?.removeAttribute("open");
-                                  setDeleteCandidate(p);
-                                }}
-                              >
-                                删除项目
-                              </button>
-                            </div>
-                          </details>
-                        </article>
-                      );
-                    })}
-                  <button className="new-card" onClick={() => setModal(true)}>
+                              删除项目
+                            </button>
+                          </div>
+                        </details>
+                      </article>
+                    );
+                  })}
+                  <button className="new-card" onClick={openCreateProject}>
                     <span>
                       <Icon name="plus" size={20} />
                     </span>
@@ -943,16 +1034,31 @@ function WorkspaceApp() {
                     </label>
                   </div>
                 )}
-              {reportType === "风资源评估" && page <= 3 && (
-                <MesoscaleWorkspace
-                  key={current?.id ?? "draft"}
-                  workspaceId={current?.id ?? -4}
-                  project={current?.name ?? "风资源评估"}
-                  region={current?.region ?? ""}
-                  page={page}
-                  onNavigate={go}
-                />
-              )}
+              {reportType === "风资源评估" &&
+                current?.assessmentSource === "mast" && (
+                  <section
+                    className="ww-panel"
+                    aria-labelledby="mast-assessment-title"
+                  >
+                    <h2 id="mast-assessment-title">实际测风塔评估</h2>
+                    <p className="ww-inline-note">
+                      测风塔评估工作区已预留，分析配置与算法待接入。
+                    </p>
+                  </section>
+                )}
+              {reportType === "风资源评估" &&
+                current?.assessmentSource !== "mast" &&
+                page <= 3 && (
+                  <MesoscaleWorkspace
+                    key={current?.id ?? "draft"}
+                    workspaceId={current?.id ?? -4}
+                    project={current?.name ?? "风资源评估"}
+                    region={current?.region ?? ""}
+                    page={page}
+                    onNavigate={go}
+                    viewHistory={viewHistory}
+                  />
+                )}
               {reportType && reportType !== "风资源评估" && page === 1 && (
                 <AnalysisWorkspace
                   key={workspaceId}
@@ -1182,10 +1288,13 @@ function WorkspaceApp() {
                     region: region.trim(),
                     type,
                     demo: false,
+                    assessmentSource:
+                      type === "风资源评估" ? assessmentSource : undefined,
                   },
                 ]);
                 setSelected(id);
                 setModal(false);
+                setFilter(historyTab);
                 setName("");
                 setRegion("");
                 setNotice("本地项目已创建，配置保存在当前浏览器");
@@ -1225,6 +1334,22 @@ function WorkspaceApp() {
                   ))}
                 </select>
               </label>
+              {type === "风资源评估" && (
+                <label className="field">
+                  评估数据来源
+                  <select
+                    value={assessmentSource}
+                    onChange={(e) =>
+                      setAssessmentSource(
+                        e.target.value === "mast" ? "mast" : "mesoscale",
+                      )
+                    }
+                  >
+                    <option value="mesoscale">中尺度数据</option>
+                    <option value="mast">实际测风塔</option>
+                  </select>
+                </label>
+              )}
               <p className="form-note">
                 项目配置保存在当前浏览器；导入文件和计算快照由本机服务保存。
               </p>

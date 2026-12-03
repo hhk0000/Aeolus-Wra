@@ -16,6 +16,8 @@ from wind_platform.api import reports
 from wind_platform.core.calculations import CalculationError
 from wind_platform.main import create_app
 from wind_platform.services import mesoscale_report, mesoscale_word_charts
+from wind_platform.services.approved_assessment_template import is_green, validate_release
+from wind_platform.services.assessment_export_review import export_review
 from wind_platform.services.assessment_extreme import reference_wind_class
 from wind_platform.services.assessment_power_grade import classify_power_density
 from wind_platform.services.mesoscale_report import (
@@ -107,6 +109,63 @@ def test_assessment_library_exposes_only_updated_template(tmp_path):
     assert any("（3）五日雷暴法" == p.text for p in doc.paragraphs)
     assert any("5 天 1 h 平均风速" in p.text for p in doc.paragraphs)
     assert "威布尔形状参数 k" in "\n".join(p.text for p in doc.paragraphs)
+
+
+def extreme_equation_images(doc):
+    equation_labels = {f"(1-{number})" for number in range(1, 9)}
+    images = {}
+    for table in doc.tables:
+        label = table.rows[0].cells[-1].text
+        if label in equation_labels:
+            assert label not in images
+            (rid,) = table._tbl.xpath(".//*[local-name()='imagedata']/@r:id")
+            images[label] = doc.part.related_parts[rid].blob
+    return images
+
+
+def test_assessment_extreme_template_keeps_equations_and_green_fields():
+    template, _ = release("mesoscale", "1.3.7")
+    validate_release(Document(BytesIO(template)), reviewed_layout=True)
+    doc = Document(BytesIO(template))
+    equations = extreme_equation_images(doc)
+    assert set(equations) == {f"(1-{number})" for number in range(1, 9)}
+    for data in equations.values():
+        with Image.open(BytesIO(data)) as image:
+            image.verify()
+    paragraphs = doc.paragraphs
+    for prefix, expected_fields in (
+        (
+            "依据《建筑结构荷载规范》",
+            {"风压地区", "基本风压", "风压法标准风速", "场址空气密度", "风压法场址风速"},
+        ),
+        ("按式（1-5）及式（1-6）计算", {"倍数法场址风速", "倍数法标准风速", "报告采用倍数"}),
+        ("统计【五日雷暴分析年】", {"五日雷暴分析年", "分析高度"}),
+        (
+            "经统计，样本均值",
+            {
+                "样本均值",
+                "样本标准差",
+                "C₁",
+                "C₂",
+                "α",
+                "u",
+                "五日雷暴法场址风速",
+                "五日雷暴法标准风速",
+            },
+        ),
+        ("综合以上方法计算结果", {"场址最大风速", "标准空气密度下最大风速", "机组参考风速类别"}),
+        (
+            "（4）风电场【分析高度】",
+            {"分析高度", "场址最大风速", "标准空气密度下最大风速", "机组参考风速类别"},
+        ),
+    ):
+        paragraph = next(p for p in paragraphs if p.text.startswith(prefix))
+        assert {r.text for r in paragraph.runs if is_green(r._r)} == {
+            f"【{field}】" for field in expected_fields
+        }
+    assert any("γ 为空气重度，N/m³" in p.text for p in paragraphs)
+    assert any("0.01225 kN/m³" in p.text for p in paragraphs)
+    assert any("按 73 个样本对应的系数取值" in p.text for p in paragraphs)
 
 
 @pytest.mark.parametrize(("k", "expected"), [(1.49, 7), (1.5, 6), (1.8, 6), (1.81, 5)])
@@ -512,13 +571,19 @@ def test_versioned_mesoscale_download_and_export(tmp_path):
         data={"source_id": data["id"], "density": "1.2", "run_id": run.json()["id"]},
     )
     assert report.status_code == 200, report.text[:400]
-    paragraphs = [p.text for p in Document(BytesIO(report.content)).paragraphs]
+    report_doc = Document(BytesIO(report.content))
+    paragraphs = [p.text for p in report_doc.paragraphs]
     assert "（1）平均风速倍数法" in paragraphs
     assert not any("风压法" in p or "五日雷暴法" in p for p in paragraphs)
-    assert any(
-        "根据平均风速倍数法计算结果" in p and f"{no_pressure['adopted']:.2f} m/s" in p
-        for p in paragraphs
-    )
+    assert (
+        "本节采用平均风速倍数法估算场址 50 年一遇最大风速，"
+        "并折算至标准空气密度（1.225 kg/m³）作为机组安全等级初判依据。"
+    ) in paragraphs
+    summary = next(p for p in paragraphs if p.startswith("根据平均风速倍数法计算结果，推荐"))
+    assert "取各方法较大值" not in summary and "综合以上方法" not in summary
+    assert f"最大风速取{no_pressure['adopted_site']:.2f}m/s" in summary
+    assert f"标准空气密度下为{no_pressure['adopted']:.2f}m/s" in summary
+    assert set(extreme_equation_images(report_doc)) == {"(1-5)", "(1-6)"}
 
     place = "河北省张家口市怀来县"
     lookup = client.get("/api/v1/reports/assessment/pressure-match", params={"place": place}).json()
@@ -1142,9 +1207,35 @@ def test_five_day_thunderstorm_automatically_uses_hourly_observations(tmp_path):
     )
     assert revised.status_code == 200, revised.text[:400]
     revised_doc = Document(BytesIO(revised.content))
-    assert any(p.text == "（3）五日雷暴法" for p in revised_doc.paragraphs)
-    assert all("【勾选并完成计算时输出本小节】" not in p.text for p in revised_doc.paragraphs)
-    assert any("C₁＝1.187907，C₂＝0.555403" in p.text for p in revised_doc.paragraphs)
+    revised_text = [p.text for p in revised_doc.paragraphs]
+    assert {"（1）风压法", "（2）平均风速倍数法", "（3）五日雷暴法"} <= set(revised_text)
+    assert (
+        "本节采用多种方法估算场址 50 年一遇最大风速，各方法结果统一换算至场址空气密度下进行比选，"
+        "并折算至标准空气密度（1.225 kg/m³）作为机组安全等级初判依据。"
+    ) in revised_text
+    assert not any("【勾选并完成计算时输出本小节】" in text for text in revised_text)
+    assert any("查询到【地区】50 年一遇基本风压为0.45kN/m²" in text for text in revised_text)
+    assert any(
+        text.startswith("平均风速倍数法根据轮毂高度年平均风速及威布尔形状参数 k")
+        for text in revised_text
+    )
+    assert any("Vave 为轮毂高度年平均风速" in text for text in revised_text)
+    assert any(text.startswith("按式（1-5）及式（1-6）计算") for text in revised_text)
+    assert any("选取分析年度每 5 天 1 h 平均风速" in text for text in revised_text)
+    assert any("采用极值Ⅰ型概率分布推求" in text for text in revised_text)
+    assert any("C₁＝1.187907，C₂＝0.555403" in text for text in revised_text)
+    summary = next(text for text in revised_text if text.startswith("综合以上方法计算结果"))
+    assert "取各方法较大值" in summary
+    assert f"最大风速取{extreme['adopted_site']:.2f}m/s" in summary
+    assert f"标准空气密度下为{extreme['adopted']:.2f}m/s" in summary
+    assert any(text.startswith("鉴于本阶段实测资料有限") for text in revised_text)
+    conclusion = next(text for text in revised_text if text.startswith("（4）风电场100m 高度处"))
+    assert f"按场址空气密度估算的 50 年一遇最大风速为{extreme['adopted_site']:.2f}m/s" in conclusion
+    assert f"折算至标准空气密度后为{extreme['adopted']:.2f}m/s" in conclusion
+    template, _ = release("mesoscale", "1.3.7")
+    assert extreme_equation_images(revised_doc) == extreme_equation_images(
+        Document(BytesIO(template))
+    )
 
     without_pressure = {"thunderstorm": options["extreme"]["thunderstorm"], "place": "未知县"}
     no_pressure_run = client.post(path + "/runs", json={**options, "extreme": without_pressure})
@@ -1161,6 +1252,9 @@ def test_five_day_thunderstorm_automatically_uses_hourly_observations(tmp_path):
     no_pressure_doc = Document(BytesIO(no_pressure_report.content))
     assert any(p.text == "（2）五日雷暴法" for p in no_pressure_doc.paragraphs)
     assert all("风压法" not in p.text for p in no_pressure_doc.paragraphs)
+    assert any(p.text.startswith("本节采用多种方法估算场址") for p in no_pressure_doc.paragraphs)
+    assert any("取各方法较大值" in p.text for p in no_pressure_doc.paragraphs)
+    assert set(extreme_equation_images(no_pressure_doc)) == {f"(1-{n})" for n in range(5, 9)}
 
     two_years = hourly + hourly[hourly.index("\n") + 1 :].replace("2023", "2022")
     source = client.post(path + "/files/source", files={"file": ("two-years.txt", two_years)})
@@ -1669,8 +1763,8 @@ def test_assessment_pressure_area_and_multiplier_report_wording(
     )
     assert response.status_code == 200, response.text[:400]
     report = Document(BytesIO(response.content))
-    pressure = next(p for p in report.paragraphs if p.text.startswith("通过《建筑结构荷载规范》"))
-    assert f"查询到{area}50年一遇基本风压为" in pressure.text
+    pressure = next(p for p in report.paragraphs if p.text.startswith("依据《建筑结构荷载规范》"))
+    assert f"查询到{area}50 年一遇基本风压为" in pressure.text
     assert "手动填写" not in pressure.text
     area_run = next(run for run in pressure.runs if run.text == area)
     review = loads(b64decode(response.headers["X-Assessment-Review"]))
@@ -1684,13 +1778,27 @@ def test_assessment_pressure_area_and_multiplier_report_wording(
         assert str(area_run.font.color.rgb) == "008000"
         assert review_label not in review["yellow"]
     multiplier = next(
-        p.text for p in report.paragraphs if p.text.startswith("根据上述式子计算得出")
+        p for p in report.paragraphs if p.text.startswith("按式（1-5）及式（1-6）计算")
     )
-    assert "（采用倍数" not in multiplier
+    assert "（采用倍数" not in multiplier.text
     if multiplier_phrase:
-        assert multiplier.endswith(multiplier_phrase)
+        assert multiplier.text.endswith(multiplier_phrase)
+        end = [run for run in multiplier.runs if run.text][-3:]
+        assert [run.text for run in end] == ["本次经验系数取 ", "6", "。"]
+        assert [str(run.font.color.rgb) for run in end] == ["000000", "008000", "000000"]
     else:
-        assert "经验系数取" not in multiplier
+        assert "经验系数取" not in multiplier.text
+
+
+@pytest.mark.parametrize("spacing", ["", " "], ids=["legacy", "current"])
+def test_export_review_matches_pressure_area_with_or_without_spacing(spacing):
+    doc = Document()
+    paragraph = doc.add_paragraph("查询到")
+    paragraph.add_run("【地区】").font.highlight_color = WD_COLOR_INDEX.YELLOW
+    paragraph.add_run(f"50{spacing}年一遇基本风压为0.42kN/m²")
+    output = BytesIO()
+    doc.save(output)
+    assert export_review(output.getvalue())["yellow"] == ["风压法所采用的基本风压地区需补填"]
 
 
 @pytest.mark.parametrize(

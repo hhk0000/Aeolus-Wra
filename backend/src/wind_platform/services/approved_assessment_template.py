@@ -244,13 +244,23 @@ def omit_pressure_section(doc, *, thunderstorm):
     for child in children[start:end]:
         body.remove(child)
     replace_wording(children[end], "（2）平均风速倍数法", "（1）平均风速倍数法")
+    comparison_prefix = "综合以上方法计算结果，出于安全保守考虑，取各方法较大值，"
     for child, text in zip(children, texts, strict=True):
         if thunderstorm and text.startswith("（3）五日雷暴法"):
             replace_wording(child, "（3）五日雷暴法", "（2）五日雷暴法")
         if not thunderstorm:
-            if text.startswith("本节估算场址"):
+            if text.startswith("本节采用多种方法估算场址"):
+                replace_wording(
+                    child,
+                    text,
+                    "本节采用平均风速倍数法估算场址 50 年一遇最大风速，"
+                    "并折算至标准空气密度（1.225 kg/m³）作为机组安全等级初判依据。",
+                )
+            elif text.startswith("本节估算场址"):
                 replace_wording(child, "各方法统一换算至场址空气密度后进行比较。", "")
-            if text.startswith("综合以上方法计算结果"):
+            if comparison_prefix in text:
+                replace_wording(child, comparison_prefix, "根据平均风速倍数法计算结果，")
+            elif text.startswith("综合以上方法计算结果"):
                 replace_wording(child, "综合以上方法计算结果", "根据平均风速倍数法计算结果")
 
 

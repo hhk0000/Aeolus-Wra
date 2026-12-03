@@ -1606,9 +1606,7 @@ def build(
         if updated_template_layout:
             fields["综合修正系数"] = factor_text
             fields["报告采用倍数"] = (
-                ""
-                if math.isclose(extreme_multiplier, 5.0)
-                else f"本次经验系数取 {extreme_multiplier:g}。"
+                "" if math.isclose(extreme_multiplier, 5.0) else f"{extreme_multiplier:g}"
             )
         if short_window:
             for field in ("20年起止年月", "20年平均风速", "代表年份", "相对偏差", "代表年选取说明"):
@@ -1977,6 +1975,15 @@ def build(
                 bound.font.highlight_color = WD_COLOR_INDEX.RED
             for shade in bound._r.xpath("./w:rPr/w:shd"):
                 shade.getparent().remove(shade)
+            if m[0] == "【报告采用倍数】" and value:
+                for text, insert in (
+                    ("本次经验系数取 ", bound._r.addprevious),
+                    ("。", bound._r.addnext),
+                ):
+                    wording = Run(deepcopy(bound._r), para)
+                    wording.text = text
+                    wording.font.color.rgb = RGBColor.from_string("000000")
+                    insert(wording._r)
             if approved_layout and (updated_template_layout or not reviewed_marks.get(m[1])):
                 approved_assessment_template.style_inserted_numbers(
                     bound, density_units=m[0] == "【空气密度说明】"

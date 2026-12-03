@@ -7,10 +7,26 @@ from math import prod
 from docx.shared import RGBColor
 
 from wind_platform.core.calculations import CalculationError
-from wind_platform.services.approved_assessment_template import style_inserted_numbers
+from wind_platform.services.approved_assessment_template import (
+    apply_typefaces,
+    replace_wording,
+    style_inserted_numbers,
+)
 
 CHANGES = (0, 1, -1)
 GREEN = RGBColor.from_string("008000")
+DEFAULT_STANDARD_LOSSES = {
+    "外界影响停机": 4.11,
+    "风机利用率": 4,
+    "功率曲线修正": 4,
+    "叶片污染影响": 2,
+    "控制和湍流强度的影响": 3,
+    "风电场内能量损耗": 3,
+    "尾流折减修正": 0,
+    "周边风场": 3,
+    "其他因素": 3,
+    "风资源不确定性折减": 2,
+}
 
 
 def energy_totals(losses):
@@ -21,12 +37,17 @@ def _percent(value):
     return f"{value:.2f}%"
 
 
-def _green_value(run, value):
-    run.text = value
-    run.font.color.rgb = GREEN
+def _clear_review_mark(run):
     run.font.highlight_color = None
     for shade in run._r.xpath("./w:rPr/w:shd"):
         shade.getparent().remove(shade)
+
+
+def _green_value(run, value):
+    run.text = value
+    run.font.color.rgb = GREEN
+    _clear_review_mark(run)
+    apply_typefaces(run._r)
     style_inserted_numbers(run)
 
 
@@ -75,9 +96,74 @@ def fill_sensitivity_table(doc, standard: Mapping[str, float], custom: Sequence,
 
     for index, value in zip((2, 3, 5), totals, strict=True):
         _fill_value(total_cells[index], _percent(value))
+    for paragraph in total_cells[0].paragraphs:
+        for run in paragraph.runs:
+            _clear_review_mark(run)
     impact = " ~ ".join(_percent((value / totals[0] - 1) * 100) for value in totals[1:])
     _fill_value(range_cells[-1], impact)
-    for paragraph in range_cells[0].paragraphs:
-        for run in paragraph.runs:
-            if run.text == "【不确定因素影响范围】":
-                _green_value(run, impact)
+    return impact
+
+
+def fill_sensitivity_text(doc, standard, custom, impact):
+    reductions = {
+        "外界影响停机折减": standard["外界影响停机"],
+        "风机可利用率": 100 - standard["风机利用率"],
+        "功率曲线修正系数": 100 - standard["功率曲线修正"],
+        "叶片污染折减": standard["叶片污染影响"],
+        "控制和湍流折减": standard["控制和湍流强度的影响"],
+        "场内损耗折减": standard["风电场内能量损耗"],
+        "尾流折减": standard["尾流折减修正"],
+        "周边风场折减": standard["周边风场"],
+        "其他因素折减": standard["其他因素"],
+        "风资源不确定性折减": standard["风资源不确定性折减"],
+    }
+    fields = {key: f"{value:.2f}".rstrip("0").rstrip(".") for key, value in reductions.items()}
+    last_standard = None
+    for paragraph in doc.paragraphs:
+        text = paragraph.text
+        if text.startswith("（8）尾流折减修正：") and standard["尾流折减修正"] > 0:
+            style = deepcopy(paragraph.runs[0]._r.rPr)
+            paragraph.clear()
+            for wording, dynamic in (
+                ("（8）尾流折减修正：结合场址机组排布及尾流影响，尾流折减按", False),
+                (fields["尾流折减"], True),
+                ("%考虑。", False),
+            ):
+                run = paragraph.add_run(wording)
+                if style is not None:
+                    run._r.insert(0, deepcopy(style))
+                if dynamic:
+                    _green_value(run, wording)
+        if text.startswith("（11）风资源不确定性："):
+            last_standard = paragraph
+        if impact is not None and text.startswith("发电量不确定因素的敏感性分析结果见下表。"):
+            sample = [run for run in paragraph.runs if run.text and run.font.highlight_color]
+            if sample:
+                _green_value(sample[0], f" {impact}")
+                for run in sample[1:]:
+                    run.text = ""
+        if impact is not None and text.startswith("表2.3-2不确定因素对发电量影响分析"):
+            title, marker, _ = text.partition("【现有数据为原样稿示例】")
+            if marker:
+                replace_wording(paragraph._p, text[len(title.rstrip()) :], "")
+
+    if custom and last_standard is not None:
+        following = last_standard._p.getnext()
+        for index, item in enumerate(custom, 12):
+            paragraph = doc.add_paragraph()
+            following.addprevious(paragraph._p)
+            if last_standard._p.pPr is not None:
+                paragraph._p.insert(0, deepcopy(last_standard._p.pPr))
+            paragraph.add_run(f"（{index}）")
+            _green_value(paragraph.add_run(), item["name"])
+            paragraph.add_run("：结合本工程实际情况，")
+            if item["loss"] == 0:
+                paragraph.add_run("本阶段暂不计折减（按")
+                _green_value(paragraph.add_run(), "0")
+                paragraph.add_run("%考虑）。")
+            else:
+                paragraph.add_run("按")
+                value = f"{item['loss']:.2f}".rstrip("0").rstrip(".")
+                _green_value(paragraph.add_run(), value)
+                paragraph.add_run("%折减。")
+    return fields

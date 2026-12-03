@@ -36,7 +36,12 @@ from wind_platform.services.assessment_extreme import (
     five_day_thunderstorm,
 )
 from wind_platform.services.assessment_power_grade import HEIGHTS, classify_power_density
-from wind_platform.services.mesoscale_sensitivity import energy_totals, fill_sensitivity_table
+from wind_platform.services.mesoscale_sensitivity import (
+    DEFAULT_STANDARD_LOSSES,
+    energy_totals,
+    fill_sensitivity_table,
+    fill_sensitivity_text,
+)
 from wind_platform.services.mesoscale_word_charts import formal_figure, power_density_axis
 
 ASSESSMENT_CALCULATION_VERSION = 11
@@ -1431,6 +1436,9 @@ def build(
         anchor._p.addprevious(caption._p)
     from wind_platform.services.mesoscale_energy import energy_table
 
+    standard = DEFAULT_STANDARD_LOSSES
+    custom = ()
+    impact = None
     if energy_sensitivity is not None:
         standard = energy_sensitivity["standard"]
         custom = energy_sensitivity["custom"]
@@ -1441,7 +1449,9 @@ def build(
         factor = totals[0]
         if factor <= 0:
             raise CalculationError("发电量占理论电量的平均值须大于0。")
-        fill_sensitivity_table(doc, standard, custom, totals)
+        impact = fill_sensitivity_table(doc, standard, custom, totals)
+    if updated_template_layout:
+        fields.update(fill_sensitivity_text(doc, standard, custom, impact))
     factor_text = f"{factor:.2f}" if energy_sensitivity is not None else f"{factor:g}"
     fields.update(
         energy_table(None if approved_layout else doc.tables[6], energy_file, factor, fill_cell)

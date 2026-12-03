@@ -972,7 +972,15 @@ def test_assessment_density_reference_and_history_downloads(tmp_path):
 
 
 @pytest.mark.usefixtures("sparse_report_fixture")
-def test_energy_sensitivity_export_updates_table_values_in_green(tmp_path):
+@pytest.mark.parametrize(
+    ("wake_loss", "custom"),
+    [
+        (0, []),
+        (1.25, [{"name": "高海拔结冰折减", "loss": 2.5}, {"name": "限电影响", "loss": 0}]),
+    ],
+    ids=["standard-only", "additional-losses"],
+)
+def test_energy_sensitivity_export_updates_table_and_report_text(tmp_path, wake_loss, custom):
     client = TestClient(create_app(tmp_path))
     raw = (
         b"Date/Time\tSpeed_100m [m/s]\tDirection_100m [Deg]\n"
@@ -984,15 +992,20 @@ def test_energy_sensitivity_export_updates_table_values_in_green(tmp_path):
     template = Document(BytesIO(template_bytes))
     sample = template.tables[-1]
     names = [row.cells[0].text for row in sample.rows[2:-2]]
-    losses = [4.11, 4, 4, 2, 3, 3, 0, 3, 3, 2]
-    custom = {"name": "自定义检修折减", "loss": 2.5}
+    losses = [2.37, 5.25, 6, 1.8, 2.35, 4.4, wake_loss, 0, 5, 1.62]
     response = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export",
-        files={"data": ("wind.txt", raw)},
+        "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
+        files={
+            "data": ("wind.txt", raw),
+            "energy": (
+                "发电量.csv",
+                "序号,尾流后理论年发电量(MWh),单机容量(MW)\nF01,10000,5".encode(),
+            ),
+        },
         data={
             "density": 1.2,
             "energy_sensitivity": dumps(
-                {"standard": dict(zip(names, losses, strict=True)), "custom": [custom]}
+                {"standard": dict(zip(names, losses, strict=True)), "custom": custom}
             ),
         },
     )
@@ -1002,45 +1015,139 @@ def test_energy_sensitivity_export_updates_table_values_in_green(tmp_path):
     assert [[cell.text for cell in row.cells] for row in table.rows[:2]] == [
         [cell.text for cell in row.cells] for row in sample.rows[:2]
     ]
-    assert [cell.text for cell in table.rows[2].cells[1:]] == [
-        "4.11%",
-        "95.89%",
-        "5.11%",
-        "94.89%",
-        "3.11%",
-        "96.89%",
-    ]
+    for row, name, loss in zip(table.rows[2 : 2 + len(names)], names, losses, strict=True):
+        assert row.cells[0].text == name
+        expected = []
+        for change in (0, 1, -1):
+            expected.extend([f"{loss + change:.2f}%", f"{100 - loss - change:.2f}%"])
+        assert [cell.text for cell in row.cells[1:]] == expected
     wake = table.rows[names.index("尾流折减修正") + 2].cells
-    assert [cell.text for cell in wake[-2:]] == ["-1.00%", "101.00%"]
-    added = table.rows[-3].cells
-    assert [cell.text for cell in added] == [
-        "自定义检修折减",
-        "2.50%",
-        "97.50%",
-        "3.50%",
-        "96.50%",
-        "1.50%",
-        "98.50%",
-    ]
-    totals = [
-        100 * prod((100 - loss - shift) / 100 for loss in losses + [2.5]) for shift in (0, 1, -1)
-    ]
+    if not wake_loss:
+        assert [cell.text for cell in wake[-2:]] == ["-1.00%", "101.00%"]
+    added_rows = table.rows[2 + len(names) : -2]
+    assert [[cell.text for cell in row.cells] for row in added_rows] == (
+        [
+            ["高海拔结冰折减", "2.50%", "97.50%", "3.50%", "96.50%", "1.50%", "98.50%"],
+            ["限电影响", "0.00%", "100.00%", "1.00%", "99.00%", "-1.00%", "101.00%"],
+        ]
+        if custom
+        else []
+    )
+    all_losses = losses + [item["loss"] for item in custom]
+    totals = [100 * prod((100 - loss - shift) / 100 for loss in all_losses) for shift in (0, 1, -1)]
     assert [table.rows[-2].cells[i].text for i in (2, 3, 5)] == [
         f"{value:.2f}%" for value in totals
     ]
     impact = " ~ ".join(f"{(value / totals[0] - 1) * 100:.2f}%" for value in totals[1:])
     assert table.rows[-1].cells[-1].text == impact
-    assert table.rows[-1].cells[0].text == sample.rows[-1].cells[0].text.replace(
-        "【不确定因素影响范围】", impact
-    )
+    assert table.rows[-1].cells[0].text == "不确定因素影响能量损失的范围"
+    assert "".join(table.rows[-1]._tr.xpath(".//w:t/text()")).count(impact) == 1
+    value_cells = [
+        *table.rows[2].cells[1:],
+        *(cell for row in added_rows for cell in row.cells),
+        table.rows[-1].cells[-1],
+    ]
     assert all(
         str(run.font.color.rgb) == "008000" and run.font.highlight_color is None
-        for cell in [*table.rows[2].cells[1:], *added, table.rows[-1].cells[-1]]
+        for cell in value_cells
         for paragraph in cell.paragraphs
         for run in paragraph.runs
         if run.text
     )
-    assert all(custom["name"] not in paragraph.text for paragraph in doc.paragraphs)
+    paragraphs = list(doc.paragraphs)
+    intro = next(
+        i for i, p in enumerate(paragraphs) if p.text.startswith("根据各风机发电量估算表和采用")
+    )
+    head = next(i for i, p in enumerate(paragraphs) if p.text.startswith("（1）空气密度修正："))
+    reductions = paragraphs[head:intro]
+    assert len(reductions) == 11 + len(custom)
+    for index, paragraph in enumerate(reductions, 1):
+        assert paragraph.text.startswith(f"（{index}）")
+        assert "自定义" not in paragraph.text and "手动" not in paragraph.text
+    for index, field, ending in (
+        (2, "2.37", "%考虑。"),
+        (3, "94.75", "%。"),
+        (4, "94", "%进行修正。"),
+        (5, "1.8", "%考虑。"),
+        (6, "2.35", "%折减。"),
+        (7, "4.4", "%考虑。"),
+        (9, "0", "%考虑。"),
+        (10, "5", "%考虑。"),
+        (11, "1.62", "%折减。"),
+    ):
+        paragraph = reductions[index - 1]
+        assert paragraph.text.endswith(field + ending)
+        run = next(r for r in paragraph.runs if r.text == field)
+        assert is_green(run._r) and run.font.name == "Times New Roman"
+    assert reductions[7].text == (
+        "（8）尾流折减修正：结合场址机组排布及尾流影响，尾流折减按1.25%考虑。"
+        if wake_loss
+        else "（8）尾流折减修正：软件计算时已考虑了风机间的尾流影响，因此无需再对尾流进行折减。"
+    )
+    if custom:
+        template_wake = next(
+            p for p in template.paragraphs if p.text.startswith("（8）尾流折减修正：")
+        )
+        wake_number = next(r for r in reductions[7].runs if r.text == "1.25")
+        assert is_green(wake_number._r)
+        assert reductions[7].runs[0].font.size == template_wake.runs[0].font.size
+        expected = [
+            "（12）高海拔结冰折减：结合本工程实际情况，按2.5%折减。",
+            "（13）限电影响：结合本工程实际情况，本阶段暂不计折减（按0%考虑）。",
+        ]
+        for p, item, text in zip(reductions[11:], custom, expected, strict=True):
+            assert p.text == text
+            assert p._p.pPr.xml == reductions[10]._p.pPr.xml
+            green = {r.text for r in p.runs if is_green(r._r)}
+            assert green == {item["name"], f"{item['loss']:g}"}
+            name = next(r for r in p.runs if r.text == item["name"])
+            assert name._r.xpath("./w:rPr/w:rFonts/@w:eastAsia") == ["宋体"]
+    summary = paragraphs[intro + 1].text
+    assert f"综合修正系数暂按{totals[0]:.2f}%采用" in summary
+    assert f"年上网电量为{10 * totals[0]:.2f}万kWh" in summary
+    body_range = next(
+        p for p in paragraphs if p.text.startswith("发电量不确定因素的敏感性分析结果见下表")
+    )
+    assert body_range.text == f"发电量不确定因素的敏感性分析结果见下表。影响范围为 {impact}。"
+    assert "".join(r.text for r in body_range.runs if is_green(r._r)).strip() == impact
+    assert any(p.text == "表2.3-2不确定因素对发电量影响分析" for p in paragraphs)
+    review = loads(b64decode(response.headers["X-Assessment-Review"]))
+    assert "发电量敏感性样例表需替换并复核" not in review["yellow"]
+
+
+def test_energy_sensitivity_report_without_configuration_keeps_examples(tmp_path):
+    client = TestClient(create_app(tmp_path))
+    raw = assessment_word_source([(2025, 7)])
+    response = client.post(
+        "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
+        files={"data": ("wind.txt", raw)},
+        data={"density": 1.2},
+    )
+    assert response.status_code == 200, response.text[:400]
+    doc = Document(BytesIO(response.content))
+    sample_bytes, _ = release("mesoscale", "1.3.7")
+    sample_table = Document(BytesIO(sample_bytes)).tables[-1]
+    assert [[cell.text for cell in row.cells] for row in doc.tables[-1].rows] == [
+        [cell.text for cell in row.cells] for row in sample_table.rows
+    ]
+    paragraphs = doc.paragraphs
+    body_range = next(
+        p for p in paragraphs if p.text.startswith("发电量不确定因素的敏感性分析结果见下表")
+    )
+    assert body_range.text.endswith("影响范围为【-7.4%~8.1%】。")
+    assert any(r.text and r.font.highlight_color == WD_COLOR_INDEX.YELLOW for r in body_range.runs)
+    caption = next(p for p in paragraphs if p.text.startswith("表2.3-2不确定因素对发电量影响分析"))
+    assert caption.text.endswith("【现有数据为原样稿示例】")
+    assert any(r.text and r.font.highlight_color == WD_COLOR_INDEX.YELLOW for r in caption.runs)
+    review = loads(b64decode(response.headers["X-Assessment-Review"]))
+    assert "发电量敏感性样例表需替换并复核" in review["yellow"]
+    head = next(i for i, p in enumerate(paragraphs) if p.text.startswith("（1）空气密度修正："))
+    reductions = paragraphs[head : head + 11]
+    assert all("【" not in p.text for p in reductions)
+    assert reductions[1].text.endswith("能量损失按4.11%考虑。")
+    assert reductions[2].text.endswith("风机的可利用率为96%。")
+    assert reductions[-1].text.endswith("风资源不确定性按2%折减。")
+    assert paragraphs[head + 11].text.startswith("根据各风机发电量估算表和采用")
 
 
 @pytest.mark.usefixtures("sparse_report_fixture")

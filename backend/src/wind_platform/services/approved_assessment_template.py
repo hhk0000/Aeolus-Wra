@@ -107,25 +107,24 @@ def remove_long_term_word_content(doc):
     raise CalculationError("评估模板缺少图位：近20年平均风速图")
 
 
-def adjust_reviewed_year_wording(paragraph, direct, review_required, pending, is_flat):
+def adjust_reviewed_year_wording(
+    paragraph, direct, review_required, pending, is_flat, *, selected_newer
+):
     text = paragraph.text
     if direct:
         start = text.find("考虑到")
         end = text.find("选取【代表年份】年1—12月", start)
         if start < 0 or end < 0:
             raise CalculationError("评估模板缺少代表年选取段落锚点")
-        wording = (
-            "该年份距报告编制年份已满 5 年，代表年待人工复核。当前暂"
-            if pending
-            else "经人工确认，仍"
-            if review_required
-            else "因此"
-        )
+        wording = "该年份距报告编制年份已满 5 年，代表年待人工复核。当前暂" if pending else "因此"
         replace_wording(paragraph._p, text[start:end], wording)
         return
-    if not review_required:
+    if not (review_required and selected_newer):
         replace_wording(
-            paragraph._p, "考虑到【偏差最小年份】年距本阶段较远，经比选，", "经人工比选，"
+            paragraph._p, "考虑到【偏差最小年份】年距本阶段较远，经比选，", "经综合比选，"
+        )
+        replace_wording(
+            paragraph._p, "综合考虑年平均风速偏差和资料时效性，", "综合考虑各年风速代表性，"
         )
     if not is_flat and "，符合本项目平风年判定条件" in paragraph.text:
         replace_wording(paragraph._p, "，符合本项目平风年判定条件", "")

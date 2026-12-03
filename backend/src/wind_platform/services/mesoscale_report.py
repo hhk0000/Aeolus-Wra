@@ -809,7 +809,7 @@ def pressure_source_text(station):
     name = station["name"]
     province = station.get("province", "")
     if station.get("manual"):
-        source = "采用手动填写的风压。"
+        source = "按工程给定基本风压取值。"
         if station["matched_pressure"] is not None:
             source += f"风压库参考为{province}{name}站的 {station['matched_pressure']:g} kN/m²。"
     elif province:
@@ -821,6 +821,19 @@ def pressure_source_text(station):
             f"（经度 {station['lon']:g}°，纬度 {station['lat']:g}°）。"
         )
     return source
+
+
+def pressure_area_text(station):
+    province = station.get("province", "").strip()
+    name = station.get("name", "").strip()
+    place = station.get("requested_place", "").strip()
+    if name and name != "手动填写":
+        area = name if name.startswith(province) else province + name
+    elif place and place != "手动填写":
+        area = place
+    else:
+        return "【地区】"
+    return area if area.endswith(("区", "县", "市", "省", "旗", "盟", "地区")) else f"{area}地区"
 
 
 def pressure_result_text(station, speed, site_speed, density):
@@ -1091,7 +1104,7 @@ def build(
 
     def peak_bin(frequency):
         center = int(np.argmax(frequency))
-        return f"{center} m/s 档" if frequency[center] else "无有效档"
+        return f"{center} m/s 档" if frequency[center] else "—"
 
     fields = {
         "分析高度": height,
@@ -1522,10 +1535,8 @@ def build(
                 fields.update({name: bearings, frequency_field: share})
     fields["换图"] = ""
     grade = power_grade["grade"]
-    grade_needs_input = not grade and power_grade.get("manual_review", False)
-    fields["风功率密度等级及评价待校审"] = (
-        f"{grade} 级" if grade else "\u00a0" * 6 if grade_needs_input else "待复核"
-    )
+    grade_needs_input = grade is None
+    fields["风功率密度等级及评价待校审"] = "\u00a0" * 6 if grade_needs_input else f"{grade} 级"
     fields["风压法结果"] = pressure_result_text(
         pressure_station, extreme["pressure_standard"], extreme["pressure_site"], rho
     )
@@ -1568,6 +1579,10 @@ def build(
                     "风压法场址风速": f"{extreme['pressure_site']:.2f}",
                 }
             )
+            if updated_template_layout:
+                area = pressure_area_text(pressure_station)
+                fields["风压地区"] = area
+                reviewed_marks["风压地区"] = area == "【地区】"
         fields.update(
             {
                 "风功率密度等级": fields["风功率密度等级及评价待校审"],
@@ -1590,7 +1605,11 @@ def build(
             )
         if updated_template_layout:
             fields["综合修正系数"] = factor_text
-            fields["报告采用倍数"] = f"（采用倍数 {extreme_multiplier:g}）"
+            fields["报告采用倍数"] = (
+                ""
+                if math.isclose(extreme_multiplier, 5.0)
+                else f"本次经验系数取 {extreme_multiplier:g}。"
+            )
         if short_window:
             for field in ("20年起止年月", "20年平均风速", "代表年份", "相对偏差", "代表年选取说明"):
                 fields.pop(field, None)
@@ -1687,9 +1706,11 @@ def build(
             and txt.startswith("本次分析采用的风切变指数为")
         ):
             approved_assessment_template.replace_wording(
-                para._p, txt, "本次采用与轮毂同高的风速资料。"
+                para._p,
+                txt,
+                "本阶段轮毂高度暂定为【轮毂高度】m，中尺度风速资料高度与轮毂高度一致，无需进行风切变外推。",
             )
-            return
+            txt = para.text
         if conclusion_layout and "结论主风" in txt:
             direction_field = "结论主风向" if "【结论主风向】" in txt else "结论主风能方向"
             if not fields[direction_field]:
@@ -1704,9 +1725,11 @@ def build(
             and wind_shear_exponent is None
         ):
             approved_assessment_template.replace_wording(
-                para._p, txt, "（1）本次采用与轮毂同高的风速资料。"
+                para._p,
+                txt,
+                "（1）中尺度风速资料高度与轮毂高度（【轮毂高度】m）一致，未进行风切变外推。",
             )
-            return
+            txt = para.text
         if reviewed_layout and "【20年统计起止年份】" in txt:
             approved_assessment_template.adjust_reviewed_year_wording(
                 para,
@@ -1714,6 +1737,12 @@ def build(
                 review_required,
                 analysis_year is None and review_required,
                 abs(deviation) <= 0.02 + 1e-12,
+                selected_newer=year > recommended_year,
+            )
+            txt = para.text
+        if "风压地区" in fields and "查询到50年一遇风压为" in txt:
+            approved_assessment_template.replace_wording(
+                para._p, "查询到50年一遇风压为", "查询到【风压地区】50年一遇基本风压为"
             )
             txt = para.text
         if boundary is not None and "【代表年份】年1—12月" in txt:
@@ -1786,34 +1815,20 @@ def build(
             txt = para.text
         if figure_review_layout and "【分析高度空气密度】" in txt:
             para.clear()
-            if density_reference_height_m is not None:
+            separate_density = density_shifted or (
+                density_reference_height_m is not None and hub_density is not None
+            )
+            if separate_density:
                 parts = [
                     ("中尺度", "空气密度参考高度"),
-                    ("m空气密度为", "分析高度空气密度"),
-                ]
-                if density_shifted or hub_density is not None:
-                    parts.extend(
-                        [
-                            ("kg/m³，", "轮毂高度"),
-                            ("m轮毂高度处空气密度为", "轮毂高度空气密度"),
-                        ]
-                    )
-            elif density_adjustment is None:
-                parts = [
-                    ("中尺度数据", "源风速层高度"),
-                    ("m高度空气密度为", "轮毂高度空气密度"),
+                    ("m高度处空气密度为", "分析高度空气密度"),
+                    ("kg/m³，推算得到" if hub_density is None else "kg/m³，", "轮毂高度"),
+                    ("m轮毂高度处空气密度为", "轮毂高度空气密度"),
                 ]
             else:
                 parts = [
-                    ("中尺度", "源风速层高度"),
-                    ("m空气密度为", "分析高度空气密度"),
-                    ("kg/m³，", "轮毂高度"),
-                    (
-                        "m轮毂高度处采用手填空气密度"
-                        if hub_density is not None
-                        else "m轮毂高度处按海拔差指数公式推算的空气密度为",
-                        "轮毂高度空气密度",
-                    ),
+                    ("中尺度数据", "空气密度参考高度"),
+                    ("m高度处空气密度为", "轮毂高度空气密度"),
                 ]
             for label, field in parts:
                 para.add_run(label)
@@ -1843,7 +1858,7 @@ def build(
         ):
             density_digits = 3
             if density_adjustment:
-                density_method = "采用手填空气密度" if hub_density is not None else "推算空气密度为"
+                density_method = "空气密度为" if hub_density is not None else "推算空气密度为"
                 description = (
                     f"中尺度 {density_height:g} m 处"
                     f"采用空气密度 {source_density:.{density_digits}f} kg/m³。"
@@ -1950,7 +1965,7 @@ def build(
                 and (
                     not updated_template_layout
                     or value == m[0]
-                    or m[1] in {"中尺度纬度", "中尺度经度", "中尺度点位海拔"}
+                    or m[1] in {"中尺度纬度", "中尺度经度", "中尺度点位海拔", "风压地区"}
                     or (m[1] == "代表年份" and analysis_year is None and review_required)
                 )
             ):

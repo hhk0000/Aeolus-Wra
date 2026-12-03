@@ -1,3 +1,4 @@
+from base64 import b64decode
 from datetime import datetime, timedelta
 from io import BytesIO
 from json import dumps, loads
@@ -8,6 +9,7 @@ from zipfile import ZipFile
 
 import pytest
 from docx import Document
+from docx.enum.text import WD_COLOR_INDEX
 from fastapi.testclient import TestClient
 from PIL import Image
 from wind_platform.api import reports
@@ -545,7 +547,7 @@ def test_versioned_mesoscale_download_and_export(tmp_path):
     )
     assert manual_word.status_code == 200
     manual_text = "\n".join(p.text for p in Document(BytesIO(manual_word.content)).paragraphs)
-    assert "采用手动填写的风压" in manual_text
+    assert "按工程给定基本风压取值。" in manual_text
     assert "河北怀来站的 0.35 kN/m²" in manual_text
     assert "30.98 m/s" in manual_text
     assert [len(table["rows"]) for table in output["tables"].values()] == [
@@ -656,7 +658,7 @@ def test_figure_review_template_binds_location_density_and_extreme_conclusion(tm
     doc = Document(BytesIO(report.content))
     site = next(p for p in doc.paragraphs if p.text.startswith("中尺度数据点位坐标为"))
     assert {r.text for r in site.runs if str(r.font.color.rgb) == "008000"} == {"22", "111", "1111"}
-    assert any(p.text == "中尺度数据125m高度空气密度为1.200kg/m³。" for p in doc.paragraphs)
+    assert any(p.text == "中尺度数据125m高度处空气密度为1.200kg/m³。" for p in doc.paragraphs)
     summary = next(p for p in doc.paragraphs if p.text.startswith("（4）场址空气密度下"))
     assert "45.00 m/s" in summary.text and "44.54 m/s" in summary.text
     assert "IEC I 类及以上" in summary.text
@@ -689,7 +691,7 @@ def test_figure_review_template_binds_location_density_and_extreme_conclusion(tm
     doc = Document(BytesIO(report.content))
     text = "\n".join(p.text for p in doc.paragraphs)
     assert "采用125 m 高度资料，外推至轮毂高度 138 m" in text
-    assert "中尺度125m空气密度为1.200" in text
+    assert "中尺度125m高度处空气密度为1.200kg/m³，138m轮毂高度处空气密度为1.198kg/m³。" in text
     assert "内138m 高度的平均风速" in text
     assert "中尺度数据138m 高度代表年年平均风速为9.29" in text
     assert "【0.26】" not in text
@@ -894,9 +896,10 @@ def test_assessment_density_reference_and_history_downloads(tmp_path):
     )
     assert report.status_code == 200, report.text[:400]
     paragraphs = [p.text for p in Document(BytesIO(report.content)).paragraphs]
-    assert f"中尺度50m空气密度为1.200kg/m³，100m轮毂高度处空气密度为{expected:.3f}kg/m³。" in (
-        paragraphs
-    )
+    assert (
+        "中尺度50m高度处空气密度为1.200kg/m³，"
+        f"推算得到100m轮毂高度处空气密度为{expected:.3f}kg/m³。"
+    ) in paragraphs
     report_id = report.headers["X-Assessment-Report-Id"]
     archived = client.get(f"{path}/documents/{report_id}")
     assert archived.status_code == 200
@@ -1399,7 +1402,7 @@ def test_assessment_uses_highest_populated_layer_for_grade_and_hub_density(tmp_p
     assert estimate_report.status_code == 200
     estimate_doc = Document(BytesIO(estimate_report.content))
     assert any(
-        f"按海拔差指数公式推算的空气密度为{expected_density:.3f}" in p.text
+        f"推算得到125m轮毂高度处空气密度为{expected_density:.3f}" in p.text
         for p in estimate_doc.paragraphs
     )
     options["hub_density"] = 1.18
@@ -1421,7 +1424,7 @@ def test_assessment_uses_highest_populated_layer_for_grade_and_hub_density(tmp_p
     )
     assert report.status_code == 200
     paragraphs = [p.text for p in Document(BytesIO(report.content)).paragraphs]
-    assert any("轮毂高度 125 m 处采用手填空气密度 1.180 kg/m³" in p for p in paragraphs)
+    assert any("轮毂高度 125 m 处空气密度为 1.180 kg/m³" in p for p in paragraphs)
     assert any("场址风功率密度等级及风能资源评价：2 级。" == p for p in paragraphs)
     no_temperature = raw.replace(b"288.15", b"")
     source = client.post(
@@ -1525,8 +1528,6 @@ def test_export_review_reflects_report_marks(tmp_path):
         data={**options, "run_id": run.json()["id"], "lat": "27", "lon": "106", "alt": "1000"},
     )
     assert response.status_code == 200
-    from base64 import b64decode
-
     review = loads(b64decode(response.headers["X-Assessment-Review"]))
     assert len(review["red"]) == 1 and "风功率密度等级" in review["red"][0]
     assert any("已满 5 年" in entry for entry in review["yellow"])
@@ -1539,3 +1540,180 @@ def test_export_review_reflects_report_marks(tmp_path):
         data={**options, "run_id": run.json()["id"], "analysis_year": 2009},
     )
     assert stale.status_code == 422 and "X-Assessment-Review" not in stale.headers
+
+
+def assessment_word_source(year_speeds, height=100):
+    rows = [f"Date/Time\tSpeed_{height}m [m/s]\tDirection_{height}m [Deg]"]
+    for year, speed in year_speeds:
+        rows.extend(
+            (
+                f"{year}-01-01 00:00\t{speed - 1}\t90",
+                f"{year}-01-01 01:00\t{speed}\t90",
+                f"{year}-12-31 23:00\t{speed + 1}\t90",
+            )
+        )
+    return "\n".join(rows).encode()
+
+
+@pytest.mark.parametrize(
+    ("recommendation_age", "selected_offset", "wording"),
+    [
+        (8, None, "代表年待人工复核。当前暂选取"),
+        (8, 0, "因此选取"),
+        (1, -1, "经综合比选，"),
+        (8, 1, "综合考虑年平均风速偏差和资料时效性，"),
+        (8, -1, "经综合比选，"),
+    ],
+    ids=["automatic-old", "confirmed-old", "recent", "selected-newer", "selected-earlier"],
+)
+def test_assessment_representative_year_report_wording(
+    recommendation_age, selected_offset, wording
+):
+    current_year = datetime.now().year
+    recommendation = current_year - recommendation_age
+    raw = assessment_word_source(
+        (year, 7 if year == recommendation else 6 + 2 * (year % 2))
+        for year in range(current_year - 20, current_year)
+    )
+    assert assessment_source(raw)["year"] == recommendation
+    selected = None if selected_offset is None else recommendation + selected_offset
+    template, render = release("mesoscale", "1.3.7")
+    report = Document(BytesIO(render(template, raw, 1.2, "", analysis_year=selected)))
+    paragraph = next(p for p in report.paragraphs if "风资源分析的代表年" in p.text)
+    assert wording in paragraph.text
+    assert "经人工" not in paragraph.text
+    if selected_offset is None:
+        assert any(
+            run.text == str(recommendation) and run.font.highlight_color == WD_COLOR_INDEX.YELLOW
+            for run in paragraph.runs
+        )
+    else:
+        assert "代表年待人工复核" not in paragraph.text
+    if selected_offset == -1:
+        assert "综合考虑各年风速代表性，" in paragraph.text
+        assert "资料时效性" not in paragraph.text
+        assert "距本阶段较远" not in paragraph.text
+    elif selected_offset == 1:
+        assert f"考虑到{recommendation}年距本阶段较远，经比选，" in paragraph.text
+
+
+@pytest.mark.parametrize(
+    ("options", "expected", "numbers"),
+    [
+        ({}, "中尺度数据100m高度处空气密度为1.200kg/m³。", {"100", "1.200"}),
+        (
+            {"hub_height_m": 120, "wind_shear_exponent": 0.2},
+            "中尺度100m高度处空气密度为1.200kg/m³，推算得到120m轮毂高度处空气密度为1.198kg/m³。",
+            {"100", "1.200", "120", "1.198"},
+        ),
+        (
+            {"hub_height_m": 120, "wind_shear_exponent": 0.2, "hub_density": 1.18},
+            "中尺度100m高度处空气密度为1.200kg/m³，120m轮毂高度处空气密度为1.180kg/m³。",
+            {"100", "1.200", "120", "1.180"},
+        ),
+        (
+            {"density_reference_height_m": 90},
+            "中尺度90m高度处空气密度为1.200kg/m³，推算得到100m轮毂高度处空气密度为1.199kg/m³。",
+            {"90", "1.200", "100", "1.199"},
+        ),
+    ],
+    ids=["same-height", "calculated", "specified", "separate-reference"],
+)
+def test_assessment_air_density_report_wording(options, expected, numbers):
+    template, render = release("mesoscale", "1.3.7")
+    raw = assessment_word_source([(2025, 7)])
+    report = Document(BytesIO(render(template, raw, 1.2, "", **options)))
+    paragraph = next(p for p in report.paragraphs if p.text == expected)
+    assert {
+        run.text
+        for run in paragraph.runs
+        if str(run.font.color.rgb) == "008000" and run.font.name == "Times New Roman"
+    } == numbers
+
+
+def test_assessment_same_height_report_fills_hub_height_without_shear():
+    template, render = release("mesoscale", "1.3.7")
+    report = Document(BytesIO(render(template, assessment_word_source([(2025, 7)]), 1.2, "")))
+    for wording in (
+        "本阶段轮毂高度暂定为100m，中尺度风速资料高度与轮毂高度一致，无需进行风切变外推。",
+        "（1）中尺度风速资料高度与轮毂高度（100m）一致，未进行风切变外推。",
+    ):
+        paragraph = next(p for p in report.paragraphs if p.text == wording)
+        height = next(run for run in paragraph.runs if run.text == "100")
+        assert str(height.font.color.rgb) == "008000"
+        assert height.font.name == "Times New Roman"
+
+
+@pytest.mark.parametrize(
+    ("extreme", "area", "multiplier_phrase"),
+    [
+        ({"place": "广西柳州"}, "广西柳州市", ""),
+        (
+            {"place": "示例市示例区", "pressure_override": 0.42, "multiplier": 6},
+            "示例市示例区",
+            "本次经验系数取 6。",
+        ),
+        ({"place": "复核场址", "pressure_override": 0.42}, "复核场址地区", ""),
+        ({"pressure_override": 0.42}, "【地区】", ""),
+    ],
+    ids=["matched-station", "specified-area", "area-suffix", "area-missing"],
+)
+def test_assessment_pressure_area_and_multiplier_report_wording(
+    tmp_path, extreme, area, multiplier_phrase
+):
+    client = TestClient(create_app(tmp_path))
+    response = client.post(
+        "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
+        files={"data": ("wind.txt", assessment_word_source([(2025, 7)]))},
+        data={"density": "1.2", "extreme": dumps(extreme)},
+    )
+    assert response.status_code == 200, response.text[:400]
+    report = Document(BytesIO(response.content))
+    pressure = next(p for p in report.paragraphs if p.text.startswith("通过《建筑结构荷载规范》"))
+    assert f"查询到{area}50年一遇基本风压为" in pressure.text
+    assert "手动填写" not in pressure.text
+    area_run = next(run for run in pressure.runs if run.text == area)
+    review = loads(b64decode(response.headers["X-Assessment-Review"]))
+    review_label = "风压法所采用的基本风压地区需补填"
+    if area == "【地区】":
+        assert area_run.font.highlight_color == WD_COLOR_INDEX.YELLOW
+        assert str(area_run.font.color.rgb) == "000000"
+        assert review_label in review["yellow"]
+    else:
+        assert area_run.font.highlight_color is None
+        assert str(area_run.font.color.rgb) == "008000"
+        assert review_label not in review["yellow"]
+    multiplier = next(
+        p.text for p in report.paragraphs if p.text.startswith("根据上述式子计算得出")
+    )
+    assert "（采用倍数" not in multiplier
+    if multiplier_phrase:
+        assert multiplier.endswith(multiplier_phrase)
+    else:
+        assert "经验系数取" not in multiplier
+
+
+@pytest.mark.parametrize(
+    ("height", "speed"), [(100, 31), (9, 7)], ids=["over-limit", "below-height"]
+)
+def test_assessment_unclassified_power_density_is_red_in_report(tmp_path, height, speed):
+    client = TestClient(create_app(tmp_path))
+    response = client.post(
+        "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
+        files={"data": ("wind.txt", assessment_word_source([(2025, speed)], height))},
+        data={"density": "1.2"},
+    )
+    assert response.status_code == 200, response.text[:400]
+    report = Document(BytesIO(response.content))
+    grade = next(
+        p for p in report.paragraphs if p.text.startswith("场址风功率密度等级及风能资源评价")
+    )
+    assert "待复核" not in grade.text
+    blank = next(run for run in grade.runs if run.text == "\u00a0" * 6)
+    assert blank.font.highlight_color == WD_COLOR_INDEX.RED
+    review = loads(b64decode(response.headers["X-Assessment-Review"]))
+    assert any("风功率密度等级" in entry for entry in review["red"])
+    if speed == 31:
+        paragraphs = [p.text for p in report.paragraphs]
+        assert any("风速频率最高的风速区间为—，风能频率最高的风速区间为—" in p for p in paragraphs)
+        assert not any("无有效档" in p for p in paragraphs)

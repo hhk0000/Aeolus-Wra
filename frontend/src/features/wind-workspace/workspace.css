@@ -1125,6 +1125,9 @@
   text-align: left;
   background: var(--ui-paper);
 }
+.ww-result-table {
+  font-size: 13.5px;
+}
 .ww-result-table caption,
 .ww-mapping-table caption {
   padding: 12px 14px;
@@ -1133,6 +1136,9 @@
   color: var(--ui-ink);
   background: var(--ui-paper);
   border-bottom: 1px solid var(--ui-line);
+}
+.ww-result-table caption {
+  font-size: 14.5px;
 }
 .ww-result-table thead th,
 .ww-mapping-table thead th {
@@ -2382,10 +2388,15 @@
   max-width: 580px;
 }
 .ww-rose-figure figcaption {
-  margin-bottom: 4px;
+  margin-bottom: 6px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ui-ink);
 }
 .ww-rose-compact figcaption {
-  font-size: 12px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ui-ink);
 }
 .ww-chart-stage .ww-rose-figure svg {
   max-width: none;
@@ -2614,7 +2625,7 @@
   justify-self: end;
 }
 :is(.ww-results, .ww-comparison-reading) .ww-result-table {
-  font-size: calc(12px * var(--ww-table-scale, 1.1));
+  font-size: calc(13.5px * var(--ww-table-scale, 1.1));
   font-variant-numeric: tabular-nums;
 }
 .ww-results .ww-result-table thead th {
@@ -2998,6 +3009,7 @@
 .ww-assessment-table .ww-result-table {
   width: 100%;
   table-layout: fixed;
+  font-size: calc(13.5px * var(--ww-table-scale, 1.1));
 }
 .ww-assessment-table .ww-result-table:has(col:nth-child(3)) {
   min-width: 440px;
@@ -3007,7 +3019,7 @@
 }
 .ww-assessment-table caption {
   padding: 11px 14px;
-  font-size: 12px;
+  font-size: 14.5px;
   font-weight: 700;
   text-align: left;
   color: var(--ui-ink);

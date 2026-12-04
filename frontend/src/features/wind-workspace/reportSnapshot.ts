@@ -29,6 +29,9 @@ function copyFigure(svg: SVGSVGElement, title: string) {
   const caption = document.createElement("figcaption");
   caption.textContent = chartCaption(svg, title);
   const copy = svg.cloneNode(true) as SVGSVGElement;
+  copy
+    .querySelectorAll("[data-hover-overlay]")
+    .forEach((node) => node.remove());
   copy.removeAttribute("style");
   copy.setAttribute("font-family", EXCEL.font);
   const box = copy.viewBox.baseVal;

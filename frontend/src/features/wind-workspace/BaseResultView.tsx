@@ -110,6 +110,7 @@ export function DataTable({
   hiddenColumns?: string[];
 }) {
   const [page, setPage] = useState(0);
+  const [pinnedRow, setPinnedRow] = useState<number | null>(null);
   const keys = [...new Set(rows.flatMap((r) => Object.keys(r)))].filter(
     (key) =>
       key !== "points" &&
@@ -155,54 +156,72 @@ export function DataTable({
             </tr>
           </thead>
           <tbody>
-            {visibleRows.map((row, i) => (
-              <tr
-                key={i}
-                className={
-                  row.concurrent === true
-                    ? "ww-concurrent-row"
-                    : highlightBin !== undefined && row.bin === highlightBin
-                      ? "ww-turbulence-reference-row"
-                      : undefined
-                }
-              >
-                {keys.map((key) => (
-                  <td
-                    key={key}
-                    title={display(row[key])}
-                    className={
-                      key === "风年类型" ? "ww-wind-year-cell" : undefined
+            {visibleRows.map((row, i) => {
+              const absoluteIndex = continuous ? i : safePage * 60 + i;
+              const rowClass =
+                row.concurrent === true
+                  ? "ww-concurrent-row"
+                  : highlightBin !== undefined && row.bin === highlightBin
+                    ? "ww-turbulence-reference-row"
+                    : pinnedRow === absoluteIndex
+                      ? "ww-row-interactive ww-row-pinned"
+                      : "ww-row-interactive";
+              return (
+                <tr
+                  key={i}
+                  className={rowClass}
+                  onClick={() => {
+                    if (window.getSelection()?.toString()) return;
+                    if (
+                      row.concurrent === true ||
+                      (highlightBin !== undefined && row.bin === highlightBin)
+                    ) {
+                      return;
                     }
-                  >
-                    {key === "风年类型" && numeric(row.wind_year_deviation) ? (
-                      <span className="ww-year-deviation">
-                        <span>{display(row[key])}</span>
-                        <span className="ww-year-percent">
-                          {row.wind_year_deviation > 0 ? "+" : ""}
-                          {row.wind_year_deviation.toFixed(1)}%
-                        </span>
-                        <span className="ww-year-track" aria-hidden="true">
-                          <span
-                            className={`ww-year-bar ${row.wind_year_deviation >= 0 ? "higher" : "lower"}${row[key] === "平风年" ? " typical" : ""}`}
-                          >
-                            <i
-                              style={{
-                                width:
-                                  (100 * Math.abs(row.wind_year_deviation)) /
-                                    deviationMax +
-                                  "%",
-                              }}
-                            />
+                    setPinnedRow((prev) =>
+                      prev === absoluteIndex ? null : absoluteIndex,
+                    );
+                  }}
+                >
+                  {keys.map((key) => (
+                    <td
+                      key={key}
+                      title={display(row[key])}
+                      className={
+                        key === "风年类型" ? "ww-wind-year-cell" : undefined
+                      }
+                    >
+                      {key === "风年类型" &&
+                      numeric(row.wind_year_deviation) ? (
+                        <span className="ww-year-deviation">
+                          <span>{display(row[key])}</span>
+                          <span className="ww-year-percent">
+                            {row.wind_year_deviation > 0 ? "+" : ""}
+                            {row.wind_year_deviation.toFixed(1)}%
+                          </span>
+                          <span className="ww-year-track" aria-hidden="true">
+                            <span
+                              className={`ww-year-bar ${row.wind_year_deviation >= 0 ? "higher" : "lower"}${row[key] === "平风年" ? " typical" : ""}`}
+                            >
+                              <i
+                                style={{
+                                  width:
+                                    (100 * Math.abs(row.wind_year_deviation)) /
+                                      deviationMax +
+                                    "%",
+                                }}
+                              />
+                            </span>
                           </span>
                         </span>
-                      </span>
-                    ) : (
-                      display(row[key])
-                    )}
-                  </td>
-                ))}
-              </tr>
-            ))}
+                      ) : (
+                        display(row[key])
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
             {footer && (
               <tr className="ww-table-summary">
                 {keys.map((key) => (

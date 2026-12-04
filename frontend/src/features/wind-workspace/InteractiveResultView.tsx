@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { PointerEvent } from "react";
 import { api, downloadJson, runTowerName } from "./api";
 import type { Run, RunOutput } from "./api";
 import { BaseResultView, DataTable } from "./BaseResultView";
@@ -102,6 +103,8 @@ export function Plot({
   outputId = "",
   fit,
   fitMethod,
+  activeIndex = null,
+  onHoverIndex,
 }: {
   rows: Row[];
   fields: string[];
@@ -116,9 +119,12 @@ export function Plot({
   outputId?: string;
   fit?: Row;
   fitMethod?: string;
+  activeIndex?: number | null;
+  onHoverIndex?: (index: number | null) => void;
 }) {
   const textSize = useChartTextSize();
   const [hover, setHover] = useState("");
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const dualAxis =
     fields.includes("power_density") && fields.includes("mean_speed");
   const frequencyAxis = outputId === "frequency" || outputId === "weibull";
@@ -191,15 +197,73 @@ export function Plot({
   const isBar = (field: string) =>
     (densityBars && field === "density") ||
     ["frequency", "energy_frequency"].includes(field);
-  const formatHover = (r: Row, f: string) => {
+  const effectiveIndex =
+    hoveredIndex !== null && hoveredIndex >= 0 && hoveredIndex < rows.length
+      ? hoveredIndex
+      : activeIndex !== null && activeIndex >= 0 && activeIndex < rows.length
+        ? activeIndex
+        : null;
+  const updateHoverIndex = (next: number | null) => {
+    setHoveredIndex((prev) => (prev === next ? prev : next));
+    onHoverIndex?.(next);
+  };
+  const handlePlotPointerMove = (event: PointerEvent<SVGRectElement>) => {
+    if (!rows.length) return;
+    const svg = event.currentTarget.ownerSVGElement;
+    if (!svg) return;
+    const box = svg.getBoundingClientRect();
+    if (!box.width) return;
+    const svgX = ((event.clientX - box.left) / box.width) * w;
+    const span = Math.max(1, R - L);
+    const idx = Math.min(
+      rows.length - 1,
+      Math.max(0, Math.round(((svgX - L) / span) * rows.length - 0.5)),
+    );
+    updateHoverIndex(idx);
+  };
+  const formatKeyLabel = (r: Row) => {
     const rawKey = r.period ?? r.bin ?? r.label ?? "";
     const keyNum = Number(rawKey);
-    const keyLabel =
-      outputId === "monthly" && Number.isInteger(keyNum)
-        ? `${keyNum}月`
-        : outputId === "diurnal" && Number.isInteger(keyNum)
-          ? `${keyNum}时`
-          : String(rawKey);
+    if (outputId === "monthly" && Number.isInteger(keyNum))
+      return `${keyNum}月`;
+    if (
+      (outputId === "diurnal" ||
+        outputId === "hourly" ||
+        outputId === "monthly-hourly") &&
+      Number.isInteger(keyNum)
+    )
+      return `${keyNum}时`;
+    if (
+      (outputId === "frequency" ||
+        outputId === "weibull" ||
+        outputId === "turbulence") &&
+      Number.isFinite(keyNum) &&
+      String(rawKey).trim() !== ""
+    )
+      return `${rawKey} m/s`;
+    return String(rawKey);
+  };
+  const formatFieldValue = (f: string, val: number) => {
+    if (f === "mean_speed") return `${val.toFixed(2)} m/s`;
+    if (f === "power_density") return `${val.toFixed(1)} W/m²`;
+    if (
+      f === "frequency" ||
+      f === "energy_frequency" ||
+      f === "fitted_frequency"
+    )
+      return `${val.toFixed(2)}%`;
+    if (f === "density") return `${val.toFixed(3)} kg/m³`;
+    return val.toFixed(3);
+  };
+  const activeRow = effectiveIndex !== null ? rows[effectiveIndex] : null;
+  const activeRatio =
+    effectiveIndex !== null && rows.length ? x(effectiveIndex) / w : 0;
+  const activeBandW = Math.max(
+    12,
+    Math.min(44, ((R - L) / Math.max(1, rows.length)) * 0.82),
+  );
+  const formatHover = (r: Row, f: string) => {
+    const keyLabel = formatKeyLabel(r);
     if (
       dualAxis &&
       r.mean_speed != null &&
@@ -647,9 +711,107 @@ export function Plot({
                           : (names[fields[0]] ?? "")}
                 </text>
               )}
+              {effectiveIndex !== null && activeRow && (
+                <g data-hover-overlay="true" pointerEvents="none">
+                  <rect
+                    x={x(effectiveIndex) - activeBandW / 2}
+                    y={T}
+                    width={activeBandW}
+                    height={Math.max(0, B - T)}
+                    fill="var(--ui-sage-soft)"
+                    opacity="0.52"
+                  />
+                  <line
+                    x1={x(effectiveIndex)}
+                    y1={T}
+                    x2={x(effectiveIndex)}
+                    y2={B}
+                    stroke="var(--ui-sage)"
+                    strokeWidth="1.5"
+                    strokeDasharray="4 3"
+                    opacity="0.85"
+                  />
+                  {fields.map((f, j) => {
+                    const raw = activeRow[f];
+                    if (raw == null || !Number.isFinite(Number(raw)))
+                      return null;
+                    const cyVal = y(Number(raw), f);
+                    const color = seriesColor(f, j);
+                    return (
+                      <g key={f}>
+                        <circle
+                          cx={x(effectiveIndex)}
+                          cy={cyVal}
+                          r="9"
+                          fill={color}
+                          opacity="0.2"
+                        />
+                        <circle
+                          cx={x(effectiveIndex)}
+                          cy={cyVal}
+                          r="5.5"
+                          fill={color}
+                          stroke="#ffffff"
+                          strokeWidth="2.5"
+                        />
+                      </g>
+                    );
+                  })}
+                </g>
+              )}
+              {rows.length > 0 && (
+                <rect
+                  data-hover-overlay="true"
+                  className="ww-plot-hover-surface"
+                  x={L}
+                  y={T}
+                  width={Math.max(0, R - L)}
+                  height={Math.max(0, B - T)}
+                  fill="transparent"
+                  onPointerMove={handlePlotPointerMove}
+                  onPointerLeave={() => {
+                    updateHoverIndex(null);
+                    setHover("");
+                  }}
+                />
+              )}
             </>
           )}
         </svg>
+        {!rose && activeRow && effectiveIndex !== null && (
+          <div
+            className="ww-plot-tooltip"
+            style={{
+              left: `${(activeRatio * 100).toFixed(2)}%`,
+              transform:
+                activeRatio > 0.58
+                  ? "translateX(calc(-100% - 14px))"
+                  : "translateX(14px)",
+            }}
+            role="status"
+            aria-live="polite"
+          >
+            <strong className="ww-plot-tooltip-title">
+              {formatKeyLabel(activeRow)}
+            </strong>
+            {fields.map((f, j) => {
+              const raw = activeRow[f];
+              if (raw == null || !Number.isFinite(Number(raw))) return null;
+              return (
+                <div className="ww-plot-tooltip-row" key={f}>
+                  <span className="ww-plot-tooltip-label">
+                    <i
+                      className="ww-plot-tooltip-dot"
+                      style={{ backgroundColor: seriesColor(f, j) }}
+                    />
+                    {names[f] ?? f}
+                  </span>
+                  <strong>{formatFieldValue(f, Number(raw))}</strong>
+                </div>
+              );
+            })}
+          </div>
+        )}
         {fields.length > 0 && (
           <div
             className={`ww-plot-legend${dualAxis ? " is-dual" : ""}`}

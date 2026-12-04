@@ -264,6 +264,14 @@ export default function MesoscaleWorkspace({
   });
   const [tab, setTab] = useState(DATA);
   const [chosen, setChosen] = useState(titles[0]);
+  const [hoveredPoint, setHoveredPoint] = useState<{
+    key: string;
+    index: number | null;
+  }>({ key: "", index: null });
+  const [pinnedPoint, setPinnedPoint] = useState<{
+    key: string;
+    index: number | null;
+  }>({ key: "", index: null });
   const [savedResult, setResult] = useState<Result>();
   const [pressureLibrary, setPressureLibrary] = useState<PressureLibrary>();
   const [pressureLookup, setPressureLookup] = useState<{
@@ -1942,116 +1950,197 @@ export default function MesoscaleWorkspace({
             ) : !chart ? (
               <p className="ww-inline-note">当前资料无法生成这张图。</p>
             ) : (
-              <>
-                <div className="ww-assessment-plot">
-                  {chart.rows && chart.plot === "rose" ? (
-                    <RoseChart
-                      rows={chart.rows}
-                      title={chart.title}
-                      energy={chart.energy}
-                    />
-                  ) : chart.rows && chart.fields ? (
-                    <Plot
-                      rows={chart.rows}
-                      fields={chart.fields}
-                      title={chart.title}
-                      outputId={chart.plot}
-                      fit={chart.fit}
-                      fitMethod={
-                        chart.plot === "weibull"
-                          ? method === "mle"
-                            ? "二参数最大似然法（MLE）"
-                            : weibullMethods[method]
-                          : undefined
-                      }
-                    />
-                  ) : chart.image ? (
-                    <img
-                      src={"data:image/png;base64," + chart.image}
-                      alt={chart.title}
-                    />
-                  ) : null}
-                </div>
-                {chart.plot === "weibull" &&
-                  typeof chart.fit?.positive_count === "number" && (
-                    <p className="ww-inline-note">
-                      {result.interval_minutes === 10 ? "10 min" : "1 h"} 序列 ·
-                      正风速样本{" "}
-                      {chart.fit.positive_count.toLocaleString("zh-CN")} 条 ·
-                      零风速比例{" "}
-                      {(Number(chart.fit.zero_fraction) * 100).toFixed(2)}%
-                    </p>
-                  )}
-                {chart.plot === "rose" && result.monthly_roses && (
-                  <section className="ww-assessment-monthly-roses">
-                    <h3>
-                      {chart.energy
-                        ? "各月风能频率玫瑰图"
-                        : "各月风向频率玫瑰图"}
-                    </h3>
-                    <div className="ww-rose-month-grid">
-                      {result.monthly_roses[
-                        chart.energy ? "energy_frequency" : "frequency"
-                      ].map((rows, i) =>
-                        rows.length ? (
-                          <RoseChart
-                            key={i}
-                            title={`${i + 1} 月`}
-                            rows={rows}
-                            energy={chart.energy}
-                            compact
-                          />
-                        ) : (
-                          <div key={i} className="ww-simple-empty">
-                            <strong>{i + 1} 月</strong>
-                            <p>有效资料不足</p>
-                          </div>
-                        ),
-                      )}
+              (() => {
+                const syncKey = `${visibleRunId ?? ""}:${active}`;
+                const linkedIndex =
+                  hoveredPoint.key === syncKey ? hoveredPoint.index : null;
+                const pinnedIndex =
+                  pinnedPoint.key === syncKey ? pinnedPoint.index : null;
+                const chartActiveIndex = linkedIndex ?? pinnedIndex;
+                const summaryStart =
+                  (statistics?.rows.length ?? 0) -
+                  (statistics?.summary_rows ?? 0);
+                const canSyncRows =
+                  !!statistics &&
+                  !!chart.rows &&
+                  summaryStart === chart.rows.length;
+                return (
+                  <>
+                    <div className="ww-assessment-plot">
+                      {chart.rows && chart.plot === "rose" ? (
+                        <RoseChart
+                          rows={chart.rows}
+                          title={chart.title}
+                          energy={chart.energy}
+                          activeIndex={canSyncRows ? chartActiveIndex : null}
+                          onHoverIndex={
+                            canSyncRows
+                              ? (index) =>
+                                  setHoveredPoint({ key: syncKey, index })
+                              : undefined
+                          }
+                        />
+                      ) : chart.rows && chart.fields ? (
+                        <Plot
+                          rows={chart.rows}
+                          fields={chart.fields}
+                          title={chart.title}
+                          outputId={chart.plot}
+                          fit={chart.fit}
+                          fitMethod={
+                            chart.plot === "weibull"
+                              ? method === "mle"
+                                ? "二参数最大似然法（MLE）"
+                                : weibullMethods[method]
+                              : undefined
+                          }
+                          activeIndex={canSyncRows ? chartActiveIndex : null}
+                          onHoverIndex={
+                            canSyncRows
+                              ? (index) =>
+                                  setHoveredPoint({ key: syncKey, index })
+                              : undefined
+                          }
+                        />
+                      ) : chart.image ? (
+                        <img
+                          src={"data:image/png;base64," + chart.image}
+                          alt={chart.title}
+                        />
+                      ) : null}
                     </div>
-                  </section>
-                )}
-                {statistics && (
-                  <div className="ww-table-scroll ww-assessment-table">
-                    <table className="ww-result-table">
-                      <caption>报告统计表</caption>
-                      <colgroup>
-                        {statistics.headers.map((header) => (
-                          <col key={header} />
-                        ))}
-                      </colgroup>
-                      <thead>
-                        <tr>
-                          {statistics.headers.map((header) => (
-                            <th scope="col" key={header}>
-                              {header}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {statistics.rows.map(([label, ...values], index) => (
-                          <tr
-                            key={label}
-                            className={
-                              index >=
-                              statistics.rows.length -
-                                (statistics.summary_rows ?? 0)
-                                ? "ww-assessment-total"
-                                : undefined
-                            }
-                          >
-                            <th scope="row">{label}</th>
-                            {values.map((value, column) => (
-                              <td key={column}>{value}</td>
+                    {chart.plot === "weibull" &&
+                      typeof chart.fit?.positive_count === "number" && (
+                        <p className="ww-inline-note">
+                          {result.interval_minutes === 10 ? "10 min" : "1 h"}{" "}
+                          序列 · 正风速样本{" "}
+                          {chart.fit.positive_count.toLocaleString("zh-CN")} 条
+                          · 零风速比例{" "}
+                          {(Number(chart.fit.zero_fraction) * 100).toFixed(2)}%
+                        </p>
+                      )}
+                    {chart.plot === "rose" && result.monthly_roses && (
+                      <section className="ww-assessment-monthly-roses">
+                        <h3>
+                          {chart.energy
+                            ? "各月风能频率玫瑰图"
+                            : "各月风向频率玫瑰图"}
+                        </h3>
+                        <div className="ww-rose-month-grid">
+                          {result.monthly_roses[
+                            chart.energy ? "energy_frequency" : "frequency"
+                          ].map((rows, i) =>
+                            rows.length ? (
+                              <RoseChart
+                                key={i}
+                                title={`${i + 1} 月`}
+                                rows={rows}
+                                energy={chart.energy}
+                                compact
+                              />
+                            ) : (
+                              <div key={i} className="ww-simple-empty">
+                                <strong>{i + 1} 月</strong>
+                                <p>有效资料不足</p>
+                              </div>
+                            ),
+                          )}
+                        </div>
+                      </section>
+                    )}
+                    {statistics && (
+                      <div className="ww-table-scroll ww-assessment-table">
+                        <table className="ww-result-table">
+                          <caption>报告统计表</caption>
+                          <colgroup>
+                            {statistics.headers.map((header) => (
+                              <col key={header} />
                             ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </>
+                          </colgroup>
+                          <thead>
+                            <tr>
+                              {statistics.headers.map((header) => (
+                                <th scope="col" key={header}>
+                                  {header}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {statistics.rows.map(
+                              ([label, ...values], index) => {
+                                const isSummary = index >= summaryStart;
+                                const isLinked =
+                                  !isSummary &&
+                                  canSyncRows &&
+                                  linkedIndex === index;
+                                const isPinned =
+                                  !isSummary && pinnedIndex === index;
+                                const rowClass = isSummary
+                                  ? "ww-assessment-total"
+                                  : [
+                                      "ww-row-interactive",
+                                      isLinked ? "ww-row-linked" : "",
+                                      isPinned ? "ww-row-pinned" : "",
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" ");
+                                return (
+                                  <tr
+                                    key={label}
+                                    className={rowClass}
+                                    onMouseEnter={
+                                      !isSummary && canSyncRows
+                                        ? () =>
+                                            setHoveredPoint({
+                                              key: syncKey,
+                                              index,
+                                            })
+                                        : undefined
+                                    }
+                                    onMouseLeave={
+                                      !isSummary && canSyncRows
+                                        ? () =>
+                                            setHoveredPoint((prev) =>
+                                              prev.key === syncKey &&
+                                              prev.index === index
+                                                ? { key: syncKey, index: null }
+                                                : prev,
+                                            )
+                                        : undefined
+                                    }
+                                    onClick={
+                                      !isSummary
+                                        ? () => {
+                                            if (
+                                              window.getSelection()?.toString()
+                                            )
+                                              return;
+                                            setPinnedPoint((prev) =>
+                                              prev.key === syncKey &&
+                                              prev.index === index
+                                                ? { key: syncKey, index: null }
+                                                : { key: syncKey, index },
+                                            );
+                                          }
+                                        : undefined
+                                    }
+                                  >
+                                    <th scope="row">{label}</th>
+                                    {values.map((value, column) => (
+                                      <td key={column}>{value}</td>
+                                    ))}
+                                  </tr>
+                                );
+                              },
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </>
+                );
+              })()
             )}
           </section>
         </div>

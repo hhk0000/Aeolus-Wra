@@ -74,8 +74,8 @@ const avatarKey = "aeolus.profile.avatar";
 const themeKey = "aeolus.theme.v1";
 type ThemeId = "fir" | "ocean" | "workbench" | "slate";
 const themeOptions: { id: ThemeId; label: string; swatch: string }[] = [
-  { id: "fir", label: "浅杉绿", swatch: "#4c9e6e" },
-  { id: "ocean", label: "海盐蓝", swatch: "#3c8fb0" },
+  { id: "fir", label: "浅杉绿", swatch: "#2f8556" },
+  { id: "ocean", label: "海盐蓝", swatch: "#2b7a9e" },
   { id: "workbench", label: "松烟青", swatch: "#14665d" },
   { id: "slate", label: "星墨灰", swatch: "#1e293b" },
 ];
@@ -248,6 +248,7 @@ export default function App() {
 }
 
 function WorkspaceApp() {
+  const shellRef = useRef<HTMLDivElement>(null);
   const avatarInput = useRef<HTMLInputElement>(null);
   const profileDialog = useRef<HTMLDialogElement>(null);
   const avatarRequest = useRef(0);
@@ -268,6 +269,31 @@ function WorkspaceApp() {
   const [draftEngineeringSource, setDraftEngineeringSource] =
     useState<EngineeringSource>("feasibility");
   const [page, setPage] = useState(0);
+  useEffect(() => {
+    let frame = 0;
+    const syncScroll = () => {
+      frame = 0;
+      const shell = shellRef.current;
+      if (!shell) return;
+      const y = window.scrollY;
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const progress = max > 24 ? Math.min(1, Math.max(0, y / max)) : 0;
+      shell.style.setProperty("--scroll-progress", progress.toFixed(4));
+      shell.dataset.scrolled = y > 10 ? "true" : "false";
+      shell.dataset.scrollTop = y > 240 ? "true" : "false";
+    };
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(syncScroll);
+    };
+    syncScroll();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule, { passive: true });
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+    };
+  }, [page]);
   const [viewHistory, setViewHistory] = useState(false);
   const [galleryJobId, setGalleryJobId] = useState<string>();
   const [galleryTarget, setGalleryTarget] = useState<GalleryTarget>();
@@ -581,7 +607,7 @@ function WorkspaceApp() {
     assessments.reduce((sum, project) => sum + project.reports.length, 0),
   );
   return (
-    <div className="app-shell">
+    <div className="app-shell" ref={shellRef}>
       <aside className="sidebar">
         <a className="brand" href="#" onClick={() => go(0)}>
           <span className="brand-icon">
@@ -735,6 +761,7 @@ function WorkspaceApp() {
               </span>
             </button>
           </div>
+          <span className="scroll-progress-bar" aria-hidden="true" />
         </header>
         <div className="content">
           {(page === 0 || page === 5) && (
@@ -1360,6 +1387,22 @@ function WorkspaceApp() {
           </section>
         </div>
       )}
+      <button
+        type="button"
+        className="scroll-top-btn"
+        aria-label="返回顶部"
+        title="返回顶部"
+        onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+      >
+        <svg viewBox="0 0 40 40" aria-hidden="true">
+          <circle className="scroll-top-track" cx="20" cy="20" r="18" />
+          <circle className="scroll-top-ring" cx="20" cy="20" r="18" />
+          <path
+            className="scroll-top-arrow"
+            d="M20 26V14M14.5 19.5 20 14l5.5 5.5"
+          />
+        </svg>
+      </button>
     </div>
   );
 }

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { memo, useCallback, useDeferredValue, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import {
   applySourceDefaults,
   DEFAULT_TIMEZONE,
@@ -8,6 +9,7 @@ import { api } from "./api";
 import type { Dataset, Mapping, UploadedFile } from "./api";
 import type { SourceFile, WorkspaceViewProps } from "./model";
 
+const PAGE_SIZE = 30;
 const quantities: [string, string][] = [
   ["", "不导入"],
   ["speed", "风速"],
@@ -25,6 +27,128 @@ const units: Record<string, string[]> = {
   humidity: ["%"],
   voltage: ["V"],
 };
+const quantityOptionNodes = quantities.map(([v, label]) => (
+  <option key={v} value={v}>
+    {label}
+  </option>
+));
+const statisticOptionNodes = (
+  <>
+    <option value="">待确认</option>
+    <option value="mean">平均值</option>
+    <option value="sd">标准差</option>
+    <option value="max">最大值</option>
+    <option value="min">最小值</option>
+  </>
+);
+const unitOptionNodes: Record<string, ReactNode> = Object.fromEntries(
+  Object.entries(units).map(([key, list]) => [
+    key,
+    list.map((u) => <option key={u}>{u}</option>),
+  ]),
+);
+
+function isMappingPending(
+  m: Mapping,
+  index: number,
+  stampColumn: number,
+  timeColumn: string,
+) {
+  if (!m.quantity || index === stampColumn || String(index) === timeColumn)
+    return false;
+  return (
+    Boolean(m.ambiguous) ||
+    !m.statistic ||
+    !m.unit ||
+    m.height === null ||
+    m.height <= 0 ||
+    (m.quantity === "speed" && !m.arm.trim())
+  );
+}
+
+const ChannelRow = memo(function ChannelRow({
+  index,
+  headerLabel,
+  sampleValue,
+  mapping,
+  pending,
+  onUpdate,
+}: {
+  index: number;
+  headerLabel: string;
+  sampleValue: string;
+  mapping: Mapping;
+  pending: boolean;
+  onUpdate: (index: number, changes: Partial<Mapping>) => void;
+}) {
+  return (
+    <tr className={pending ? "ww-row-pending" : undefined}>
+      <td title={headerLabel}>
+        {index + 1} · {headerLabel}
+      </td>
+      <td>{sampleValue}</td>
+      <td>
+        <select
+          aria-label={`第${index + 1}列要素`}
+          value={mapping.quantity}
+          onChange={(e) =>
+            onUpdate(index, {
+              quantity: e.target.value,
+              unit: units[e.target.value]?.[0] ?? "",
+            })
+          }
+        >
+          {quantityOptionNodes}
+        </select>
+      </td>
+      <td>
+        <select
+          aria-label={`第${index + 1}列统计类型`}
+          value={mapping.statistic}
+          disabled={!mapping.quantity}
+          onChange={(e) => onUpdate(index, { statistic: e.target.value })}
+        >
+          {statisticOptionNodes}
+        </select>
+      </td>
+      <td>
+        <input
+          aria-label={`第${index + 1}列高度`}
+          type="number"
+          min="0.1"
+          step="any"
+          disabled={!mapping.quantity}
+          value={mapping.height ?? ""}
+          onChange={(e) =>
+            onUpdate(index, {
+              height: e.target.value ? Number(e.target.value) : null,
+            })
+          }
+        />
+      </td>
+      <td>
+        <select
+          aria-label={`第${index + 1}列单位`}
+          value={mapping.unit}
+          disabled={!mapping.quantity}
+          onChange={(e) => onUpdate(index, { unit: e.target.value })}
+        >
+          <option value="">待确认</option>
+          {unitOptionNodes[mapping.quantity] ?? null}
+        </select>
+      </td>
+      <td>
+        <input
+          aria-label={`第${index + 1}列支臂`}
+          disabled={!mapping.quantity}
+          value={mapping.arm}
+          onChange={(e) => onUpdate(index, { arm: e.target.value })}
+          placeholder="如 NNE，切变必填"
+        />
+      </td>
+    </tr>
+  );
+});
 
 export default function ChannelMapper({
   source,
@@ -68,36 +192,97 @@ export default function ChannelMapper({
   const [channelFilter, setChannelFilter] = useState<
     "all" | "pending" | "wind" | "thermo"
   >("all");
+  const [columnQuery, setColumnQuery] = useState("");
+  const deferredQuery = useDeferredValue(columnQuery.trim().toLowerCase());
+  const [page, setPage] = useState(0);
+  const [showAllRows, setShowAllRows] = useState(false);
   const [batchArm, setBatchArm] = useState("N");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const errorRef = useErrorFocus<HTMLParagraphElement>(error);
-  function isRowPending(m: Mapping, index: number) {
-    if (!m.quantity || index === stampColumn || String(index) === timeColumn)
-      return false;
-    return (
-      Boolean(m.ambiguous) ||
-      !m.statistic ||
-      !m.unit ||
-      m.height === null ||
-      m.height <= 0 ||
-      (m.quantity === "speed" && !m.arm.trim())
-    );
-  }
-  const pendingCount = maps.filter((m, i) => isRowPending(m, i)).length;
-  const windCount = maps.filter(
-    (m) => m.quantity === "speed" || m.quantity === "direction",
-  ).length;
-  const thermoCount = maps.filter((m) =>
-    ["temperature", "pressure", "humidity"].includes(m.quantity),
-  ).length;
-  const emptySpeedArmCount = maps.filter(
-    (m, i) =>
-      m.quantity === "speed" &&
-      i !== stampColumn &&
-      String(i) !== timeColumn &&
-      !m.arm.trim(),
-  ).length;
+
+  const headerOptionNodes = useMemo(
+    () =>
+      preview.headers.map((h, i) => (
+        <option key={i} value={i}>
+          {i + 1} · {h}
+        </option>
+      )),
+    [preview.headers],
+  );
+
+  const { pendingCount, windCount, thermoCount, emptySpeedArmCount } =
+    useMemo(() => {
+      let pending = 0;
+      let wind = 0;
+      let thermo = 0;
+      let emptyArm = 0;
+      for (let i = 0; i < maps.length; i++) {
+        const m = maps[i];
+        if (isMappingPending(m, i, stampColumn, timeColumn)) pending++;
+        if (m.quantity === "speed" || m.quantity === "direction") wind++;
+        if (
+          m.quantity === "temperature" ||
+          m.quantity === "pressure" ||
+          m.quantity === "humidity"
+        ) {
+          thermo++;
+        }
+        if (
+          m.quantity === "speed" &&
+          i !== stampColumn &&
+          String(i) !== timeColumn &&
+          !m.arm.trim()
+        ) {
+          emptyArm++;
+        }
+      }
+      return {
+        pendingCount: pending,
+        windCount: wind,
+        thermoCount: thermo,
+        emptySpeedArmCount: emptyArm,
+      };
+    }, [maps, stampColumn, timeColumn]);
+
+  const filteredIndices = useMemo(() => {
+    const list: number[] = [];
+    for (let i = 0; i < maps.length; i++) {
+      const m = maps[i];
+      const pending = isMappingPending(m, i, stampColumn, timeColumn);
+      const matchFilter =
+        channelFilter === "all" ||
+        (channelFilter === "pending" && pending) ||
+        (channelFilter === "wind" &&
+          (m.quantity === "speed" || m.quantity === "direction")) ||
+        (channelFilter === "thermo" &&
+          (m.quantity === "temperature" ||
+            m.quantity === "pressure" ||
+            m.quantity === "humidity"));
+      if (!matchFilter) continue;
+      if (deferredQuery) {
+        const label =
+          `${i + 1} ${preview.headers[i] ?? ""} ${m.arm}`.toLowerCase();
+        if (!label.includes(deferredQuery)) continue;
+      }
+      list.push(i);
+    }
+    return list;
+  }, [
+    maps,
+    stampColumn,
+    timeColumn,
+    channelFilter,
+    deferredQuery,
+    preview.headers,
+  ]);
+
+  const pageCount = Math.max(1, Math.ceil(filteredIndices.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const visibleIndices = showAllRows
+    ? filteredIndices
+    : filteredIndices.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+
   function fillEmptySpeedArms(armValue: string) {
     const clean = armValue.trim();
     if (!clean) return;
@@ -112,11 +297,11 @@ export default function ChannelMapper({
       ),
     );
   }
-  function map(index: number, changes: Partial<Mapping>) {
+  const map = useCallback((index: number, changes: Partial<Mapping>) => {
     setMaps((current) =>
       current.map((m, i) => (i === index ? { ...m, ...changes } : m)),
     );
-  }
+  }, []);
   async function rePreview() {
     setError("");
     setBusy(true);
@@ -265,11 +450,7 @@ export default function ChannelMapper({
             value={stampColumn}
             onChange={(e) => setStampColumn(Number(e.target.value))}
           >
-            {preview.headers.map((h, i) => (
-              <option key={i} value={i}>
-                {i + 1} · {h}
-              </option>
-            ))}
+            {headerOptionNodes}
           </select>
         </label>
         <label>
@@ -279,11 +460,7 @@ export default function ChannelMapper({
             onChange={(e) => setTimeColumn(e.target.value)}
           >
             <option value="">已含在时间戳列</option>
-            {preview.headers.map((h, i) => (
-              <option key={i} value={i}>
-                {i + 1} · {h}
-              </option>
-            ))}
+            {headerOptionNodes}
           </select>
         </label>
         <label>
@@ -350,11 +527,25 @@ export default function ChannelMapper({
               type="button"
               aria-pressed={channelFilter === id}
               className={`ww-inline-pill ${channelFilter === id ? "active" : ""}`}
-              onClick={() => setChannelFilter(id)}
+              onClick={() => {
+                setChannelFilter(id);
+                setPage(0);
+              }}
             >
               {label}
             </button>
           ))}
+          <input
+            type="search"
+            className="ww-mapper-search"
+            aria-label="筛选原始列名"
+            placeholder="搜索列名 / 支臂…"
+            value={columnQuery}
+            onChange={(e) => {
+              setColumnQuery(e.target.value);
+              setPage(0);
+            }}
+          />
         </div>
         {emptySpeedArmCount > 0 && (
           <div className="ww-mapper-batch">
@@ -390,99 +581,60 @@ export default function ChannelMapper({
             </tr>
           </thead>
           <tbody>
-            {maps.map((m, i) => {
-              const pending = isRowPending(m, i);
-              const visible =
-                channelFilter === "all" ||
-                (channelFilter === "pending" && pending) ||
-                (channelFilter === "wind" &&
-                  (m.quantity === "speed" || m.quantity === "direction")) ||
-                (channelFilter === "thermo" &&
-                  ["temperature", "pressure", "humidity"].includes(m.quantity));
-              if (!visible) return null;
+            {visibleIndices.map((i) => {
+              const m = maps[i];
               return (
-                <tr key={i} className={pending ? "ww-row-pending" : undefined}>
-                  <td title={preview.headers[i]}>
-                    {i + 1} · {preview.headers[i]}
-                  </td>
-                  <td>{preview.sample_rows[0]?.[i] ?? "—"}</td>
-                  <td>
-                    <select
-                      aria-label={`第${i + 1}列要素`}
-                      value={m.quantity}
-                      onChange={(e) =>
-                        map(i, {
-                          quantity: e.target.value,
-                          unit: units[e.target.value]?.[0] ?? "",
-                        })
-                      }
-                    >
-                      {quantities.map(([v, label]) => (
-                        <option key={v} value={v}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td>
-                    <select
-                      aria-label={`第${i + 1}列统计类型`}
-                      value={m.statistic}
-                      disabled={!m.quantity}
-                      onChange={(e) => map(i, { statistic: e.target.value })}
-                    >
-                      <option value="">待确认</option>
-                      <option value="mean">平均值</option>
-                      <option value="sd">标准差</option>
-                      <option value="max">最大值</option>
-                      <option value="min">最小值</option>
-                    </select>
-                  </td>
-                  <td>
-                    <input
-                      aria-label={`第${i + 1}列高度`}
-                      type="number"
-                      min="0.1"
-                      step="any"
-                      disabled={!m.quantity}
-                      value={m.height ?? ""}
-                      onChange={(e) =>
-                        map(i, {
-                          height: e.target.value
-                            ? Number(e.target.value)
-                            : null,
-                        })
-                      }
-                    />
-                  </td>
-                  <td>
-                    <select
-                      aria-label={`第${i + 1}列单位`}
-                      value={m.unit}
-                      disabled={!m.quantity}
-                      onChange={(e) => map(i, { unit: e.target.value })}
-                    >
-                      <option value="">待确认</option>
-                      {(units[m.quantity] ?? []).map((u) => (
-                        <option key={u}>{u}</option>
-                      ))}
-                    </select>
-                  </td>
-                  <td>
-                    <input
-                      aria-label={`第${i + 1}列支臂`}
-                      disabled={!m.quantity}
-                      value={m.arm}
-                      onChange={(e) => map(i, { arm: e.target.value })}
-                      placeholder="如 NNE，切变必填"
-                    />
-                  </td>
-                </tr>
+                <ChannelRow
+                  key={i}
+                  index={i}
+                  headerLabel={preview.headers[i] ?? ""}
+                  sampleValue={preview.sample_rows[0]?.[i] ?? "—"}
+                  mapping={m}
+                  pending={isMappingPending(m, i, stampColumn, timeColumn)}
+                  onUpdate={map}
+                />
               );
             })}
           </tbody>
         </table>
       </div>
+      {filteredIndices.length > PAGE_SIZE && (
+        <div className="ww-table-pages">
+          <span>
+            共 {filteredIndices.length} 列
+            {!showAllRows && ` · 第 ${safePage + 1} / ${pageCount} 页`}
+          </span>
+          {!showAllRows && (
+            <>
+              <button
+                type="button"
+                className="ww-button"
+                disabled={safePage <= 0}
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+              >
+                上一页
+              </button>
+              <button
+                type="button"
+                className="ww-button"
+                disabled={safePage >= pageCount - 1}
+                onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+              >
+                下一页
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="ww-text-button"
+            onClick={() => setShowAllRows((prev) => !prev)}
+          >
+            {showAllRows
+              ? `恢复分页（每页 ${PAGE_SIZE} 列）`
+              : `展开全部 ${filteredIndices.length} 列`}
+          </button>
+        </div>
+      )}
       <p className="ww-inline-note">
         支臂标识用于检查切变通道是否来自相同安装方向；不同通道保持独立。气压导入统一转Pa、温度统一转℃。
       </p>

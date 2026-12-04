@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { PointerEvent } from "react";
 import { useChartTextSize } from "./chartText";
 import { EXCEL } from "./chartTheme";
 
@@ -18,6 +19,8 @@ export function RoseChart({
   radialMax,
   lineColor,
   overlay,
+  activeIndex = null,
+  onHoverIndex,
 }: {
   rows: Row[];
   title: string;
@@ -28,9 +31,11 @@ export function RoseChart({
   radialMax?: number;
   lineColor?: string;
   overlay?: { rows: Row[]; color: string };
+  activeIndex?: number | null;
+  onHoverIndex?: (index: number | null) => void;
 }) {
   const textSize = useChartTextSize();
-  const [hover, setHover] = useState("");
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const w = 900,
     h = 680,
     cx = 450,
@@ -70,6 +75,51 @@ export function RoseChart({
         <p>暂无可绘制的方向数据</p>
       </div>
     );
+  const effectiveIndex =
+    hoveredIndex !== null && hoveredIndex >= 0 && hoveredIndex < rows.length
+      ? hoveredIndex
+      : activeIndex !== null && activeIndex >= 0 && activeIndex < rows.length
+        ? activeIndex
+        : null;
+  const setHoverIdx = (next: number | null) => {
+    setHoveredIndex((prev) => (prev === next ? prev : next));
+    onHoverIndex?.(next);
+  };
+  const handlePointerMove = (event: PointerEvent<SVGSVGElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    const svgX = ((event.clientX - box.left) / box.width) * w;
+    const svgY = ((event.clientY - box.top) / box.height) * h;
+    const dx = svgX - cx;
+    const dy = svgY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 10 || dist > labelR + 28) {
+      setHoverIdx(null);
+      return;
+    }
+    const deg = ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
+    let best = 0;
+    let bestDiff = 360;
+    rows.forEach((row, index) => {
+      const target = ((angleOf(row) % 360) + 360) % 360;
+      const rawDiff = Math.abs(deg - target);
+      const diff = Math.min(rawDiff, 360 - rawDiff);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        best = index;
+      }
+    });
+    setHoverIdx(best);
+  };
+  const activeRow = effectiveIndex !== null ? rows[effectiveIndex] : null;
+  const activeAngle = activeRow ? angleOf(activeRow) : 0;
+  const activePoint = activeRow
+    ? point(activeAngle, (Number(activeRow[key]) / max) * maxR)
+    : null;
+  const activeRayEnd = activeRow ? point(activeAngle, maxR) : null;
+  const hoverText = activeRow
+    ? `${String(activeRow.label ?? `${activeAngle}°`)}: ${Number(activeRow[key]).toFixed(2)}%`
+    : "";
   const ringValues = [0.2, 0.4, 0.6, 0.8, 1].map((t) => max * t);
   const ringPoints = (value: number) =>
     rows
@@ -86,6 +136,9 @@ export function RoseChart({
           fontFamily={EXCEL.font}
           fontWeight="700"
           fontSize={percentageSize}
+          className="ww-rose-sector"
+          onPointerMove={handlePointerMove}
+          onPointerLeave={() => setHoverIdx(null)}
           style={{
             width: `calc(${Math.max(1, Number(zoom) || 1) * 100}% * var(--ww-plot-scale, 1))`,
             background: "white",
@@ -127,6 +180,7 @@ export function RoseChart({
           {rows.map((r, i) => {
             const a = angleOf(r);
             const label = point(a, labelR);
+            const isHighlighted = effectiveIndex === i;
             return (
               <text
                 key={i}
@@ -134,7 +188,7 @@ export function RoseChart({
                 y={label[1] + Math.round(compassSize * 0.32)}
                 textAnchor="middle"
                 fontSize={compassSize}
-                fill={EXCEL.text}
+                fill={isHighlighted ? color : EXCEL.text}
               >
                 {String(r.label ?? a)}
               </text>
@@ -177,6 +231,35 @@ export function RoseChart({
               />
             );
           })}
+          {activePoint && activeRayEnd && (
+            <g data-hover-overlay="true" pointerEvents="none">
+              <line
+                x1={cx}
+                y1={cy}
+                x2={activeRayEnd[0]}
+                y2={activeRayEnd[1]}
+                stroke={color}
+                strokeWidth="2"
+                strokeDasharray="5 4"
+                opacity="0.65"
+              />
+              <circle
+                cx={activePoint[0]}
+                cy={activePoint[1]}
+                r={compact ? 11 : 8}
+                fill={color}
+                opacity="0.22"
+              />
+              <circle
+                cx={activePoint[0]}
+                cy={activePoint[1]}
+                r={compact ? 6.5 : 5}
+                fill={color}
+                stroke="#ffffff"
+                strokeWidth="2.5"
+              />
+            </g>
+          )}
           {rows.map((r, i) => {
             const a = angleOf(r);
             const p = point(a, (Number(r[key]) / max) * maxR);
@@ -185,11 +268,9 @@ export function RoseChart({
                 key={i}
                 cx={p[0]}
                 cy={p[1]}
-                r={6}
+                r={10}
                 fill="transparent"
-                onMouseEnter={() =>
-                  setHover(`${r.label}: ${Number(r[key]).toFixed(2)}%`)
-                }
+                onMouseEnter={() => setHoverIdx(i)}
               >
                 <title>
                   {String(r.label)} · {Number(r[key]).toFixed(2)}%
@@ -197,9 +278,17 @@ export function RoseChart({
               </circle>
             );
           })}
-          <text x={framePadding} y={28} fontSize={EXCEL.tickSize + 2}>
-            {hover}
-          </text>
+          {hoverText && (
+            <text
+              data-hover-overlay="true"
+              x={framePadding}
+              y={32}
+              fontSize={compact ? 24 : EXCEL.tickSize + 3}
+              fill={color}
+            >
+              {hoverText}
+            </text>
+          )}
           <rect
             x="1"
             y="1"

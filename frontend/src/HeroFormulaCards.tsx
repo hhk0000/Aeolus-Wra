@@ -34,41 +34,55 @@ function FormulaCard({
     const context = canvas?.getContext("2d");
     if (!canvas || !context) return;
 
-    const { width, height } = canvas;
-    const left = 12;
-    const right = width - 7;
-    const bottom = height - 9;
-    const peak = Math.max(...values);
-    context.clearRect(0, 0, width, height);
-    context.strokeStyle = "#d7e7dc";
-    context.lineWidth = 1;
-    context.beginPath();
-    for (const y of [8, bottom / 2, bottom]) {
-      context.moveTo(left, y);
-      context.lineTo(right, y);
-    }
-    context.moveTo(left, 8);
-    context.lineTo(left, bottom);
-    context.stroke();
+    const draw = () => {
+      const { width, height } = canvas;
+      const left = 12;
+      const right = width - 7;
+      const bottom = height - 9;
+      const peak = Math.max(...values);
+      const gridColor =
+        getComputedStyle(document.documentElement)
+          .getPropertyValue("--ui-line")
+          .trim() || "#d6e5da";
+      context.clearRect(0, 0, width, height);
+      context.strokeStyle = gridColor;
+      context.lineWidth = 1;
+      context.beginPath();
+      for (const y of [8, bottom / 2, bottom]) {
+        context.moveTo(left, y);
+        context.lineTo(right, y);
+      }
+      context.moveTo(left, 8);
+      context.lineTo(left, bottom);
+      context.stroke();
 
-    context.beginPath();
-    values.forEach((value, index) => {
-      const x = left + ((right - left) * index) / (values.length - 1);
-      const y = bottom - ((bottom - 12) * value) / peak;
-      if (index === 0) context.moveTo(x, y);
-      else context.lineTo(x, y);
+      context.beginPath();
+      values.forEach((value, index) => {
+        const x = left + ((right - left) * index) / (values.length - 1);
+        const y = bottom - ((bottom - 12) * value) / peak;
+        if (index === 0) context.moveTo(x, y);
+        else context.lineTo(x, y);
+      });
+      context.lineWidth = 3.5;
+      context.lineJoin = "round";
+      context.strokeStyle = color;
+      context.stroke();
+      context.lineTo(right, bottom);
+      context.lineTo(left, bottom);
+      context.closePath();
+      context.fillStyle = color;
+      context.globalAlpha = 0.11;
+      context.fill();
+      context.globalAlpha = 1;
+    };
+
+    draw();
+    const observer = new MutationObserver(draw);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
     });
-    context.lineWidth = 3.5;
-    context.lineJoin = "round";
-    context.strokeStyle = color;
-    context.stroke();
-    context.lineTo(right, bottom);
-    context.lineTo(left, bottom);
-    context.closePath();
-    context.fillStyle = color;
-    context.globalAlpha = 0.11;
-    context.fill();
-    context.globalAlpha = 1;
+    return () => observer.disconnect();
   }, [color, values]);
 
   return (

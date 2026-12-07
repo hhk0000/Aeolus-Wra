@@ -1,0 +1,809 @@
+import { useState, type MouseEvent } from "react";
+import "./energyResultTable.css";
+
+import {
+  groupStatus,
+  hasCurrentEnergyCoordinates,
+  type EnergyFile,
+  type EnergySettings,
+  type KMZFile,
+  type KMZMatch,
+  type Status,
+  type ModelSize,
+  type Turbine,
+} from "./energyResultModel";
+
+function number(value: number | null | undefined) {
+  if (value == null) return "";
+  // Exact binary half-cent ties are rounded to even, as in the Word exporter.
+  if (Number.isSafeInteger(value * 8) && Math.abs(value * 8) % 2 === 1) {
+    const lower = Math.floor(Math.abs(value) * 100);
+    return ((Math.sign(value) * (lower + (lower % 2))) / 100).toFixed(2);
+  }
+  return value.toFixed(2);
+}
+
+function cleanCapacity(value: number) {
+  return value.toFixed(2).replace(/\.?0+$/, "");
+}
+
+function modelName(index: number, { diameter, capacity }: ModelSize) {
+  const name = "WTG" + index;
+  if (!(capacity && diameter)) return name;
+  const power = number(capacity).replace(/0$/, "");
+  return name + "-" + diameter.toFixed(0) + "-" + power;
+}
+
+const labels: Record<Status, string> = {
+  primary: "正选",
+  backup: "备选",
+  exclude: "忽略",
+};
+const groupChoices = [
+  { value: "primary", label: "正", title: "设为正选（参与装机与电量汇总）" },
+  {
+    value: "backup",
+    label: "备",
+    title: "设为备选（写入表 2.3-1 求和下方，不计入汇总）",
+  },
+  {
+    value: "exclude",
+    label: "略",
+    title: "忽略（不纳入主表与 Word 报告，可在下方恢复）",
+  },
+] as const;
+
+function CountField({
+  label,
+  count,
+  max,
+  onCount,
+}: {
+  label: string;
+  count: number;
+  max: number;
+  onCount: (next: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+
+  return (
+    <label className="ww-energy-field">
+      <span>{label}</span>
+      <input
+        type="number"
+        min="0"
+        max={max}
+        step="1"
+        value={draft ?? String(count)}
+        onBlur={() => {
+          if (draft === "" && count !== 0) onCount(0);
+          setDraft(null);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+        }}
+        onChange={(e) => {
+          const raw = e.currentTarget.value.trim();
+          if (raw === "" && !e.currentTarget.validity.badInput) {
+            setDraft("");
+            return;
+          }
+          if (!/^\d+$/.test(raw)) return;
+          const next = Math.min(max, Number(raw));
+          setDraft(String(next));
+          if (next !== count) onCount(next);
+        }}
+      />
+    </label>
+  );
+}
+
+const sourceLabels = { wt: "WT", greenwich: "格林威治", standard: "兼容表" };
+
+type ColumnDef = {
+  key: string;
+  label: string;
+  unit?: string;
+  title: string;
+  align?: "left" | "center" | "right";
+};
+
+export default function EnergyResultTable({
+  file,
+  kmz,
+  match,
+  settings,
+  factor,
+  onManageFiles,
+  onSettings,
+}: {
+  file?: EnergyFile;
+  kmz?: KMZFile;
+  match?: KMZMatch;
+  settings: EnergySettings;
+  factor?: number;
+  onManageFiles: () => void;
+  onSettings: (value: EnergySettings) => void;
+}) {
+  const limited = settings.consider_curtailment ?? false;
+  const percent = settings.curtailment_percent ?? 7;
+  const [curtailmentDraft, setCurtailmentDraft] = useState<string | null>(null);
+  const overrides = settings.model_overrides ?? {};
+  const update = (patch: EnergySettings) =>
+    onSettings({ ...settings, ...patch });
+  const coordinatesReady = hasCurrentEnergyCoordinates(file);
+  const allRows = [...(coordinatesReady ? (file?.turbines ?? []) : [])].sort(
+    (a, b) => b.energy - a.energy,
+  );
+  const status = (row: Turbine) => groupStatus(row.id, settings, kmz, match);
+  const selected = allRows.filter((row) => status(row) === "primary");
+  const reserve = allRows.filter((row) => status(row) === "backup");
+  const excluded = allRows.filter((row) => status(row) === "exclude");
+  const unmatched = new Set(match?.unmatched_ids ?? []);
+
+  function setStatus(row: Turbine, group: Status) {
+    if (status(row) === group) return;
+    update({ groups: { ...settings.groups, [row.id]: group } });
+  }
+
+  function setPrimaryCount(count: number) {
+    const keepExcluded = Math.min(excluded.length, allRows.length - count);
+    const candidates =
+      keepExcluded === excluded.length
+        ? allRows.filter((row) => status(row) !== "exclude")
+        : allRows;
+    const includedCount = allRows.length - keepExcluded;
+    update({
+      groups: {
+        ...settings.groups,
+        ...Object.fromEntries(
+          candidates.map((row, index) => [
+            row.id,
+            index < count
+              ? "primary"
+              : index < includedCount
+                ? "backup"
+                : "exclude",
+          ]),
+        ),
+      },
+    });
+  }
+
+  function setBackupCount(count: number) {
+    update({
+      groups: {
+        ...settings.groups,
+        ...Object.fromEntries(
+          allRows
+            .filter((row) => status(row) !== "primary")
+            .map((row, index) => [
+              row.id,
+              index < count ? "backup" : "exclude",
+            ]),
+        ),
+      },
+    });
+  }
+
+  function restoreExcluded(
+    event: MouseEvent<HTMLButtonElement>,
+    group: "primary" | "backup",
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    update({
+      groups: {
+        ...settings.groups,
+        ...Object.fromEntries(excluded.map((row) => [row.id, group])),
+      },
+    });
+  }
+
+  function size(row: Turbine) {
+    return {
+      capacity: overrides[row.index]?.capacity ?? row.capacity ?? undefined,
+      diameter: overrides[row.index]?.diameter ?? row.diameter ?? undefined,
+    };
+  }
+
+  function net(row: Turbine) {
+    return factor === undefined ? undefined : row.energy * (factor / 100);
+  }
+
+  function final(row: Turbine) {
+    const value = net(row);
+    return value === undefined
+      ? undefined
+      : value * (limited ? 1 - percent / 100 : 1);
+  }
+
+  const sum = (getter: (r: Turbine) => number | undefined) =>
+    selected.reduce((n, r) => n + (getter(r) ?? 0), 0);
+  const capacity =
+    selected.length > 0 && selected.every((row) => size(row).capacity)
+      ? sum((r) => size(r).capacity)
+      : 0;
+  const wakes = selected.flatMap((r) => (r.wake == null ? [] : [r.wake]));
+  const avgHours =
+    capacity > 0 && factor !== undefined ? sum(final) / capacity : undefined;
+  const avgWake = wakes.length
+    ? wakes.reduce((n, w) => n + w, 0) / wakes.length
+    : undefined;
+  const totalFinal = factor === undefined ? undefined : sum(final);
+  const totalNet = factor === undefined ? undefined : sum(net);
+  const totalEnergy = sum((row) => row.energy);
+
+  const coordinateTag =
+    file?.coordinate_system === "CGCS2000_3deg"
+      ? `CGCS2000 3°带 · 第 ${file.coordinate_zone} 带`
+      : file?.coordinate_system === "mixed"
+        ? `CGCS2000 第 ${file.coordinate_zone} 带 / 原表坐标`
+        : file?.coordinate_system === "source_projected"
+          ? "原表平面坐标 (m)"
+          : undefined;
+
+  const columns: ColumnDef[] = [
+    { key: "id", label: "编号", title: "风机编号", align: "center" },
+    {
+      key: "x",
+      label: "X",
+      unit: "(m)",
+      title: "X (m) — 东坐标",
+      align: "right",
+    },
+    {
+      key: "y",
+      label: "Y",
+      unit: "(m)",
+      title: "Y (m) — 北坐标",
+      align: "right",
+    },
+    {
+      key: "hub",
+      label: "轮毂",
+      unit: "(m)",
+      title: "轮毂高度 (m)",
+      align: "center",
+    },
+    { key: "model", label: "机型系列", title: "机型系列", align: "center" },
+    {
+      key: "wind",
+      label: "平均风速",
+      unit: "(m/s)",
+      title: "平均风速 (m/s)",
+      align: "right",
+    },
+    {
+      key: "wake_wind",
+      label: "尾流风速",
+      unit: "(m/s)",
+      title: "尾流后风速 (m/s)",
+      align: "right",
+    },
+    {
+      key: "energy",
+      label: "尾流电量",
+      unit: "(MWh/y)",
+      title: "尾流后发电量 (MWh/y)",
+      align: "right",
+    },
+    {
+      key: "net",
+      label: "上网电量",
+      unit: "(MWh/y)",
+      title: "年上网电量 (MWh/y)",
+      align: "right",
+    },
+    ...(limited
+      ? [
+          {
+            key: "curtailed",
+            label: `${percent}%限电`,
+            unit: "(MWh/y)",
+            title: `考虑${percent}%限电后的年上网电量 (MWh/y)`,
+            align: "right" as const,
+          },
+        ]
+      : []),
+    {
+      key: "hours",
+      label: limited ? "限电小时" : "等效小时",
+      unit: "(h)",
+      title: limited ? "限电后等效满负荷小时数 (h)" : "年等效满负荷小时数 (h)",
+      align: "right",
+    },
+    {
+      key: "wake",
+      label: "尾流",
+      unit: "(%)",
+      title: "尾流 (%)",
+      align: "right",
+    },
+    {
+      key: "remark",
+      label: "分组",
+      title: "独立设置每台机位为正选、备选或忽略（不纳入统计与 Word 报告）",
+      align: "center",
+    },
+  ];
+
+  function detail(row: Turbine, isBackup: boolean) {
+    const model = size(row);
+    const energy = final(row);
+    const rowStatus = status(row);
+    return (
+      <tr
+        key={row.id}
+        className={isBackup ? "ww-energy-backup-row" : undefined}
+      >
+        <th scope="row">{row.id}</th>
+        <td className="is-num">{row.x}</td>
+        <td className="is-num">{row.y}</td>
+        <td className="is-center">{row.hub.replace(/\.0+$/, "")}</td>
+        <td className="is-center">{modelName(row.index, model)}</td>
+        <td className="is-num">{number(row.wind)}</td>
+        <td className="is-num">{number(row.wake_wind)}</td>
+        <td className="is-num">{number(row.energy)}</td>
+        <td className="is-num">{number(net(row))}</td>
+        {limited && <td className="is-num">{number(energy)}</td>}
+        <td className="is-num">
+          {number(
+            model.capacity && energy !== undefined
+              ? energy / model.capacity
+              : undefined,
+          )}
+        </td>
+        <td className="is-num">{number(row.wake)}</td>
+        <td className="ww-energy-cell-actions">
+          <div
+            className="ww-energy-seg"
+            role="group"
+            aria-label={"机位 " + row.id + " 分组"}
+          >
+            {groupChoices.map(({ value, label, title }) => (
+              <button
+                key={value}
+                type="button"
+                data-group={value}
+                aria-label={labels[value]}
+                aria-pressed={rowStatus === value}
+                title={title}
+                onClick={() => setStatus(row, value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </td>
+      </tr>
+    );
+  }
+
+  return (
+    <section
+      className="ww-assessment-rows ww-energy-section"
+      aria-label="发电量结果表"
+    >
+      <div className="ww-energy-header">
+        <div className="ww-energy-heading">
+          <h3>发电量结果表</h3>
+          {coordinatesReady && coordinateTag && (
+            <span
+              className="ww-energy-coord-badge"
+              title="X 为东坐标，Y 为北坐标，与 Word 报告表 2.3-1 口径一致"
+            >
+              {coordinateTag}
+            </span>
+          )}
+        </div>
+        <div className="ww-energy-source-bar">
+          {file && (
+            <span className="ww-energy-file-chip" title={file.name}>
+              <strong>{file.name}</strong>
+              {coordinatesReady && file.source && (
+                <span>
+                  {sourceLabels[file.source]} · {allRows.length} 台
+                </span>
+              )}
+            </span>
+          )}
+          {kmz && (
+            <span className="ww-energy-file-chip" title={kmz.name}>
+              KMZ · {kmz.name}
+            </span>
+          )}
+          <button className="ww-button" type="button" onClick={onManageFiles}>
+            前往数据资料管理文件
+          </button>
+        </div>
+      </div>
+
+      {!file && (
+        <div className="ww-energy-empty">
+          <p>
+            {kmz
+              ? `已保存机位分组「${kmz.name}」（${kmz.points.length} 个点位），请前往「1. 数据资料」补传 WT、格林威治或兼容格式发电量表，上传后自动匹配。`
+              : "尚未上传发电量计算表。请在「1. 数据资料」中上传逐台发电量表（可选同步上传 KMZ/KML 正备选分组），上传后自动生成机位明细与 Word 表 2.3-1。"}
+          </p>
+          <button
+            className="ww-button primary"
+            type="button"
+            onClick={onManageFiles}
+          >
+            前往数据资料上传
+          </button>
+        </div>
+      )}
+
+      {file && !coordinatesReady && (
+        <p className="ww-inline-note" role="status">
+          正在读取原始表并更新 CGCS2000 机位坐标…
+        </p>
+      )}
+
+      {file?.turbines && coordinatesReady && (
+        <>
+          <div className="ww-energy-metrics" aria-label="正选机位核心指标汇总">
+            <div className="ww-energy-metric">
+              <span className="ww-energy-metric-label">
+                正选装机 · 备选 {reserve.length}
+                {excluded.length > 0 && ` · 忽略 ${excluded.length}`}
+              </span>
+              <strong className="ww-energy-metric-value">
+                {selected.length} 台
+                {capacity > 0 && ` · ${cleanCapacity(capacity)} MW`}
+              </strong>
+            </div>
+            <div className="ww-energy-metric">
+              <span className="ww-energy-metric-label">
+                {limited ? `限电后年上网电量（${percent}%）` : "年上网电量"}
+              </span>
+              <strong className="ww-energy-metric-value">
+                {totalFinal !== undefined ? `${number(totalFinal)} MWh/y` : "—"}
+              </strong>
+            </div>
+            <div className="ww-energy-metric">
+              <span className="ww-energy-metric-label">
+                {limited ? "限电后等效满负荷小时数" : "年等效满负荷小时数"}
+              </span>
+              <strong className="ww-energy-metric-value">
+                {avgHours !== undefined ? `${number(avgHours)} h` : "—"}
+              </strong>
+            </div>
+            <div className="ww-energy-metric">
+              <span className="ww-energy-metric-label">平均尾流折减</span>
+              <strong className="ww-energy-metric-value">
+                {avgWake !== undefined ? `${number(avgWake)}%` : "—"}
+              </strong>
+            </div>
+          </div>
+
+          <div className="ww-energy-controls">
+            <label className="ww-energy-check">
+              <input
+                type="checkbox"
+                checked={limited}
+                onChange={(e) =>
+                  update({ consider_curtailment: e.currentTarget.checked })
+                }
+              />
+              <span>考虑限电</span>
+            </label>
+            {limited && (
+              <label className="ww-energy-field">
+                <span>限电率 (%)</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="99.99"
+                  step="0.01"
+                  value={curtailmentDraft ?? String(percent)}
+                  onBlur={() => {
+                    if (
+                      curtailmentDraft !== null &&
+                      curtailmentDraft.trim() === ""
+                    ) {
+                      update({ curtailment_percent: 0 });
+                    }
+                    setCurtailmentDraft(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                  }}
+                  onChange={(e) => {
+                    const { value, valueAsNumber } = e.currentTarget;
+                    if (value.trim() === "") {
+                      setCurtailmentDraft("");
+                      return;
+                    }
+                    if (!Number.isFinite(valueAsNumber)) {
+                      setCurtailmentDraft(value);
+                      return;
+                    }
+                    const clamped = Math.min(99.99, Math.max(0, valueAsNumber));
+                    setCurtailmentDraft(
+                      clamped === valueAsNumber ? value : String(clamped),
+                    );
+                    update({ curtailment_percent: clamped });
+                  }}
+                />
+              </label>
+            )}
+            <CountField
+              label="正选台数"
+              count={selected.length}
+              max={allRows.length}
+              onCount={setPrimaryCount}
+            />
+            <CountField
+              label="备选台数"
+              count={reserve.length}
+              max={allRows.length - selected.length}
+              onCount={setBackupCount}
+            />
+            {excluded.length > 0 && (
+              <span className="ww-energy-muted-tag">
+                忽略 {excluded.length} 台
+              </span>
+            )}
+            <div className="ww-energy-factor-note">
+              {factor === undefined ? (
+                <span className="ww-inline-warn">
+                  请先补齐上方敏感性分析的平均损失
+                </span>
+              ) : (
+                <span>
+                  综合修正系数 <strong>{number(factor)}%</strong>
+                </span>
+              )}
+            </div>
+          </div>
+
+          {file.models?.some(
+            (item) => item.capacity === null || item.diameter === null,
+          ) && (
+            <details className="ww-energy-pending-models" open>
+              <summary>
+                待核对机型参数（补齐后即可计算等效小时数与装机）
+              </summary>
+              <div className="ww-energy-pending-list">
+                {file.models
+                  .filter(
+                    (item) => item.capacity === null || item.diameter === null,
+                  )
+                  .map((item) => (
+                    <div className="ww-energy-pending-row" key={item.index}>
+                      <span className="ww-energy-pending-name">
+                        {item.original || "未识别机型"} →{" "}
+                        <strong>
+                          {modelName(item.index, {
+                            capacity:
+                              overrides[item.index]?.capacity ??
+                              item.capacity ??
+                              undefined,
+                            diameter:
+                              overrides[item.index]?.diameter ??
+                              item.diameter ??
+                              undefined,
+                          })}
+                        </strong>
+                      </span>
+                      {(["diameter", "capacity"] as const).map((key) => (
+                        <label className="ww-energy-field" key={key}>
+                          <span>
+                            {key === "capacity"
+                              ? "单机容量 (MW)"
+                              : "叶轮直径 (m)"}
+                          </span>
+                          <input
+                            type="number"
+                            min="0.01"
+                            step="0.01"
+                            value={
+                              overrides[item.index]?.[key] ?? item[key] ?? ""
+                            }
+                            onChange={(e) => {
+                              const value = e.currentTarget.valueAsNumber;
+                              update({
+                                model_overrides: {
+                                  ...overrides,
+                                  [item.index]: {
+                                    ...overrides[item.index],
+                                    [key]: value > 0 ? value : undefined,
+                                  },
+                                },
+                              });
+                            }}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  ))}
+              </div>
+            </details>
+          )}
+
+          <div className="ww-energy-scroll">
+            <table className="ww-result-table ww-energy-table">
+              <thead>
+                <tr>
+                  {columns.map((col) => (
+                    <th
+                      key={col.key}
+                      scope="col"
+                      title={col.title}
+                      className={
+                        col.align === "right"
+                          ? "is-num"
+                          : col.align === "center"
+                            ? "is-center"
+                            : undefined
+                      }
+                    >
+                      <span>{col.label}</span>
+                      {col.unit && (
+                        <span className="ww-energy-unit">{col.unit}</span>
+                      )}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {selected.map((row) => detail(row, false))}
+                <tr className="ww-energy-summary ww-energy-summary-first">
+                  <th scope="row">平均值</th>
+                  <td colSpan={limited ? 9 : 8} />
+                  <td className="is-num">{number(avgHours)}</td>
+                  <td className="is-num">{number(avgWake)}</td>
+                  <td className="is-center">
+                    <span className="ww-energy-summary-tag">
+                      正选 {selected.length} 台
+                    </span>
+                  </td>
+                </tr>
+                <tr className="ww-energy-summary ww-energy-summary-last">
+                  <th scope="row">求和</th>
+                  <td colSpan={6} />
+                  <td className="is-num">{number(totalEnergy)}</td>
+                  <td className="is-num">{number(totalNet)}</td>
+                  {limited && <td className="is-num">{number(totalFinal)}</td>}
+                  <td colSpan={2} />
+                  <td className="is-center">
+                    {reserve.length > 0 && (
+                      <span className="ww-energy-summary-tag">
+                        备选 {reserve.length} 台
+                      </span>
+                    )}
+                  </td>
+                </tr>
+                {reserve.map((row) => detail(row, true))}
+              </tbody>
+            </table>
+          </div>
+
+          {excluded.length > 0 && (
+            <details className="ww-energy-excluded">
+              <summary>
+                <span>
+                  已忽略机位（{excluded.length} 台，不纳入统计与 Word 表 2.3-1）
+                </span>
+                <span className="ww-energy-excluded-actions">
+                  <button
+                    type="button"
+                    className="ww-energy-pill is-backup"
+                    onClick={(event) => restoreExcluded(event, "backup")}
+                  >
+                    全部恢复为备选
+                  </button>
+                  <button
+                    type="button"
+                    className="ww-energy-pill is-primary"
+                    onClick={(event) => restoreExcluded(event, "primary")}
+                  >
+                    全部纳入正选
+                  </button>
+                </span>
+              </summary>
+              <ul className="ww-energy-excluded-list">
+                {excluded.map((row) => (
+                  <li key={row.id}>
+                    <span>
+                      <strong>{row.id}</strong> · {number(row.energy)} MWh/y
+                    </span>
+                    <span className="ww-energy-excluded-actions">
+                      {groupChoices
+                        .slice(0, 2)
+                        .map(({ value, label, title }) => (
+                          <button
+                            key={value}
+                            className={"ww-energy-pill is-" + value}
+                            type="button"
+                            title={title}
+                            aria-label={row.id + " " + labels[value]}
+                            onClick={() => setStatus(row, value)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+
+          {match && (unmatched.size > 0 || match.missing_points.length > 0) && (
+            <div className="ww-energy-exceptions">
+              {unmatched.size > 0 && (
+                <section
+                  className="ww-energy-exception-card"
+                  aria-label="发电量表未匹配机位"
+                >
+                  <h4>发电量表未匹配机位（{unmatched.size}）</h4>
+                  <ul>
+                    {allRows
+                      .filter((row) => unmatched.has(row.id))
+                      .map((row) => (
+                        <li key={row.id}>
+                          <span className="ww-energy-exception-label">
+                            <strong>{row.id}</strong> · {labels[status(row)]}
+                          </span>
+                          <span className="ww-energy-exception-actions">
+                            <button
+                              className="ww-energy-pill is-primary"
+                              type="button"
+                              onClick={() => setStatus(row, "primary")}
+                            >
+                              正选
+                            </button>
+                            <button
+                              className="ww-energy-pill is-backup"
+                              type="button"
+                              onClick={() => setStatus(row, "backup")}
+                            >
+                              备选
+                            </button>
+                            <button
+                              className="ww-energy-ignore-button"
+                              type="button"
+                              onClick={() => setStatus(row, "exclude")}
+                            >
+                              忽略
+                            </button>
+                          </span>
+                        </li>
+                      ))}
+                  </ul>
+                </section>
+              )}
+              {match.missing_points.length > 0 && (
+                <section
+                  className="ww-energy-exception-card"
+                  aria-label="KMZ 未匹配点位"
+                >
+                  <h4>
+                    KMZ 中找不到发电量记录的点位（
+                    {match.missing_points.length}）
+                  </h4>
+                  <ul>
+                    {match.missing_points.map((point, index) => (
+                      <li key={index}>
+                        <span className="ww-energy-exception-label">
+                          <strong>{point.name}</strong> · {labels[point.status]}
+                        </span>
+                        <span className="ww-energy-exception-coords">
+                          {point.lon}, {point.lat}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

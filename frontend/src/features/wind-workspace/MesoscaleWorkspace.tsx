@@ -3,6 +3,15 @@ import { CartesianPlot } from "./BaseResultView";
 import { api } from "./api";
 import { assessmentFiles, type ArchivedReport } from "./assessmentHistory";
 import EnergySensitivityTable from "./EnergySensitivityTable";
+import EnergyResultTable from "./EnergyResultTable";
+import {
+  energyConfig,
+  hasCurrentEnergyCoordinates,
+  type EnergyFile,
+  type EnergySettings,
+  type KMZFile,
+  type KMZMatch,
+} from "./energyResultModel";
 import {
   convertLegacyAirDensity,
   convertLegacyEnergyLosses,
@@ -50,7 +59,10 @@ type Source = {
 
 type Assessment = {
   source?: Source;
-  energy?: { id: string; name: string };
+  energy?: EnergyFile;
+  energySettings?: EnergySettings;
+  energyKMZ?: KMZFile;
+  energyMatch?: KMZMatch;
   pressure?: { id: string; name: string };
   pressureStation?: number;
   place?: string;
@@ -686,6 +698,55 @@ export default function MesoscaleWorkspace({
     setState((current) => ({ ...current, ...values }));
   }
 
+  const energySettings = state.energySettings ?? {};
+  const legacyEnergyId = hasCurrentEnergyCoordinates(state.energy)
+    ? undefined
+    : state.energy?.id;
+  useEffect(() => {
+    if (!legacyEnergyId) return;
+    const abort = new AbortController();
+    api<EnergyFile>(
+      "/reports/mesoscale/energy/" + encodeURIComponent(legacyEnergyId),
+      undefined,
+      abort.signal,
+    )
+      .then((energy) => {
+        if (!abort.signal.aborted)
+          setState((current) =>
+            current.energy?.id === energy.id ? { ...current, energy } : current,
+          );
+      })
+      .catch((cause: Error) => {
+        if (!abort.signal.aborted) setError(cause.message);
+      });
+    return () => abort.abort();
+  }, [legacyEnergyId]);
+
+  async function uploadEnergyKMZ(file?: File) {
+    if (!file || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const form = new FormData();
+      form.set("file", file);
+      if (state.energy) form.set("energy_id", state.energy.id);
+      const response = await api<KMZFile | KMZMatch>(
+        "/reports/mesoscale/energy/kmz",
+        form,
+      );
+      const { id, name, points } = response;
+      change({
+        energyKMZ: { id, name, points },
+        energyMatch: "statuses" in response ? response : undefined,
+        energySettings: { ...energySettings, groups: undefined },
+      });
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function removeSource() {
     removeDialog.current?.close();
     setError("");
@@ -717,7 +778,29 @@ export default function MesoscaleWorkspace({
       const form = new FormData();
       form.set("file", file);
       if (kind === "energy") {
-        change({ energy: await api("/reports/assessment/files/energy", form) });
+        const energy = await api<EnergyFile>(
+          "/reports/mesoscale/energy/parse",
+          form,
+        );
+        let energyMatch: KMZMatch | undefined;
+        if (state.energyKMZ) {
+          const matchForm = new FormData();
+          matchForm.set("kmz_id", state.energyKMZ.id);
+          matchForm.set("energy_id", energy.id);
+          energyMatch = await api<KMZMatch>(
+            "/reports/mesoscale/energy/kmz",
+            matchForm,
+          );
+        }
+        change({
+          energy,
+          energyMatch,
+          energySettings: {
+            ...energySettings,
+            groups: undefined,
+            model_overrides: undefined,
+          },
+        });
       } else if (kind === "thunderstorm") {
         const next = await api<Source>(
           "/reports/assessment/files/thunderstorm",
@@ -824,6 +907,26 @@ export default function MesoscaleWorkspace({
   const [savedNotice, setSavedNotice] = useState("");
   async function download() {
     if (!templateUrl || !source || !state.runId || busy || !sensitivity) return;
+    if (legacyEnergyId) {
+      setError("请在发电量分析中确认机位坐标已更新后再导出。");
+      return;
+    }
+    if (state.energyKMZ && !state.energyMatch) {
+      setError("请补传发电量表，完成 KMZ 机位匹配后再导出。");
+      return;
+    }
+    const config = state.energy?.turbines
+      ? energyConfig(
+          state.energy,
+          energySettings,
+          state.energyKMZ,
+          state.energyMatch,
+        )
+      : undefined;
+    if (config && !config.primary_ids.length) {
+      setError("请至少纳入一台正选机组后再导出。");
+      return;
+    }
     const defaultName = "风资源评估报告.docx";
     let fileHandle;
     try {
@@ -872,6 +975,7 @@ export default function MesoscaleWorkspace({
       }
       form.set("extreme", JSON.stringify(extremeOptions));
       if (state.energy) form.set("energy_id", state.energy.id);
+      if (config) form.set("energy_config", JSON.stringify(config));
       if (latText.trim()) form.set("lat", latText.trim());
       if (lonText.trim()) form.set("lon", lonText.trim());
       if (state.alt.trim()) form.set("alt", state.alt.trim());
@@ -1042,6 +1146,9 @@ export default function MesoscaleWorkspace({
                     </label>
                     {source && (
                       <div className="ww-dropzone-actions">
+                        <span className="ww-dropzone-hint">
+                          点击上方区域可替换文件
+                        </span>
                         <button
                           type="button"
                           className="ww-button project-delete-confirm"
@@ -1083,9 +1190,33 @@ export default function MesoscaleWorkspace({
                           <div>
                             <strong>{state.energy.name}</strong>
                             <div className="ww-file-tags">
-                              <span className="ww-file-tag">
-                                发电量计算表已就绪
-                              </span>
+                              {state.energy.source && (
+                                <span className="ww-file-tag">
+                                  {state.energy.source === "wt"
+                                    ? "WT"
+                                    : state.energy.source === "greenwich"
+                                      ? "格林威治"
+                                      : "兼容表"}
+                                </span>
+                              )}
+                              {state.energy.turbines && (
+                                <span className="ww-file-tag">
+                                  {state.energy.turbines.length} 台机位
+                                </span>
+                              )}
+                              {state.energy.coordinate_system ===
+                                "CGCS2000_3deg" &&
+                                state.energy.coordinate_zone != null && (
+                                  <span className="ww-file-tag">
+                                    CGCS2000 第 {state.energy.coordinate_zone}{" "}
+                                    带
+                                  </span>
+                                )}
+                              {!state.energy.turbines && (
+                                <span className="ww-file-tag">
+                                  正在同步坐标…
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -1095,16 +1226,128 @@ export default function MesoscaleWorkspace({
                             发电量计算表（选填）
                           </span>
                           <strong>拖拽或点击上传 XLSX / CSV / TSV</strong>
+                          <small>支持 WT、格林威治及兼容格式逐台发电量表</small>
                         </div>
                       )}
                     </label>
                     {state.energy && (
                       <div className="ww-dropzone-actions">
+                        <span className="ww-dropzone-hint">
+                          点击上方区域可替换文件
+                        </span>
                         <button
                           type="button"
                           className="ww-button"
                           disabled={busy}
-                          onClick={() => change({ energy: undefined })}
+                          onClick={() =>
+                            change({
+                              energy: undefined,
+                              energyMatch: undefined,
+                              energySettings: {
+                                ...energySettings,
+                                groups: undefined,
+                                model_overrides: undefined,
+                              },
+                            })
+                          }
+                        >
+                          移除
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <div
+                    className={`ww-dropzone ${state.energyKMZ ? "is-loaded" : ""}`}
+                    onDragOver={(event) => event.preventDefault()}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      const file = event.dataTransfer.files?.[0];
+                      void uploadEnergyKMZ(file);
+                    }}
+                  >
+                    <label className="ww-dropzone-trigger">
+                      <input
+                        type="file"
+                        accept=".kmz,.kml"
+                        disabled={busy}
+                        onChange={(event) => {
+                          const file = event.currentTarget.files?.[0];
+                          event.currentTarget.value = "";
+                          void uploadEnergyKMZ(file);
+                        }}
+                      />
+                      {state.energyKMZ ? (
+                        <div className="ww-upload-card-meta">
+                          <div>
+                            <strong>{state.energyKMZ.name}</strong>
+                            <div className="ww-file-tags">
+                              {state.energyMatch ? (
+                                <>
+                                  <span className="ww-file-tag">
+                                    正选{" "}
+                                    {
+                                      Object.values(
+                                        state.energyMatch.statuses,
+                                      ).filter((s) => s === "primary").length
+                                    }{" "}
+                                    · 备选{" "}
+                                    {
+                                      Object.values(
+                                        state.energyMatch.statuses,
+                                      ).filter((s) => s === "backup").length
+                                    }
+                                  </span>
+                                  {(state.energyMatch.unmatched_ids.length >
+                                    0 ||
+                                    state.energyMatch.missing_points.length >
+                                      0) && (
+                                    <span className="ww-file-tag is-warn">
+                                      待核对{" "}
+                                      {state.energyMatch.unmatched_ids.length +
+                                        state.energyMatch.missing_points
+                                          .length}{" "}
+                                      项
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="ww-file-tag">
+                                  已读取 {state.energyKMZ.points.length} 个点位
+                                  · 补传发电量表后自动匹配
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="ww-dropzone-empty">
+                          <span className="ww-dropzone-badge">
+                            机位正备选（选填）
+                          </span>
+                          <strong>拖拽或点击上传 KMZ / KML</strong>
+                          <small>自动识别正选、备选分组并与发电量表匹配</small>
+                        </div>
+                      )}
+                    </label>
+                    {state.energyKMZ && (
+                      <div className="ww-dropzone-actions">
+                        <span className="ww-dropzone-hint">
+                          点击上方区域可替换文件
+                        </span>
+                        <button
+                          type="button"
+                          className="ww-button"
+                          disabled={busy}
+                          onClick={() =>
+                            change({
+                              energyKMZ: undefined,
+                              energyMatch: undefined,
+                              energySettings: {
+                                ...energySettings,
+                                groups: undefined,
+                              },
+                            })
+                          }
                         >
                           移除
                         </button>
@@ -1119,15 +1362,26 @@ export default function MesoscaleWorkspace({
                   </p>
                 )}
 
-                {source?.year && (
+                {(source?.year || state.energy || state.energyKMZ) && (
                   <div className="ww-report-actions">
-                    <button
-                      className="ww-button primary"
-                      type="button"
-                      onClick={() => setTab(LONG_TERM)}
-                    >
-                      进入长期分析
-                    </button>
+                    {source?.year && (
+                      <button
+                        className="ww-button primary"
+                        type="button"
+                        onClick={() => setTab(LONG_TERM)}
+                      >
+                        进入长期分析
+                      </button>
+                    )}
+                    {(state.energy || state.energyKMZ) && (
+                      <button
+                        className="ww-button"
+                        type="button"
+                        onClick={() => setTab(ENERGY)}
+                      >
+                        查看发电量分析
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -1748,15 +2002,26 @@ export default function MesoscaleWorkspace({
             )}
 
             {tab === ENERGY && (
-              <EnergySensitivityTable
-                losses={energyLosses}
-                custom={customEnergyLosses}
-                totals={sensitivity?.totals}
-                onChange={(energyLosses) => change({ energyLosses })}
-                onChangeCustom={(customEnergyLosses) =>
-                  change({ customEnergyLosses })
-                }
-              />
+              <>
+                <EnergySensitivityTable
+                  losses={energyLosses}
+                  custom={customEnergyLosses}
+                  totals={sensitivity?.totals}
+                  onChange={(energyLosses) => change({ energyLosses })}
+                  onChangeCustom={(customEnergyLosses) =>
+                    change({ customEnergyLosses })
+                  }
+                />
+                <EnergyResultTable
+                  file={state.energy}
+                  kmz={state.energyKMZ}
+                  match={state.energyMatch}
+                  settings={energySettings}
+                  factor={combinedFactorNum}
+                  onManageFiles={() => setTab(DATA)}
+                  onSettings={(energySettings) => change({ energySettings })}
+                />
+              </>
             )}
             {errorNotice}
           </section>

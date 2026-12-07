@@ -876,6 +876,7 @@ def build(
     hub_density=None,
     density_reference_height_m=None,
     energy_sensitivity=None,
+    energy_config=None,
     mean_temperature_c=None,
     wind_shear_exponent=None,
     thunderstorm_options=None,
@@ -1453,10 +1454,26 @@ def build(
     if updated_template_layout:
         fields.update(fill_sensitivity_text(doc, standard, custom, impact))
     factor_text = f"{factor:.2f}" if energy_sensitivity is not None else f"{factor:g}"
-    fields.update(
-        energy_table(None if approved_layout else doc.tables[6], energy_file, factor, fill_cell)
+    write_energy_details = bool(energy_file) and (
+        updated_template_layout or energy_config is not None
     )
-    if formal_layout:
+    if write_energy_details:
+        from wind_platform.services.energy_results import EnergyConfig, energy_result, parse_energy
+        from wind_platform.services.energy_word import write_body, write_table
+
+        config = energy_config or EnergyConfig()
+        energy_output = energy_result(parse_energy(energy_file), factor, config)
+        write_body(doc, energy_output, config, factor)
+        write_table(doc, energy_output, config)
+        fields["理论电量合计"] = f"{energy_output['energy']:.2f}"
+        fields["单机理论电量均值"] = (
+            f"{energy_output['energy'] / len(energy_output['primary']):.2f}"
+        )
+    else:
+        fields.update(
+            energy_table(None if approved_layout else doc.tables[6], energy_file, factor, fill_cell)
+        )
+    if formal_layout or write_energy_details:
         fields["理论发电量汇总"] = (
             f"尾流后理论年发电量合计为 {fields['理论电量合计']} MWh，"
             f"单机平均为 {fields['单机理论电量均值']} MWh。"

@@ -16,6 +16,8 @@ from wind_platform.core.calculations import CalculationError
 from wind_platform.services import assessment_extreme, mesoscale_report, pressure_location
 from wind_platform.services.approved_assessment_template import select_thunderstorm_section
 from wind_platform.services.assessment_export_review import export_review
+from wind_platform.services.energy_kmz import match_points, read_points
+from wind_platform.services.energy_results import EnergyConfig, current_energy_parse, parse_energy
 from wind_platform.services.report_catalog import catalog, release
 from wind_platform.services.word_report import MAX_FIGURES, MIB, ReportManifest, build_report
 
@@ -130,6 +132,8 @@ async def upload_assessment_file(kind: str, request: Request):
                 row["valid_count"] > 0 for row in detail["year_coverage"]
             ):
                 raise CalculationError(detail["coverage_error"])
+        elif kind == "energy":
+            detail = await run_in_threadpool(parse_energy, raw)
         elif kind == "pressure":
             detail = {
                 "stations": await run_in_threadpool(assessment_extreme.pressure_stations, raw)
@@ -144,6 +148,53 @@ async def upload_assessment_file(kind: str, request: Request):
                 "sha256": local.original(raw),
             },
         )
+
+
+@router.post("/reports/mesoscale/energy/parse")
+async def upload_energy(request: Request):
+    return await upload_assessment_file("energy", request)
+
+
+@router.get("/reports/mesoscale/energy/{file_id}")
+def saved_energy(file_id: str, request: Request):
+    local = request.app.state.wind_store
+    record = assessment_file_record(local, file_id, "energy")
+    if current_energy_parse(record):
+        return record
+    # Reuse the original file and id under the append-only assessment store.
+    return {**record, **parse_energy(local.read_original(record["sha256"]))}
+
+
+@router.post("/reports/mesoscale/energy/kmz")
+async def energy_kmz(request: Request):
+    local = request.app.state.wind_store
+    async with request.form(max_files=1, max_fields=2) as form:
+        file = form.get("file")
+        saved_id = form.get("kmz_id")
+        if isinstance(file, UploadFile) and file.size and file.size <= 4 * MIB:
+            raw = await file.read()
+            points = await run_in_threadpool(read_points, raw)
+            kmz = local.put(
+                "assessment-files",
+                {
+                    "kind": "energy-kmz",
+                    "name": file.filename or "机位分组",
+                    "points": points,
+                    "sha256": local.original(raw),
+                },
+            )
+        elif file is None and isinstance(saved_id, str) and saved_id:
+            kmz = assessment_file_record(local, saved_id, "energy-kmz")
+        else:
+            raise CalculationError("请选择不超过 4 MB 的 KMZ 或 KML 文件。")
+        energy_id = form.get("energy_id")
+        if isinstance(energy_id, str) and energy_id:
+            energy = await run_in_threadpool(saved_energy, energy_id, request)
+            return {
+                **kmz,
+                **await run_in_threadpool(match_points, kmz["points"], energy["turbines"]),
+            }
+        return kmz
 
 
 @router.get("/reports/assessment/files/source/{file_id}")
@@ -353,7 +404,7 @@ class EnergySensitivityOptions(BaseModel):
 @router.post("/reports/templates/{key}/{version}/export")
 async def export_registered(key: str, version: str, request: Request):
     data, render = release(key, version)
-    async with request.form(max_files=2, max_fields=18) as form:
+    async with request.form(max_files=2, max_fields=19) as form:
         upload = form.get("data")
         source_id = form.get("source_id")
         local = request.app.state.wind_store
@@ -392,6 +443,12 @@ async def export_registered(key: str, version: str, request: Request):
                 sensitivity = EnergySensitivityOptions.model_validate_json(sensitivity_json)
             except ValidationError as exc:
                 raise CalculationError("请检查发电量敏感性分析的折减项目。") from exc
+        energy_config = None
+        if config_json := form.get("energy_config"):
+            try:
+                energy_config = EnergyConfig.model_validate_json(config_json)
+            except ValidationError as exc:
+                raise CalculationError("请检查机位分组、机型容量及限电配置。") from exc
         energy = form.get("energy")
         if energy is not None and (
             not isinstance(energy, UploadFile) or energy.size is None or energy.size > 4 * MIB
@@ -456,6 +513,7 @@ async def export_registered(key: str, version: str, request: Request):
             hub_density=heights.hub_density,
             density_reference_height_m=heights.density_reference_height_m,
             energy_sensitivity=sensitivity.model_dump() if sensitivity is not None else None,
+            energy_config=energy_config,
             mean_temperature_c=heights.mean_temperature_c,
             wind_shear_exponent=heights.wind_shear_exponent,
             **extreme.calculation_options(local),

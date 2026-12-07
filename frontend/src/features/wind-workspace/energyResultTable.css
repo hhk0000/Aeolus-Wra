@@ -1,0 +1,660 @@
+.ww-energy-section {
+  margin-top: 24px;
+  padding-top: 22px;
+  border-top: 1px solid var(--ui-line);
+  gap: 14px;
+}
+
+.ww-energy-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.ww-energy-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.ww-energy-heading h3 {
+  margin: 0;
+}
+
+.ww-energy-coord-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ui-ink-secondary);
+  background: var(--ui-soft);
+  border: 1px solid var(--ui-line);
+  font-variant-numeric: tabular-nums;
+}
+
+.ww-energy-source-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ww-energy-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 320px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--ui-muted);
+  background: var(--ui-subtle);
+  border: 1px solid var(--ui-line);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ww-energy-file-chip strong {
+  color: var(--ui-ink);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ww-energy-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  padding: 18px 20px;
+  border-radius: 12px;
+  border: 1px dashed var(--ui-line-strong);
+  background: var(--ui-subtle);
+}
+
+.ww-energy-empty p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ui-ink-secondary);
+  max-width: 68ch;
+}
+
+/* Compact 4-item engineering readout strip */
+.ww-energy-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-subtle);
+  overflow: hidden;
+}
+
+.ww-energy-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 14px;
+  min-width: 0;
+}
+
+.ww-energy-metric + .ww-energy-metric {
+  border-left: 1px solid var(--ui-line);
+}
+
+.ww-energy-metric-label {
+  font-size: 11.5px;
+  color: var(--ui-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ww-energy-metric-value {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ui-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Inline controls bar */
+.ww-energy-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 9px 14px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-paper);
+}
+
+.ww-energy-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ui-ink);
+  cursor: pointer;
+  user-select: none;
+}
+
+.ww-energy-check input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--ui-sage);
+  cursor: pointer;
+}
+
+.ww-energy-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--ui-ink-secondary);
+  white-space: nowrap;
+}
+
+.ww-energy-field input[type="number"] {
+  width: 72px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--ui-control-border);
+  border-radius: 7px;
+  background: var(--ui-paper);
+  color: var(--ui-ink);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.ww-energy-field input[type="number"]:focus {
+  outline: none;
+  border-color: var(--ui-focus);
+  box-shadow: 0 0 0 3px var(--ui-focus-ring);
+}
+
+.ww-energy-factor-note {
+  margin-left: auto;
+  font-size: 12.5px;
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ww-energy-factor-note strong {
+  color: var(--ui-on-selected);
+  font-weight: 700;
+}
+
+/* Pending model parameters */
+.ww-energy-pending-models {
+  border: 1px solid var(--ui-line-strong);
+  border-radius: 10px;
+  background: var(--ui-subtle);
+  padding: 10px 14px;
+}
+
+.ww-energy-pending-models summary {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ui-ink-secondary);
+  cursor: pointer;
+}
+
+.ww-energy-pending-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.ww-energy-pending-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.ww-energy-pending-name {
+  font-size: 12.5px;
+  color: var(--ui-ink);
+}
+
+/* Compact high-density 12/13-column result table fitting standard desktop widths */
+.ww-energy-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-paper);
+}
+
+.ww-energy-scroll .ww-result-table.ww-energy-table {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+.ww-energy-scroll .ww-result-table.ww-energy-table thead th {
+  padding: 7px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  vertical-align: middle;
+  background: var(--ui-table-head);
+  color: var(--ui-ink);
+}
+
+.ww-energy-scroll .ww-result-table.ww-energy-table thead th:first-child {
+  padding-left: 8px;
+  padding-right: 6px;
+}
+
+.ww-energy-scroll .ww-result-table.ww-energy-table thead th:last-child {
+  padding-right: 7px;
+}
+
+.ww-energy-unit {
+  display: block;
+  margin-top: 1px;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--ui-muted);
+}
+
+.ww-energy-scroll .ww-result-table.ww-energy-table tbody th[scope="row"] {
+  padding: 5px 7px;
+  text-align: center;
+  white-space: nowrap;
+  font-weight: 700;
+  color: var(--ui-ink);
+  background: var(--ui-table-rowhead);
+}
+
+.ww-energy-scroll .ww-result-table.ww-energy-table tbody td {
+  padding: 5px 5px;
+  white-space: nowrap;
+  background: var(--ui-paper);
+  color: var(--ui-ink);
+}
+
+.ww-energy-scroll .ww-result-table.ww-energy-table :is(th, td).is-num {
+  text-align: right;
+}
+
+.ww-energy-scroll .ww-result-table.ww-energy-table :is(th, td).is-center {
+  text-align: center;
+}
+
+/* Summary rows (平均值 / 求和) aligned with global two-tier theme tokens */
+.ww-energy-scroll
+  .ww-result-table.ww-energy-table
+  tbody
+  tr.ww-energy-summary
+  > :is(th, td) {
+  padding-top: 6px;
+  padding-bottom: 6px;
+  font-weight: 700;
+  background: var(--ui-table-head);
+  color: var(--ui-on-selected);
+}
+
+.ww-energy-scroll
+  .ww-result-table.ww-energy-table
+  tbody
+  tr.ww-energy-summary-first
+  > :is(th, td) {
+  border-top: 2px solid var(--ui-sage-mid);
+}
+
+.ww-energy-scroll
+  .ww-result-table.ww-energy-table
+  tbody
+  tr.ww-energy-summary-last
+  > :is(th, td) {
+  border-bottom: 1.5px solid var(--ui-line-strong);
+}
+
+.ww-energy-summary-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ui-on-selected);
+  white-space: nowrap;
+}
+
+/* Backup rows subtly distinguished below 求和 */
+.ww-energy-scroll
+  .ww-result-table.ww-energy-table
+  tbody
+  tr.ww-energy-backup-row
+  > td {
+  color: var(--ui-muted);
+}
+
+.ww-energy-scroll
+  .ww-result-table.ww-energy-table
+  tbody
+  tr.ww-energy-backup-row
+  > th[scope="row"] {
+  color: var(--ui-muted);
+}
+
+/* Compact per-turbine group control. */
+.ww-energy-scroll .ww-result-table.ww-energy-table td.ww-energy-cell-actions {
+  padding: 3px 6px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.ww-energy-seg {
+  display: inline-flex;
+  vertical-align: middle;
+  overflow: hidden;
+  border: 1px solid var(--ui-line);
+  border-radius: 7px;
+  background: var(--ui-subtle);
+}
+
+.ww-energy-seg button {
+  height: 21px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ui-muted);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ww-energy-seg button + button {
+  border-left: 1px solid var(--ui-line);
+}
+
+.ww-energy-seg button[aria-pressed="false"]:hover {
+  background: var(--ui-soft);
+  color: var(--ui-ink);
+}
+
+.ww-energy-seg button[aria-pressed="true"] {
+  background: var(--ui-paper);
+  color: var(--ui-ink);
+  font-weight: 700;
+}
+
+.ww-energy-seg button[data-group="primary"][aria-pressed="true"] {
+  background: var(--ui-sage-soft);
+  color: var(--ui-on-selected);
+}
+
+.ww-energy-seg button:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: -2px;
+}
+
+.ww-energy-muted-tag {
+  padding: 3px 7px;
+  border: 1px solid var(--ui-line);
+  border-radius: 7px;
+  background: var(--ui-subtle);
+  color: var(--ui-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.ww-energy-excluded {
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-subtle);
+}
+
+.ww-energy-excluded > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 12px;
+  color: var(--ui-ink);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.ww-energy-excluded > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ww-energy-excluded > summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1px solid var(--ui-muted);
+  border-top: 1px solid var(--ui-muted);
+  transform: rotate(45deg);
+}
+
+.ww-energy-excluded[open] > summary::before {
+  transform: rotate(135deg);
+}
+
+.ww-energy-excluded > summary .ww-energy-excluded-actions {
+  margin-left: auto;
+}
+
+.ww-energy-excluded-actions {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.ww-energy-excluded-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 208px), 1fr));
+  gap: 7px;
+  list-style: none;
+  margin: 0;
+  padding: 0 12px 10px;
+}
+
+.ww-energy-excluded-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 7px;
+  border: 1px solid var(--ui-line);
+  border-radius: 7px;
+  background: var(--ui-paper);
+  color: var(--ui-ink-secondary);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.ww-energy-excluded-list strong {
+  color: var(--ui-ink);
+}
+
+.ww-energy-pill,
+.ww-energy-ignore-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.ww-energy-pill.is-primary {
+  background: var(--ui-sage-soft);
+  border: 1px solid var(--ui-sage-mid);
+  color: var(--ui-on-selected);
+}
+
+.ww-energy-pill.is-primary:hover {
+  background: var(--ui-table-head);
+  border-color: var(--ui-sage);
+}
+
+.ww-energy-pill.is-backup {
+  background: var(--ui-subtle);
+  border: 1px solid var(--ui-line-strong);
+  color: var(--ui-muted);
+}
+
+.ww-energy-pill.is-backup:hover {
+  background: var(--ui-soft);
+  color: var(--ui-ink);
+  border-color: var(--ui-sage);
+}
+
+.ww-energy-ignore-button {
+  margin-left: 4px;
+  padding: 0 6px;
+  background: transparent;
+  border: 1px solid var(--ui-line);
+  color: var(--ui-muted);
+  font-weight: 500;
+}
+
+.ww-energy-ignore-button:hover {
+  background: var(--ui-paper);
+  border-color: var(--ui-sage);
+  color: var(--ui-on-selected);
+}
+
+/* KMZ exception cards */
+.ww-energy-exceptions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+}
+
+.ww-energy-exception-card {
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-subtle);
+  padding: 12px 14px;
+}
+
+.ww-energy-exception-card h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ui-ink);
+}
+
+.ww-energy-exception-card ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ww-energy-exception-card li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--ui-paper);
+  border: 1px solid var(--ui-line);
+  font-size: 12px;
+}
+
+.ww-energy-exception-label {
+  color: var(--ui-ink-secondary);
+}
+
+.ww-energy-exception-label strong {
+  color: var(--ui-ink);
+}
+
+.ww-energy-exception-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ww-energy-exception-coords {
+  font-size: 11.5px;
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1380px) {
+  .ww-energy-scroll .ww-result-table.ww-energy-table {
+    font-size: 10.5px;
+  }
+  .ww-energy-scroll .ww-result-table.ww-energy-table thead th {
+    padding: 6px 3px;
+    font-size: 10.5px;
+  }
+  .ww-energy-scroll .ww-result-table.ww-energy-table tbody th[scope="row"] {
+    padding: 4px 5px;
+  }
+  .ww-energy-scroll .ww-result-table.ww-energy-table tbody td {
+    padding: 4px 3px;
+  }
+  .ww-energy-scroll .ww-result-table.ww-energy-table td.ww-energy-cell-actions {
+    padding: 3px 4px;
+  }
+  .ww-energy-seg button {
+    height: 19px;
+    padding: 0 5px;
+    font-size: 10.5px;
+  }
+
+  .ww-energy-pill,
+  .ww-energy-ignore-button {
+    height: 20px;
+    padding: 0 5px;
+    font-size: 10.5px;
+  }
+  .ww-energy-ignore-button {
+    margin-left: 3px;
+  }
+}
+
+@media (max-width: 960px) {
+  .ww-energy-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ww-energy-metric:nth-child(3) {
+    border-left: 0;
+  }
+  .ww-energy-metric:nth-child(n + 3) {
+    border-top: 1px solid var(--ui-line);
+  }
+  .ww-energy-factor-note {
+    margin-left: 0;
+  }
+}

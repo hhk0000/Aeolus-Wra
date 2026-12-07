@@ -12,7 +12,7 @@
 | A02 | 年度覆盖率、20 年基准、跨年窗口和短期资料分析 | [评估计算](../backend/src/wind_platform/services/mesoscale_report.py)中的 natural_year_coverage、assessment_window、select_year |
 | A03 | ERA5 自动定位、海拔手填、格林威治手填位置 | [选点数据提取](../backend/src/wind_platform/services/mesoscale_report.py)中的 assessment_source · [分析配置](../frontend/src/features/wind-workspace/MesoscaleWorkspace.tsx) |
 | A04 | 一年内 1–12 月的图表与统计口径 | [评估图表与模板填充](../backend/src/wind_platform/services/mesoscale_report.py)中的 build |
-| A05 | 空气密度、机组表与综合修正系数 | [分析配置](../frontend/src/features/wind-workspace/MesoscaleWorkspace.tsx) · [报告接口](../backend/src/wind_platform/api/reports.py) · [机组电量计算](../backend/src/wind_platform/services/mesoscale_energy.py) |
+| A05 | 空气密度、机组表与综合修正系数 | [分析配置](../frontend/src/features/wind-workspace/MesoscaleWorkspace.tsx) · [报告接口](../backend/src/wind_platform/api/reports.py) · [机组电量计算](../backend/src/wind_platform/services/energy_results.py) |
 | A06 | 报告类型切换、配置页面和图表显示 | [项目和报告类型入口](../frontend/src/App.tsx) · [资源评估工作区](../frontend/src/features/wind-workspace/MesoscaleWorkspace.tsx) |
 | A07 | Word 图位、14 cm 外框、表格与模板版本 | [模板目录](../backend/src/wind_platform/report_templates/catalog.json) · [Word 套版](../backend/src/wind_platform/services/mesoscale_report.py) |
 | A08 | 地点匹配、50 年一遇最大风速与密度折算 | [地点匹配](../backend/src/wind_platform/services/pressure_location.py) · [评估计算](../backend/src/wind_platform/services/assessment_extreme.py) · [规范与校核库](../backend/src/wind_platform/core/standards.py) |
@@ -60,7 +60,11 @@
 - 风速外推仍以风速源层高度为依据。同高时直接采用导入风速。成果图表、正文和结论按轮毂风速和轮毂空气密度统计，资料来源保留原始高度。
 - 风功率密度分级单独选层。轮毂在 120 m 及以下时采用轮毂高度。轮毂超过 120 m 时，优先采用导入数据中 120 m 及以下、覆盖率达标并能取得同高空气密度的最高层。找不到可用层且源层高于 120 m 时，用手填风切变指数逐条换算 120 m 风速，源层空气密度按式（2-2）推算到 120 m，计算该层平均风功率密度后查 120 m 分级表。缺少风切变指数时，Word 相关等级字段留空并红色高亮。10～120 m 内的非列出高度按相邻阈值线性插值。分档取下限含、上限不含，7 级最大值含边界。判级高度和阈值留在成果快照。
 - 空气密度、可选机组发电量表和综合修正系数在分析配置维护，报告预览直接使用。现有修正系数默认 75%，保留可编辑。
-- 机组表首表需有序号、尾流后理论年发电量（MWh）、单机容量（MW）。现行单机上网电量为尾流后理论年电量乘修正系数，容量系数暂以 8760 小时计算。详细输入和边界见[报告模板说明](REPORT_TEMPLATES.md)。
+- 支持 WT「平均」和格林威治「Result Grid」原始 XLSX，并兼容含唯一机位编号、尾流后理论年发电量和单机容量的 CSV、TSV、XLSX。机型按原始机型首次出现顺序脱敏，已知直径和容量时采用 `WTG{编号}-{直径}-{MW}`。
+- 网页与 Word 表 2.3-1 共用机位平面坐标。原表采用经纬度、X/Y 为有效度数，或缺少 X/Y 而有有效经纬度时，按全场有效机位平均经度确定 CGCS2000 高斯-克吕格三度带。X 为带号在前的东坐标，Y 为北坐标，转换值保留三位小数。原表已提供的平面坐标沿用原值。KMZ 匹配继续读取原始经纬度。
+- 发电量解析记录带解析版本、坐标系和带号字段。旧项目按原文件重新解析，保留原资料 ID 和机位分组。
+- 正选和备选均以尾流后发电量乘敏感性分析平均情形的未修约综合修正系数。可选限电按年上网电量乘（1 − 限电率）。报告汇总和装机均只统计正选机位，等效满负荷小时数以正选最终电量除以正选逐台装机容量之和，容量系数以 8760 h 折算。
+- KMZ/KML 可先上传，后续补传发电量表自动匹配。识别分组标签后，优先使用清洗后的机位名称，必要时在 50 m 内按经纬度匹配。导入 KMZ 后只纳入成功匹配的点位及手动纳入的机位，分别显示表中未匹配机位和 KMZ 漏点。
 
 ## 界面和报告
 
@@ -83,7 +87,7 @@
 - 期资料不足 20 年时，Word 删除长期代表年分析及近 20 年图，表 1.3-1 改为资料期各年风速表，仅展示实际年份。近十年均值缺资料时填「资料不足」。3～25 m/s 有效时数按 2.5 ≤ v < 25.5 m/s 的样本数乘实际步长，合并多年时再除以分析年数，空气密度在报告中统一显示 3 位小数。
 - Word 月、日变化图左轴按 1 m/s 一格，右轴按 A04 的峰值档位定间隔，频率图按 2 个百分点一格。三图按各自规则计算上限后多留一格。红色功率线沿曲线固定 12 像素实段、8 像素空缺，图例与实线/虚线、标记一致。频率图保持蓝红配色。只移除已生成图的「【换图】」提示。宋体和 Times New Roman 仅用于可编辑公式及自动填入的绿色数值，其余文字沿用模板字体。结论的风功率密度等级用绿字常规字重。
 - 正文的威布尔图使用左风向玫瑰、右频率拟合双联图。A、k 来自所选拟合方法，U、P 为分析期实际统计的均速和平均风功率密度。频率表和图按 Excel 插件口径显示 0～25 的整数中心档。风速频率档 j 按 j−0.5 < v ≤ j+0.5 计数，风能频率按 j−0.5 ≤ v < j+0.5 加总 v³。分母取全年有效样本数或其 v³ 总量，溢出档仅纳入分母。3～25 m/s 合计对各列分别加总 3～25 档的未修约频率。长期和月度玫瑰图留在网页，正式 Word 正文按样稿安排图位。
-- 报告名称统一为《风资源评估报告》，表 2.3-1 沿用 A4 横向分节。上传机组表时补尾流后理论年发电量合计与单机均值。封面标识、资信等级证明留作项目校审项。
+- 《风资源评估报告》1.3.7 的表 2.3-1 保留 A4 横向分节。上传机组表后，按正选、平均值、求和、备选写入原生表格，限电开关决定 12 或 13 列。表头跨页重复，自动填入内容为绿色。第 1.3 节按正选容量和规格写入装机概况，第 2.3 节使用同一份正选汇总。无机组表时保留样表待校审。
 - 表格按正式模板的表头、行列、单位、精度及合并结构填写。当前处理器按模板第 1–8 张表及行列绑定，保留 Word 原生表格。改版式时应复核映射，涉及统计口径差异时先确认，再修改算法。发布、比对和回退步骤见[模板发布与回退](REPORT_TEMPLATES.md)。
 
 ### A08 中尺度前期评估 50 年一遇最大风速

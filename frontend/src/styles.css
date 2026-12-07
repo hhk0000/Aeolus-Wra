@@ -281,19 +281,10 @@ button:disabled {
   letter-spacing: -1px;
 }
 .brand-icon {
-  display: grid;
-  place-items: center;
+  display: block;
+  flex: none;
   width: 43px;
   height: 43px;
-  border-radius: 14px;
-  background: var(--ui-brand-gradient);
-  color: #ffffff;
-  box-shadow: var(--ui-shadow-card);
-}
-.brand-blades {
-  transform-origin: 14px 13px;
-  will-change: transform;
-  animation: spin 6s linear infinite;
 }
 .brand-caption {
   display: block;
@@ -1841,7 +1832,6 @@ p {
   .brand-icon {
     width: 40px;
     height: 40px;
-    flex-shrink: 0;
   }
   .sidebar nav {
     margin-top: 40px;
@@ -1913,7 +1903,6 @@ p {
   .brand-icon {
     width: 36px;
     height: 36px;
-    border-radius: 12px;
   }
   .nav-item {
     padding: 14px 15px;
@@ -2421,11 +2410,6 @@ dialog.modal {
 .brand-icon {
   width: 36px;
   height: 36px;
-  border-radius: 10px;
-}
-.brand-icon svg {
-  width: 22px;
-  height: 24px;
 }
 .workspace-label {
   margin: 26px 10px 10px;

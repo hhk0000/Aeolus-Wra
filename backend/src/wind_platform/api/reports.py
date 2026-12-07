@@ -467,6 +467,8 @@ async def export_registered(key: str, version: str, request: Request):
         ):
             value = str(form.get(field, "")).strip()
             if value:
+                if field in {"lat", "lon"}:
+                    value = value.rstrip("°").rstrip()
                 try:
                     if not lo <= float(value) <= hi:
                         raise ValueError()

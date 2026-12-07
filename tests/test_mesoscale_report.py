@@ -10,6 +10,9 @@ from zipfile import ZipFile
 import pytest
 from docx import Document
 from docx.enum.text import WD_COLOR_INDEX
+from docx.oxml import parse_xml
+from docx.oxml.ns import qn
+from docx.text.run import Run
 from fastapi.testclient import TestClient
 from PIL import Image
 from wind_platform.api import reports
@@ -155,7 +158,7 @@ def test_assessment_extreme_template_keeps_equations_and_green_fields():
         ),
         ("综合以上方法计算结果", {"场址最大风速", "标准空气密度下最大风速", "机组参考风速类别"}),
         (
-            "（4）风电场【分析高度】",
+            "⑥ 风电场【分析高度】",
             {"分析高度", "场址最大风速", "标准空气密度下最大风速", "机组参考风速类别"},
         ),
     ):
@@ -1336,7 +1339,7 @@ def test_five_day_thunderstorm_automatically_uses_hourly_observations(tmp_path):
     assert f"最大风速取{extreme['adopted_site']:.2f}m/s" in summary
     assert f"标准空气密度下为{extreme['adopted']:.2f}m/s" in summary
     assert any(text.startswith("鉴于本阶段实测资料有限") for text in revised_text)
-    conclusion = next(text for text in revised_text if text.startswith("（4）风电场100m 高度处"))
+    conclusion = next(text for text in revised_text if text.startswith("⑥ 风电场100m 高度处"))
     assert f"按场址空气密度估算的 50 年一遇最大风速为{extreme['adopted_site']:.2f}m/s" in conclusion
     assert f"折算至标准空气密度后为{extreme['adopted']:.2f}m/s" in conclusion
     template, _ = release("mesoscale", "1.3.7")
@@ -1542,7 +1545,7 @@ def test_assessment_coordinates_flow_through_upload_existing_source_and_word(tmp
     )
     assert report.status_code == 200, report.text[:400]
     assert any(
-        "中尺度数据点位坐标为27.75、106.55" in paragraph.text
+        "中尺度数据点位坐标为27.75°、106.55°" in paragraph.text
         for paragraph in Document(BytesIO(report.content)).paragraphs
     )
 
@@ -1732,7 +1735,7 @@ def test_export_review_reflects_report_marks(tmp_path):
     review = loads(b64decode(response.headers["X-Assessment-Review"]))
     assert len(review["red"]) == 1 and "风功率密度等级" in review["red"][0]
     assert any("已满 5 年" in entry for entry in review["yellow"])
-    assert any("经纬度或海拔" in entry for entry in review["yellow"])
+    assert not any("经纬度或海拔" in entry for entry in review["yellow"])
     doc = Document(BytesIO(response.content))
     assert any(run.font.highlight_color == 6 for p in doc.paragraphs for run in p.runs)
     assert any("代表年待人工复核" in p.text for p in doc.paragraphs)
@@ -1754,6 +1757,139 @@ def assessment_word_source(year_speeds, height=100):
             )
         )
     return "\n".join(rows).encode()
+
+
+def bookmarked_runs(root, number):
+    (start,) = root.xpath(f".//w:bookmarkStart[@w:name='AeolusReviewField_{number}']")
+    for element in start.itersiblings():
+        if element.tag == qn("w:bookmarkEnd") and element.get(qn("w:id")) == start.get(qn("w:id")):
+            break
+        if element.tag == qn("w:r"):
+            run = Run(element, None)
+            if run.text:
+                yield run
+
+
+@pytest.mark.parametrize(
+    "project", ["海上风电工程评估2026", "", "风" * 39], ids=["filled", "missing", "long"]
+)
+def test_assessment_project_name_cover_and_headers(tmp_path, project):
+    client = TestClient(create_app(tmp_path))
+    response = client.post(
+        "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
+        files={"data": ("wind.txt", assessment_word_source([(2025, 7)]))},
+        data={"density": 1.2, "project": project},
+    )
+    assert response.status_code == 200, response.text[:400]
+    review = loads(b64decode(response.headers["X-Assessment-Review"]))
+    bindings = {
+        "word/document.xml": (131, 135, 138),
+        **{f"word/header{i}.xml": (i + 178,) for i in range(3, 8)},
+    }
+    with ZipFile(BytesIO(response.content)) as package:
+        styles = parse_xml(package.read("word/styles.xml"))
+        for part, numbers in bindings.items():
+            root = parse_xml(package.read(part))
+            for number in numbers:
+                runs = list(bookmarked_runs(root, number))
+                text = "".join(run.text for run in runs)
+                if project:
+                    assert text == project
+                    assert all(is_green(run._r) for run in runs)
+                    assert all(run.font.name == "Times New Roman" for run in runs)
+                    assert all(
+                        run._r.xpath("./w:rPr/w:rFonts/@w:eastAsia") == ["宋体"] for run in runs
+                    )
+                else:
+                    assert text.startswith("【") and text.endswith("】") and "横沙" in text
+                    assert all(run.font.highlight_color == WD_COLOR_INDEX.YELLOW for run in runs)
+            if part != "word/document.xml":
+                paragraph = root.xpath("./w:p")[0]
+                assert paragraph.xpath("./w:pPr/w:pBdr/w:bottom/@w:val") == ["single"]
+                (tab,) = paragraph.xpath("./w:pPr/w:tabs/w:tab")
+                expected = {
+                    "word/header3.xml": "9355",
+                    "word/header4.xml": "9353",
+                    "word/header5.xml": "14286",
+                    "word/header6.xml": "9353",
+                    "word/header7.xml": "8900",
+                }
+                assert (tab.get(qn("w:val")), tab.get(qn("w:pos"))) == ("right", expected[part])
+                (inline_tab,) = paragraph.xpath("./w:r/w:tab")
+                (style_id,) = paragraph.xpath("./w:pPr/w:pStyle/@w:val")
+                while style_id:
+                    (style,) = styles.xpath(f"./w:style[@w:styleId='{style_id}']")
+                    assert not style.xpath("./w:pPr/w:tabs/w:tab")
+                    style_id = next(iter(style.xpath("./w:basedOn/@w:val")), None)
+                should_wrap = len(project) == 39 and part != "word/header5.xml"
+                assert len(inline_tab.getparent().xpath("./w:br")) == int(should_wrap)
+                if should_wrap:
+                    assert inline_tab.getprevious().tag == qn("w:br")
+                assert paragraph.xpath("./w:r/w:t/text()")[-1] == "风资源评估报告"
+    assert ("项目名称需补填" in review["yellow"]) is (not project)
+    doc = Document(BytesIO(response.content))
+    bound_section = doc.sections[5]
+    (right_stop,) = bound_section.header.paragraphs[0].paragraph_format.tab_stops
+    assert right_stop.position == (
+        bound_section.page_width
+        - bound_section.left_margin
+        - bound_section.right_margin
+        - bound_section.gutter
+    )
+    example = next(p for p in doc.paragraphs if p.text.startswith("图1.2-1"))
+    assert example.text == "图1.2-1 【横沙新洲园区】位置图"
+    sample_name = next(r for r in example.runs if r.text == "【横沙新洲园区】")
+    assert sample_name.font.highlight_color == WD_COLOR_INDEX.YELLOW
+    now = datetime.now()
+    for number, label, expected in (
+        (132, "编制单位：", "上海电力设计院有限公司"),
+        (133, "资质证书：", "甲102024010681"),
+        (134, "出版日期：", f"{now.year}年{now.month}月"),
+    ):
+        paragraph = next(p for p in doc.paragraphs if p.text.startswith(label))
+        assert paragraph.text == label + expected
+        runs = list(bookmarked_runs(doc.element, number))
+        assert "".join(r.text for r in runs) == expected
+        assert all(is_green(r._r) and r.font.name == "Times New Roman" for r in runs)
+
+
+def test_assessment_entered_coordinates_are_green_with_one_degree_sign(tmp_path):
+    client = TestClient(create_app(tmp_path))
+    response = client.post(
+        "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
+        files={"data": ("wind.txt", assessment_word_source([(2025, 7)]))},
+        data={"density": 1.2, "lat": "31.25°", "lon": "-121.60°", "alt": "12.5"},
+    )
+    assert response.status_code == 200, response.text[:400]
+    doc = Document(BytesIO(response.content))
+    paragraph = next(p for p in doc.paragraphs if p.text.startswith("中尺度数据点位坐标为"))
+    assert paragraph.text == "中尺度数据点位坐标为31.25°、-121.60°，海拔高度为12.5 m。"
+    assert {r.text for r in paragraph.runs if is_green(r._r)} == {"31.25", "-121.60", "12.5"}
+    assert not any(r.font.highlight_color for r in paragraph.runs if r.text)
+
+
+@pytest.mark.parametrize(("speed", "safety_class"), [(7, "IEC III 类及以上"), (12, "IEC S 类")])
+def test_assessment_extreme_conclusions_use_safety_class(speed, safety_class):
+    template, render = release("mesoscale", "1.3.7")
+    data = render(template, assessment_word_source([(2025, speed)]), 1.2, "")
+    doc = Document(BytesIO(data))
+    summary = next(
+        p for p in doc.paragraphs if p.text.startswith("根据平均风速倍数法计算结果，推荐")
+    )
+    conclusion = next(p for p in doc.paragraphs if p.text.startswith("⑥ 风电场"))
+    preceding = next(p for p in doc.paragraphs if p.text.startswith("⑤ "))
+    requirement = (
+        "按《风力发电场设计规范》（GB 51096—2015）中的相关要求，"
+        f"应选择安全等级{safety_class}的风电机组"
+    )
+    assert summary.text.endswith(requirement + "。")
+    assert conclusion.text.endswith(requirement + "，最终机型应由风机厂家复核确定。")
+    assert conclusion.style.name == "内容"
+    assert conclusion._p.pPr.xml == preceding._p.pPr.xml
+    for paragraph in (summary, conclusion):
+        run = next(r for r in paragraph.runs if r.text == safety_class)
+        assert is_green(run._r) and run.font.name == "Times New Roman"
+        assert run._r.xpath("./w:rPr/w:rFonts/@w:eastAsia") == ["宋体"]
 
 
 @pytest.mark.parametrize(
@@ -1849,6 +1985,7 @@ def test_assessment_same_height_report_fills_hub_height_without_shear():
     ("extreme", "area", "multiplier_phrase"),
     [
         ({"place": "广西柳州"}, "广西柳州市", ""),
+        ({"place": "广西柳州", "pressure_override": 0.42}, "广西柳州地区", ""),
         (
             {"place": "示例市示例区", "pressure_override": 0.42, "multiplier": 6},
             "示例市示例区",
@@ -1857,7 +1994,7 @@ def test_assessment_same_height_report_fills_hub_height_without_shear():
         ({"place": "复核场址", "pressure_override": 0.42}, "复核场址地区", ""),
         ({"pressure_override": 0.42}, "【地区】", ""),
     ],
-    ids=["matched-station", "specified-area", "area-suffix", "area-missing"],
+    ids=["matched-station", "manual-over-matched", "specified-area", "area-suffix", "area-missing"],
 )
 def test_assessment_pressure_area_and_multiplier_report_wording(
     tmp_path, extreme, area, multiplier_phrase

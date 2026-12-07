@@ -52,7 +52,13 @@ def export_review(data):
                 caption = ""
         else:
             continue
-        display = next((name for pattern, name in LABELS.items() if pattern in label), None)
+        if any(
+            bookmark.get(W + "name") in {"AeolusReviewField_131", "AeolusReviewField_135"}
+            for bookmark in block.findall(W + "bookmarkStart")
+        ):
+            display = "项目名称需补填"
+        else:
+            display = next((name for pattern, name in LABELS.items() if pattern in label), None)
         display = display or label.split("【", 1)[0].strip(" ：。") or label or "正文待补字段"
         for color in marked_colors(block):
             groups[color][display[:85]] = None

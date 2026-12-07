@@ -832,7 +832,9 @@ def pressure_area_text(station):
     province = station.get("province", "").strip()
     name = station.get("name", "").strip()
     place = station.get("requested_place", "").strip()
-    if name and name != "手动填写":
+    if station.get("manual") and place and place != "手动填写":
+        area = place
+    elif name and name != "手动填写":
         area = name if name.startswith(province) else province + name
     elif place and place != "手动填写":
         area = place
@@ -1498,7 +1500,10 @@ def build(
     fields["上传表，现有数据为版式示例"] = ""
     fields.update(location or {})
     reviewed_marks = {}
-    review_required = window_years >= 5 and datetime.now().year - recommended_year >= 5
+    now = datetime.now()
+    review_required = window_years >= 5 and now.year - recommended_year >= 5
+    if updated_template_layout:
+        fields["出版日期"] = f"{now.year}年{now.month}月"
     if reviewed_layout:
         metadata, _ = source_coordinates(preamble, source_name)
         automatic_location = {"lat", "lon"} <= metadata.keys()
@@ -1506,17 +1511,19 @@ def build(
             value = (location or {}).get(label)
             if value is None and automatic_location:
                 value = str(metadata[key])
+            if value is not None:
+                value = str(value).strip().rstrip("°").rstrip()
             name = f"中尺度{label}"
             fields[name] = value if value is not None else f"【{name}】"
             if updated_template_layout:
-                reviewed_marks[name] = not automatic_location or float(value) != metadata[key]
+                reviewed_marks[name] = value is None
             else:
                 reviewed_marks[name] = not automatic_location and (
                     not figure_review_layout or value is None
                 )
         if "海拔高度" in fields:
             fields["中尺度点位海拔"] = fields["海拔高度"]
-            reviewed_marks["中尺度点位海拔"] = updated_template_layout or not figure_review_layout
+            reviewed_marks["中尺度点位海拔"] = not figure_review_layout
         metadata_density = period_mean(
             annual_observations(densities, boundary), analysis_start, analysis_end
         ) or density_metadata(preamble)
@@ -1627,7 +1634,7 @@ def build(
             fields.update(
                 {
                     "场址最大风速": f"{extreme['adopted_site']:.2f}",
-                    "机组参考风速类别": f"IEC {wind_class} 类及以上" if wind_class else "S 类",
+                    "机组参考风速类别": f"IEC {wind_class} 类及以上" if wind_class else "IEC S 类",
                 }
             )
         if updated_template_layout:
@@ -1659,11 +1666,17 @@ def build(
                 }
             )
         approved_assessment_template.restore_sample_fields(
-            doc.paragraphs, fields, reviewed_layout=reviewed_layout
+            doc.paragraphs,
+            fields,
+            reviewed_layout=reviewed_layout,
+            replace_highlighted_project=updated_template_layout,
         )
         for section in doc.sections:
             approved_assessment_template.restore_sample_fields(
-                section.header.paragraphs, fields, reviewed_layout=reviewed_layout
+                section.header.paragraphs,
+                fields,
+                reviewed_layout=reviewed_layout,
+                replace_highlighted_project=updated_template_layout,
             )
 
     paragraphs = doc.paragraphs
@@ -2002,6 +2015,8 @@ def build(
                 bound.font.highlight_color = WD_COLOR_INDEX.RED
             for shade in bound._r.xpath("./w:rPr/w:shd"):
                 shade.getparent().remove(shade)
+            if updated_template_layout and m[1] in {"风压地区", "机组参考风速类别"}:
+                approved_assessment_template.apply_typefaces(bound._r)
             if m[0] == "【报告采用倍数】" and value:
                 for text, insert in (
                     ("本次经验系数取 ", bound._r.addprevious),

@@ -4,16 +4,19 @@ import re
 from copy import deepcopy
 from io import BytesIO
 
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Cm, Emu, Pt
+from docx.shared import Cm, Emu, Pt, RGBColor
 from docx.text.run import Run
 from PIL import Image, ImageOps
 
 from wind_platform.core.calculations import CalculationError
 
+PROJECT_HEADER_BOOKMARKS = {181, 182, 183, 184, 185}
+PROJECT_NAME_BOOKMARKS = {131, 135, 138} | PROJECT_HEADER_BOOKMARKS
 SAMPLE_FIELDS = {
-    **dict.fromkeys((131, 135, 181, 182, 183, 184), "项目名称／XXX地区"),
+    **dict.fromkeys({131, 135} | PROJECT_HEADER_BOOKMARKS, "项目名称／XXX地区"),
     **dict.fromkeys((138, 140), "项目名称"),
     155: "海拔高度",
     156: "经度",
@@ -164,7 +167,21 @@ def restore_chart_anchors(doc, titles, *, sample_title=None):
             old.getparent().remove(old)
 
 
-def restore_sample_fields(paragraphs, fields, *, reviewed_layout=False):
+def wrap_long_project_header(paragraph, project):
+    (right_stop,) = paragraph.paragraph_format.tab_stops
+    title = paragraph.runs[-1].text
+    # Allow one 10.5-point character of room between the project and the title.
+    width = (len(project) + len(title) + 1) * Pt(10.5)
+    if width > right_stop.position:
+        (tab,) = paragraph._p.xpath("./w:r/w:tab")
+        if tab.getparent().find(qn("w:br")) is None:
+            tab.addprevious(OxmlElement("w:br"))
+            paragraph.alignment = WD_ALIGN_PARAGRAPH.LEFT
+
+
+def restore_sample_fields(
+    paragraphs, fields, *, reviewed_layout=False, replace_highlighted_project=False
+):
     prefix = "AeolusReviewField_"
     for paragraph in paragraphs:
         for bookmark in paragraph._p.xpath("./w:bookmarkStart"):
@@ -176,6 +193,8 @@ def restore_sample_fields(paragraphs, fields, *, reviewed_layout=False):
                 raise CalculationError(f"评估模板书签编号无效：{name}")
             number = int(number)
             if reviewed_layout and number in (155, 156, 157):
+                continue
+            if replace_highlighted_project and number == 140:
                 continue
             field = SAMPLE_FIELDS.get(number)
             if field not in fields:
@@ -197,10 +216,22 @@ def restore_sample_fields(paragraphs, fields, *, reviewed_layout=False):
                 for element in paragraph._p[start + 1 : paragraph._p.index(end)]
                 for node in element.iter(qn("w:t"))
             ]
-            if text_nodes and all(is_green(node.getparent()) for node in text_nodes):
-                text_nodes[0].text = f"【{field}】"
-                for node in text_nodes[1:]:
-                    node.text = ""
+            if not text_nodes:
+                continue
+            if replace_highlighted_project and number in PROJECT_NAME_BOOKMARKS:
+                run = Run(text_nodes[0].getparent(), paragraph)
+                run.font.color.rgb = RGBColor.from_string("008000")
+                run.font.highlight_color = None
+                for shade in run._r.xpath("./w:rPr/w:shd"):
+                    shade.getparent().remove(shade)
+                apply_typefaces(run._r)
+                if number in PROJECT_HEADER_BOOKMARKS:
+                    wrap_long_project_header(paragraph, fields[field])
+            elif not all(is_green(node.getparent()) for node in text_nodes):
+                continue
+            text_nodes[0].text = f"【{field}】"
+            for node in text_nodes[1:]:
+                node.text = ""
 
 
 def select_thunderstorm_section(doc, enabled):

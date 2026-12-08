@@ -5,7 +5,7 @@
     "releases": {
       "1.3.7": {
         "renderer": "mesoscale-updated-template",
-        "sha256": "43735cffb62d1956bfd2d607e01d2882c8be79e2bacaae36690f2144376b3177",
+        "sha256": "fb7649687a3c36e611acf4940a38654918fecbb997e589490a07de30c1316c3d",
         "download_include_thunderstorm": true
       }
     }

@@ -1759,6 +1759,77 @@ def assessment_word_source(year_speeds, height=100):
     return "\n".join(rows).encode()
 
 
+def test_assessment_template_orders_station_before_observations():
+    template, _ = release("mesoscale", "1.3.7")
+    doc = Document(BytesIO(template))
+    paragraphs = doc.paragraphs
+    texts = [p.text for p in paragraphs]
+    station = texts.index("参考气象站情况")
+    observations = texts.index("风电场风资源观测概况")
+    analysis = texts.index("风能资源分析评价")
+    assert texts[station:observations] == ["参考气象站情况", "本阶段暂未收集到相关气象站数据。"]
+    assert texts[observations:analysis] == [
+        "风电场风资源观测概况",
+        "本项目场址区域位于【上海市崇明区横沙岛内】，其地形地貌为【平原】，海拔约为【0】m。"
+        "场区中心坐标为东经【121.892701】°、北纬【31.349331】°，场址南北长约【1.4】km，"
+        "东西宽约【0.8】km。本期规划建设【31.25】MW，采用【5】台单机容量为【6.25】MW的风力发电机。",
+        "本阶段暂未收集到场区测风塔实测资料，采用场址附近的中尺度数据开展初步风资源分析。"
+        "根据【20年起止年月】的【分析高度】 m高度处的月平均风速资料统计，"
+        "【20年统计起止年份】平均风速为【20年平均风速】 m/s，"
+        "【10年统计起止年份】平均风速为【10年平均风速】 m/s。"
+        "在资料完整的年份中，【偏差最小年份】年的平均风速与20年平均风速的偏差幅度最小。"
+        "考虑到【偏差最小年份】年距本阶段较远，经比选，"
+        "【代表年份】年的平均风速为【年平均风速】 m/s，"
+        "相对20年平均风速的偏差幅度为【相对偏差】%。综合考虑年平均风速偏差和资料时效性，"
+        "选取【代表年份】年1—12月作为本阶段风资源分析的代表年。"
+        "本阶段分析结果仅供参考，待取得场区测风塔实测资料后，应复核代表年选取及风资源分析结果。",
+        "表1.4-1\t中尺度数据【分析高度】m高度近20年各年风速表",
+        "",
+        "",
+        "图1.4-2\t中尺度数据近20年平均风速图",
+        "（1）中尺度数据采集",
+        "本报告所采集中尺度数据资料包括：",
+        "分析期为【分析期】。采用【源风速层高度】 m 高度资料，外推至轮毂高度 【分析高度】 m，"
+        "时间步长为 【时间步长】。",
+        "（2）中尺度数据采集位置",
+        "中尺度数据点位坐标为【中尺度纬度】°、【中尺度经度】°，海拔高度为【中尺度点位海拔】 m。",
+        "",
+        "图1.4-3\t\t数据选点和场区范围图 【样例图，需替换】",
+    ]
+    assert paragraphs[observations + 3]._p.getnext() is doc.tables[0]._tbl
+    entries = [p for p in paragraphs if p.style.style_id == "TOC2"]
+    station_entry = next(i for i, p in enumerate(entries) if p.text.startswith("1.3\t"))
+    entries = entries[station_entry : station_entry + 2]
+    assert [p.text.split("\t")[:2] for p in entries] == [
+        ["1.3", "参考气象站情况"],
+        ["1.4", "风电场风资源观测概况"],
+    ]
+    for entry, heading in zip(
+        entries, (paragraphs[station], paragraphs[observations]), strict=True
+    ):
+        (anchor,) = entry._p.xpath("./w:hyperlink/@w:anchor")
+        assert anchor in heading._p.xpath("./w:bookmarkStart/@w:name")
+        assert f"PAGEREF {anchor} \\h" in entry._p.xpath(".//w:instrText/text()")
+
+
+@pytest.mark.parametrize("years", [5, 20], ids=["short", "twenty-years"])
+def test_assessment_export_uses_section_14_figure_and_table_numbers(years):
+    template, render = release("mesoscale", "1.3.7")
+    first_year = 2026 - years
+    source = assessment_word_source((year, 6 + year % 3) for year in range(first_year, 2026))
+    doc = Document(BytesIO(render(template, source, 1.2, "")))
+    texts = [p.text for p in doc.paragraphs]
+    assert texts.index("参考气象站情况") < texts.index("风电场风资源观测概况")
+    assert any(t.startswith("表1.4-1\t") for t in texts)
+    assert any(t.startswith("图1.4-3\t") for t in texts)
+    assert not any(t.startswith(("表1.3-1", "图1.3-2", "图1.3-3")) for t in texts)
+    assert doc.tables[0].rows[1].cells[0].text == str(first_year)
+    assert any(t.startswith("图1.4-2\t") for t in texts) is (years == 20)
+    pictures = [shape._inline.docPr.name for shape in doc.inline_shapes]
+    assert ("近20年平均风速图" in pictures) is (years == 20)
+    assert "数据选点和场区范围图" in pictures
+
+
 def bookmarked_runs(root, number):
     (start,) = root.xpath(f".//w:bookmarkStart[@w:name='AeolusReviewField_{number}']")
     for element in start.itersiblings():

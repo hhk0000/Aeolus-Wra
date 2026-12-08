@@ -27,6 +27,19 @@ router = APIRouter(tags=["reports"])
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
+def download_header(name: str) -> str:
+    return f"attachment; filename*=UTF-8''{quote(name, safe='')}"
+
+
+def linked_project(form, request):
+    project_id = form.get("project_id")
+    if project_id is None:
+        return None
+    if not isinstance(project_id, str):
+        raise CalculationError("项目标识格式无效。")
+    return request.app.state.project_archive.get(project_id)
+
+
 @router.post("/reports/docx", response_class=Response, responses={200: {"content": {DOCX: {}}}})
 async def export_word(request: Request):
     async with request.form(max_files=MAX_FIGURES + 1, max_fields=1, max_part_size=8 * MIB) as form:
@@ -64,6 +77,15 @@ async def export_word(request: Request):
             raise
         except ValueError as exc:
             raise CalculationError("图表或文本包含 Word 无法识别的内容。") from exc
+    await run_in_threadpool(
+        request.app.state.project_archive.record_report,
+        report,
+        filename="wind-resource-report.docx",
+        template="engineering/custom" if template is not None else "engineering/default",
+        summary={},
+        project_name=manifest.title,
+        project_type="可研 / 初设",
+    )
     return Response(
         report,
         media_type=DOCX,
@@ -114,7 +136,8 @@ async def upload_assessment_file(kind: str, request: Request):
     limits = {"source": 64 * MIB, "thunderstorm": 64 * MIB, "energy": 4 * MIB, "pressure": 4 * MIB}
     if kind not in limits:
         raise CalculationError("资料类型无效。")
-    async with request.form(max_files=1, max_fields=0) as form:
+    async with request.form(max_files=1, max_fields=1) as form:
+        project = await run_in_threadpool(linked_project, form, request)
         file = form.get("file")
         if not isinstance(file, UploadFile) or not file.size or file.size > limits[kind]:
             raise CalculationError(
@@ -141,7 +164,7 @@ async def upload_assessment_file(kind: str, request: Request):
                 "stations": await run_in_threadpool(assessment_extreme.pressure_stations, raw)
             }
         local = request.app.state.wind_store
-        return local.put(
+        record = local.put(
             "assessment-files",
             {
                 **detail,
@@ -150,6 +173,11 @@ async def upload_assessment_file(kind: str, request: Request):
                 "sha256": local.original(raw),
             },
         )
+        if project is not None:
+            await run_in_threadpool(
+                request.app.state.project_archive.attach_file, project["id"], record
+            )
+        return record
 
 
 @router.post("/reports/mesoscale/energy/parse")
@@ -170,7 +198,8 @@ def saved_energy(file_id: str, request: Request):
 @router.post("/reports/mesoscale/energy/kmz")
 async def energy_kmz(request: Request):
     local = request.app.state.wind_store
-    async with request.form(max_files=1, max_fields=2) as form:
+    async with request.form(max_files=1, max_fields=3) as form:
+        project = await run_in_threadpool(linked_project, form, request)
         file = form.get("file")
         saved_id = form.get("kmz_id")
         if isinstance(file, UploadFile) and file.size and file.size <= 4 * MIB:
@@ -192,11 +221,17 @@ async def energy_kmz(request: Request):
         energy_id = form.get("energy_id")
         if isinstance(energy_id, str) and energy_id:
             energy = await run_in_threadpool(saved_energy, energy_id, request)
-            return {
+            result = {
                 **kmz,
                 **await run_in_threadpool(match_points, kmz["points"], energy["turbines"]),
             }
-        return kmz
+        else:
+            result = kmz
+        if project is not None:
+            await run_in_threadpool(
+                request.app.state.project_archive.attach_file, project["id"], kmz
+            )
+        return result
 
 
 @router.get("/reports/assessment/files/source/{file_id}")
@@ -234,11 +269,11 @@ def get_assessment_source(file_id: str, request: Request):
 def download_assessment_file(file_id: str, request: Request):
     local = request.app.state.wind_store
     record = local.get("assessment-files", file_id)
-    name = quote(record.get("name") or "data.txt", safe="")
+    name = record.get("name") or "data.txt"
     return Response(
         local.read_original(record["sha256"]),
         media_type="application/octet-stream",
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"},
+        headers={"Content-Disposition": download_header(name)},
     )
 
 
@@ -406,7 +441,8 @@ class EnergySensitivityOptions(BaseModel):
 @router.post("/reports/templates/{key}/{version}/export")
 async def export_registered(key: str, version: str, request: Request):
     data, render = release(key, version)
-    async with request.form(max_files=2, max_fields=19) as form:
+    async with request.form(max_files=2, max_fields=20) as form:
+        linked = await run_in_threadpool(linked_project, form, request)
         upload = form.get("data")
         source_id = form.get("source_id")
         local = request.app.state.wind_store
@@ -501,8 +537,13 @@ async def export_registered(key: str, version: str, request: Request):
             }
             if saved_options != current.model_dump():
                 raise CalculationError("分析配置与当前结果不一致，请重新分析后导出。")
-        project = str(form.get("project", "")).strip()[:120]
+        project = str(form.get("project", "")).strip()
+        if not project and linked is not None:
+            project = linked["name"]
+        project = project[:120]
+        region = str(form.get("region", "")).strip()
         exported_at = datetime.now()
+        summary = {}
         result = await run_in_threadpool(
             render,
             data,
@@ -523,13 +564,10 @@ async def export_registered(key: str, version: str, request: Request):
             mean_temperature_c=heights.mean_temperature_c,
             wind_shear_exponent=heights.wind_shear_exponent,
             exported_at=exported_at,
+            report_summary=summary,
             **extreme.calculation_options(local),
         )
     review_header = {}
-    if key == "mesoscale" and isinstance(run_id, str) and run_id:
-        review_header["X-Assessment-Report-Id"] = await run_in_threadpool(
-            local.save_assessment_report, result
-        )
     if key == "mesoscale" and request.query_params.get("review") == "1":
         review = await run_in_threadpool(export_review, result)
         review_header["X-Assessment-Review"] = b64encode(
@@ -537,11 +575,28 @@ async def export_registered(key: str, version: str, request: Request):
         ).decode()
     safe_project = re.sub(r'[\x00-\x1f\x7f-\x9f<>:"/\\|?*]', "_", project)
     filename = f"{safe_project}风资源评估报告{exported_at.year}年{exported_at.month}月.docx"
+    keep_legacy = linked is None and key == "mesoscale" and isinstance(run_id, str) and bool(run_id)
+    report_id = await run_in_threadpool(
+        request.app.state.project_archive.record_report,
+        result,
+        filename=filename,
+        template=f"{key}/{version}",
+        summary=summary,
+        project_id=linked["id"] if linked is not None else None,
+        project_name=project,
+        project_type="风资源评估",
+        region=region,
+        keep_legacy=keep_legacy,
+    )
+    if linked is not None:
+        review_header["X-Project-Id"] = linked["id"]
+    if linked is not None or keep_legacy:
+        review_header["X-Assessment-Report-Id"] = report_id
     return Response(
         result,
         media_type=DOCX,
         headers={
-            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
+            "Content-Disposition": download_header(filename),
             "X-Report-Template": f"{key}/{version}",
             **review_header,
         },

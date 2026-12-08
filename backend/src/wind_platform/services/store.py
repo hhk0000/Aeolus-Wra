@@ -5,10 +5,26 @@ import json
 import os
 import re
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from uuid import uuid4
 
 from wind_platform.core.calculations import CalculationError
 from wind_platform.core.standards import METHODS, STANDARDS
+
+
+def atomic_write(path: Path, content: bytes) -> None:
+    """Publish a complete file with a same-directory replacement."""
+    with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temp = Path(stream.name)
+        try:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+            stream.close()
+            os.replace(temp, path)
+        finally:
+            stream.close()
+            temp.unlink(missing_ok=True)
 
 
 class LocalStore:

@@ -243,15 +243,23 @@ export default function MesoscaleWorkspace({
   project,
   region,
   workspaceId,
+  projectId,
+  isArchived,
   page,
   onNavigate,
+  onProjectChanged,
+  onArchiveProject,
   viewHistory = false,
 }: {
   project: string;
   region: string;
   workspaceId: number;
+  projectId?: string;
+  isArchived?: boolean;
   page: number;
   onNavigate: (page: number) => void;
+  onProjectChanged?: () => void;
+  onArchiveProject?: () => void;
   viewHistory?: boolean;
 }) {
   const storage = "aeolus.assessment.v1." + workspaceId;
@@ -729,6 +737,7 @@ export default function MesoscaleWorkspace({
     try {
       const form = new FormData();
       form.set("file", file);
+      if (projectId) form.set("project_id", projectId);
       if (state.energy) form.set("energy_id", state.energy.id);
       const response = await api<KMZFile | KMZMatch>(
         "/reports/mesoscale/energy/kmz",
@@ -740,6 +749,7 @@ export default function MesoscaleWorkspace({
         energyMatch: "statuses" in response ? response : undefined,
         energySettings: { ...energySettings, groups: undefined },
       });
+      onProjectChanged?.();
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -777,6 +787,7 @@ export default function MesoscaleWorkspace({
     try {
       const form = new FormData();
       form.set("file", file);
+      if (projectId) form.set("project_id", projectId);
       if (kind === "energy") {
         const energy = await api<EnergyFile>(
           "/reports/mesoscale/energy/parse",
@@ -838,6 +849,7 @@ export default function MesoscaleWorkspace({
           alt: "",
         });
       }
+      onProjectChanged?.();
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -975,6 +987,8 @@ export default function MesoscaleWorkspace({
         }),
       );
       form.set("project", project);
+      if (projectId) form.set("project_id", projectId);
+      if (region.trim()) form.set("region", region.trim());
       if (state.weibullMethod && state.weibullMethod !== "mle") {
         form.set("weibull_method", state.weibullMethod);
       }
@@ -1009,10 +1023,10 @@ export default function MesoscaleWorkspace({
           ...current,
           reports: [
             { id: reportId, name: filename, files: assessmentFiles(state) },
-            ...(current.reports ?? []),
           ],
         }));
       }
+      onProjectChanged?.();
       if (fileHandle) {
         const writable = await fileHandle.createWritable();
         await writable.write(file);
@@ -2512,6 +2526,15 @@ export default function MesoscaleWorkspace({
           <span className="ww-inline-note" role="status">
             {savedNotice}
           </span>
+        )}
+        {savedNotice && !isArchived && onArchiveProject && (
+          <button
+            className="ww-button"
+            type="button"
+            onClick={onArchiveProject}
+          >
+            归档至历史项目
+          </button>
         )}
         <button
           className={

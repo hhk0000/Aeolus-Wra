@@ -884,6 +884,7 @@ def build(
     thunderstorm_options=None,
     thunderstorm_raw=None,
     exported_at=None,
+    report_summary=None,
 ):
     if weibull_method not in WEIBULL_METHOD_LABELS:
         raise CalculationError("请选择有效的威布尔拟合算法。")
@@ -1460,6 +1461,15 @@ def build(
     if updated_template_layout:
         fields.update(fill_sensitivity_text(doc, standard, custom, impact))
     factor_text = f"{factor:.2f}" if energy_sensitivity is not None else f"{factor:g}"
+    if report_summary is not None:
+        report_summary.update(
+            analysis_year=None if combined else year,
+            consider_curtailment=energy_config.consider_curtailment if energy_config else False,
+            curtailment_percent=energy_config.curtailment_percent if energy_config else None,
+            primary_count=0,
+            capacity_mw=None,
+            net_energy_mwh=None,
+        )
     write_energy_details = bool(energy_file) and (
         updated_template_layout or energy_config is not None
     )
@@ -1469,6 +1479,14 @@ def build(
 
         config = energy_config or EnergyConfig()
         energy_output = energy_result(parse_energy(energy_file), factor, config)
+        if report_summary is not None:
+            report_summary.update(
+                consider_curtailment=config.consider_curtailment,
+                curtailment_percent=config.curtailment_percent,
+                primary_count=len(energy_output["primary"]),
+                capacity_mw=energy_output["capacity"],
+                net_energy_mwh=energy_output["final"],
+            )
         write_body(doc, energy_output, config, factor)
         write_table(doc, energy_output, config)
         if not updated_template_layout:
@@ -1478,7 +1496,13 @@ def build(
             )
     else:
         fields.update(
-            energy_table(None if approved_layout else doc.tables[6], energy_file, factor, fill_cell)
+            energy_table(
+                None if approved_layout else doc.tables[6],
+                energy_file,
+                factor,
+                fill_cell,
+                report_summary=report_summary,
+            )
         )
     if formal_layout and not updated_template_layout:
         fields["理论发电量汇总"] = (

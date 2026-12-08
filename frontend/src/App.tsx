@@ -1,9 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { getHealth } from "./api";
 import MesoscaleWorkspace from "./features/wind-workspace/MesoscaleWorkspace";
 import { loadAssessmentHistory } from "./features/wind-workspace/assessmentHistory";
-import ProjectDownloads from "./features/wind-workspace/ProjectDownloads";
+import ProjectArchiveCenter, {
+  type HomeView,
+} from "./features/wind-workspace/ProjectArchiveCenter";
+import {
+  createArchivedProject,
+  deleteArchivedProject,
+  deleteReportHistoryItem,
+  listArchivedProjects,
+  listReportHistory,
+  syncLegacyProjects,
+  updateArchivedProject,
+  type ArchivedProject,
+  type ReportHistoryItem,
+} from "./features/wind-workspace/projectArchiveApi";
 import SavedRunPreview from "./features/wind-workspace/SavedRunPreview";
 import AnalysisWorkspace from "./features/wind-workspace/AnalysisWorkspace";
 import {
@@ -37,29 +50,47 @@ const reportTypes = [engineeringReport, "风资源评估"] as const;
 type ReportType = (typeof reportTypes)[number];
 type EngineeringSource = "feasibility" | "initial";
 type AssessmentSource = "mesoscale" | "mast";
-const historyTab = "历史项目";
 
 function reportTypeFor(value?: string): ReportType {
   return value === "风资源评估" ? value : engineeringReport;
 }
 
-type Project = {
+type LegacyBrowserProject = {
   id: number;
   name: string;
   region: string;
   type: string;
-  demo: boolean;
+  demo?: boolean;
   engineeringSource?: EngineeringSource;
   assessmentSource?: AssessmentSource;
 };
+
+type Project = ArchivedProject & {
+  engineeringSource?: EngineeringSource;
+};
+
+function workspaceKeyFor(id?: string): number {
+  if (!id) return -2;
+  if (/^\d+$/.test(id)) {
+    const parsed = Number(id);
+    if (Number.isSafeInteger(parsed)) return parsed;
+  }
+  let hash = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    hash ^= id.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 1) + 1_000_000;
+}
 
 function engineeringWorkspaceFor(
   project: Project | undefined,
   workspaces: Record<number, WorkspaceState>,
   draftSource: EngineeringSource = "feasibility",
 ) {
-  const feasibility = project?.id ?? -2;
-  const initial = project ? -project.id - 10 : -3;
+  const key = workspaceKeyFor(project?.id);
+  const feasibility = project ? key : -2;
+  const initial = project ? -key - 10 : -3;
   const preferred = project ? project.engineeringSource : draftSource;
   if (
     workspaces[initial] &&
@@ -215,25 +246,6 @@ function Icon({ name, size = 20 }: { name: string; size?: number }) {
     </svg>
   );
 }
-function WindScene() {
-  return (
-    <div className="landscape" aria-hidden="true">
-      <div className="sun" />
-      <div className="hill far" />
-      <div className="hill near" />
-      {[0, 1, 2].map((i) => (
-        <div key={i} className={`windmill w${i}`}>
-          <div className="pole" />
-          <div className="rotor">
-            {[0, 1, 2].map((j) => (
-              <i key={j} style={{ transform: `rotate(${j * 120}deg)` }} />
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
 export default function App() {
   const query = new URLSearchParams(window.location.search);
   return query.has("run") ? (
@@ -297,71 +309,177 @@ function WorkspaceApp() {
   const [viewHistory, setViewHistory] = useState(false);
   const [galleryJobId, setGalleryJobId] = useState<string>();
   const [galleryTarget, setGalleryTarget] = useState<GalleryTarget>();
-  const [projects, setProjects] = useState<Project[]>(() => {
-    try {
-      const saved = JSON.parse(
-        localStorage.getItem("aeolus.projects.v1") ?? "null",
-      );
-      if (
-        !Array.isArray(saved) ||
-        !saved.every(
-          (p) =>
-            typeof p?.name === "string" &&
-            typeof p.region === "string" &&
-            typeof p.type === "string",
-        )
-      )
-        return [];
-      const cachedWorkspaces = loadWorkspaceCache();
-      return saved
-        .map((p, index): Project => ({
-          ...p,
-          // Older projects use their original index as the workspace key.
-          id: Number.isSafeInteger(p.id) ? p.id : index,
-          type: reportTypeFor(p.type),
-          assessmentSource:
-            p.assessmentSource === "mast" ? "mast" : "mesoscale",
-          engineeringSource:
-            p.engineeringSource === "initial" || p.type === "初设"
-              ? "initial"
-              : "feasibility",
-        }))
-        .filter((p) => {
-          if (!p.demo) return true;
-          const assessment = loadAssessmentHistory(p.id);
-          return !!(
-            assessment.files.length ||
-            assessment.runId ||
-            assessment.reports.length ||
-            cachedWorkspaces[p.id]?.files.length ||
-            cachedWorkspaces[-p.id - 10]?.files.length
-          );
-        })
-        .map((p) => ({ ...p, demo: false }));
-    } catch {
-      /* A corrupt browser cache must not prevent opening the application. */
-    }
-    return [];
-  });
+  const [homeView, setHomeView] = useState<HomeView>("active");
+  const [projects, setProjects] = useState<Project[]>([]);
   const [selected, setSelected] = useState(() => {
-    const saved = Number(localStorage.getItem("aeolus.selected.v1"));
-    return (
-      projects.find((project) => project.id === saved)?.id ??
-      projects[0]?.id ??
-      -1
-    );
+    return localStorage.getItem("aeolus.selected.v1") ?? "";
   });
+  const [reportHistory, setReportHistory] = useState<ReportHistoryItem[]>([]);
+  const [reportHistoryTotal, setReportHistoryTotal] = useState(0);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [createBusy, setCreateBusy] = useState(false);
+
+  const [workspaces, setWorkspaces] =
+    useState<Record<number, WorkspaceState>>(loadWorkspaceCache);
+  const deletedProjects = useRef(new Set<string>());
+
+  const refreshArchive = useCallback(async () => {
+    try {
+      const [remote, history] = await Promise.all([
+        listArchivedProjects({ status: "all" }),
+        listReportHistory({ limit: 100 }),
+      ]);
+      setProjects((previous) => {
+        const engMap = new Map(
+          previous.map((item) => [item.id, item.engineeringSource]),
+        );
+        return remote.map((item) => ({
+          ...item,
+          type: reportTypeFor(item.type),
+          engineeringSource: engMap.get(item.id),
+        }));
+      });
+      setSelected((currentSelected) => {
+        if (remote.some((item) => item.id === currentSelected)) {
+          return currentSelected;
+        }
+        const firstActive = remote.find((item) => item.status === "active");
+        return firstActive?.id ?? remote[0]?.id ?? "";
+      });
+      setReportHistory(history.items);
+      setReportHistoryTotal(history.total);
+    } catch {
+      /* Offline or backend starting; keep existing UI state */
+    }
+  }, []);
+
+  const refreshHistory = useCallback(
+    async (params?: { q?: string; type?: string }) => {
+      setHistoryLoading(true);
+      try {
+        const res = await listReportHistory({ ...params, limit: 100 });
+        setReportHistory(res.items);
+        setReportHistoryTotal(res.total);
+      } catch {
+        /* Ignore transient error */
+      } finally {
+        setHistoryLoading(false);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    let active = true;
+    async function bootstrapArchive() {
+      const cachedWorkspaces = loadWorkspaceCache();
+      let legacyList: LegacyBrowserProject[] = [];
+      try {
+        const saved = JSON.parse(
+          localStorage.getItem("aeolus.projects.v1") ?? "null",
+        );
+        if (
+          Array.isArray(saved) &&
+          saved.every(
+            (p) =>
+              typeof p?.name === "string" &&
+              typeof p.region === "string" &&
+              typeof p.type === "string",
+          )
+        ) {
+          legacyList = saved
+            .map((p, index): LegacyBrowserProject => ({
+              ...p,
+              id: Number.isSafeInteger(p.id) ? p.id : index,
+              type: reportTypeFor(p.type),
+              assessmentSource:
+                p.assessmentSource === "mast" ? "mast" : "mesoscale",
+              engineeringSource:
+                p.engineeringSource === "initial" || p.type === "初设"
+                  ? "initial"
+                  : "feasibility",
+            }))
+            .filter((p) => {
+              if (!p.demo) return true;
+              const assessment = loadAssessmentHistory(p.id);
+              return !!(
+                assessment.files.length ||
+                assessment.runId ||
+                assessment.reports.length ||
+                cachedWorkspaces[p.id]?.files.length ||
+                cachedWorkspaces[-p.id - 10]?.files.length
+              );
+            });
+        }
+      } catch {
+        /* Ignore corrupt localStorage */
+      }
+
+      if (legacyList.length > 0) {
+        try {
+          const migrationPayload = legacyList.map((p) => {
+            const assessment = loadAssessmentHistory(p.id);
+            const latest = assessment.reports[0];
+            const engFiles = [
+              cachedWorkspaces[p.id],
+              cachedWorkspaces[-p.id - 10],
+            ].flatMap(
+              (ws) =>
+                ws?.files.flatMap((file) =>
+                  file.server
+                    ? [{ id: file.server.id, name: file.file.name }]
+                    : [],
+                ) ?? [],
+            );
+            return {
+              id: String(p.id),
+              name: p.name,
+              type: p.type,
+              assessment_source:
+                p.type === "风资源评估"
+                  ? (p.assessmentSource ?? "mesoscale")
+                  : undefined,
+              region: p.region,
+              status: "active" as const,
+              files: assessment.slots,
+              engineering_files: engFiles,
+              latest_report_id:
+                latest?.id && /^[0-9a-f]{32}$/.test(latest.id)
+                  ? latest.id
+                  : undefined,
+              latest_report_filename: latest?.name,
+            };
+          });
+          await syncLegacyProjects(migrationPayload);
+          try {
+            localStorage.removeItem("aeolus.projects.v1");
+          } catch {
+            /* Ignore */
+          }
+        } catch {
+          /* Ignore if backend unavailable */
+        }
+      }
+
+      if (!active) return;
+      await refreshArchive();
+    }
+    void bootstrapArchive();
+    return () => {
+      active = false;
+    };
+  }, [refreshArchive]);
+
   useEffect(() => {
     try {
-      localStorage.setItem("aeolus.projects.v1", JSON.stringify(projects));
-      localStorage.setItem("aeolus.selected.v1", String(selected));
+      localStorage.setItem("aeolus.selected.v1", selected);
     } catch {
       /* Configuration can still be exported. */
     }
-  }, [projects, selected]);
-  const [workspaces, setWorkspaces] =
-    useState<Record<number, WorkspaceState>>(loadWorkspaceCache);
-  const deletedProjects = useRef(new Set<number>());
+  }, [selected]);
+
   const current = projects.find((project) => project.id === selected);
   const reportType = current ? reportTypeFor(current.type) : draftReportType;
   const workspaceId = engineeringWorkspaceFor(
@@ -369,25 +487,24 @@ function WorkspaceApp() {
     workspaces,
     draftEngineeringSource,
   );
-  const feasibilityWorkspaceId = current?.id ?? -2;
-  const initialWorkspaceId = current ? -current.id - 10 : -3;
+  const currentKey = workspaceKeyFor(current?.id);
+  const feasibilityWorkspaceId = current ? currentKey : -2;
+  const initialWorkspaceId = current ? -currentKey - 10 : -3;
   const hasBothEngineeringHistories =
     !!workspaces[feasibilityWorkspaceId] && !!workspaces[initialWorkspaceId];
   const workspace = workspaces[workspaceId] ?? createWorkspace();
   const updateWorkspace = (update: (s: WorkspaceState) => WorkspaceState) =>
-    setWorkspaces((current) =>
+    setWorkspaces((currentWs) =>
       deletedProjects.current.has(selected)
-        ? current
+        ? currentWs
         : {
-            ...current,
-            [workspaceId]: update(current[workspaceId] ?? createWorkspace()),
+            ...currentWs,
+            [workspaceId]: update(currentWs[workspaceId] ?? createWorkspace()),
           },
     );
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<string>(historyTab);
   const [modal, setModal] = useState(false);
   const deleteDialog = useRef<HTMLDialogElement>(null);
-  const [deleteCandidate, setDeleteCandidate] = useState<Project>();
+  const [deleteCandidates, setDeleteCandidates] = useState<Project[]>([]);
   const [name, setName] = useState("");
   const [region, setRegion] = useState("");
   const [type, setType] = useState<ReportType>(engineeringReport);
@@ -513,27 +630,107 @@ function WorkspaceApp() {
     return () => window.removeEventListener("keydown", close);
   }, [modal]);
   useEffect(() => {
-    if (deleteCandidate && !deleteDialog.current?.open)
+    if (deleteCandidates.length > 0 && !deleteDialog.current?.open) {
+      setDeleteError("");
       deleteDialog.current?.showModal();
-  }, [deleteCandidate]);
-  function deleteProject(project: Project) {
-    deletedProjects.current.add(project.id);
-    const remaining = projects.filter((item) => item.id !== project.id);
-    setProjects(remaining);
-    setWorkspaces((previous) => {
-      const next = { ...previous };
-      delete next[project.id];
-      delete next[-project.id - 10];
-      return next;
-    });
-    try {
-      localStorage.removeItem("aeolus.assessment.v1." + project.id);
-    } catch {
-      // The project can still be removed from the active list.
     }
-    if (selected === project.id) setSelected(remaining[0]?.id ?? -1);
-    setNotice("已删除项目「" + project.name + "」");
+  }, [deleteCandidates]);
+
+  async function confirmDeleteProject() {
+    if (deleteCandidates.length === 0 || deleteBusy) return;
+    setDeleteBusy(true);
+    setDeleteError("");
+    try {
+      const targets = [...deleteCandidates];
+      await Promise.all(targets.map((item) => deleteArchivedProject(item.id)));
+      setWorkspaces((previous) => {
+        const next = { ...previous };
+        for (const target of targets) {
+          deletedProjects.current.add(target.id);
+          const key = workspaceKeyFor(target.id);
+          delete next[key];
+          delete next[-key - 10];
+          try {
+            localStorage.removeItem("aeolus.assessment.v1." + key);
+          } catch {
+            /* Ignore storage error */
+          }
+        }
+        return next;
+      });
+      deleteDialog.current?.close();
+      setDeleteCandidates([]);
+      await refreshArchive();
+      setNotice(
+        targets.length === 1
+          ? "已删除项目「" + targets[0].name + "」"
+          : `已批量删除 ${targets.length} 个项目`,
+      );
+    } catch (cause) {
+      setDeleteError((cause as Error).message || "删除失败，请重试。");
+    } finally {
+      setDeleteBusy(false);
+    }
   }
+
+  async function batchRestoreProjects(targets: Project[]) {
+    if (targets.length === 0) return;
+    try {
+      await Promise.all(
+        targets.map((item) =>
+          updateArchivedProject(item.id, { status: "active" }),
+        ),
+      );
+      await refreshArchive();
+      setNotice(`已将 ${targets.length} 个项目恢复为进行中`);
+    } catch (cause) {
+      setNotice((cause as Error).message || "批量恢复失败，请重试。");
+    }
+  }
+
+  async function deleteHistoryItem(item: ReportHistoryItem) {
+    try {
+      await deleteReportHistoryItem(item.id);
+      setReportHistory((previous) =>
+        previous.filter((entry) => entry.id !== item.id),
+      );
+      setReportHistoryTotal((previous) => Math.max(0, previous - 1));
+      setNotice("已删除报告记录「" + item.filename + "」");
+    } catch (cause) {
+      setNotice((cause as Error).message || "删除报告记录失败，请重试。");
+    }
+  }
+
+  async function archiveProject(project: Project) {
+    try {
+      await updateArchivedProject(project.id, { status: "archived" });
+      await refreshArchive();
+      setNotice("已将「" + project.name + "」归档至历史项目");
+    } catch (cause) {
+      setNotice((cause as Error).message || "归档失败，请重试。");
+    }
+  }
+
+  async function restoreProject(project: Project) {
+    try {
+      await updateArchivedProject(project.id, { status: "active" });
+      await refreshArchive();
+      setNotice("已将「" + project.name + "」恢复为进行中");
+    } catch (cause) {
+      setNotice((cause as Error).message || "恢复失败，请重试。");
+    }
+  }
+
+  async function switchProjectType(project: Project, nextType: string) {
+    try {
+      await updateArchivedProject(project.id, { type: nextType });
+      await refreshArchive();
+      setNotice(`已切换为「${nextType}」`);
+    } catch (cause) {
+      setNotice((cause as Error).message || "切换类型失败。");
+    }
+  }
+
   const go = (i: number, target?: string | GalleryTarget, history = false) => {
     if (typeof target === "string") {
       setGalleryJobId(target);
@@ -544,68 +741,32 @@ function WorkspaceApp() {
     }
     setPage(i);
     setViewHistory(history);
-    setQuery("");
+    if (i === 0) void refreshArchive();
   };
-  function openProject(project: Project, page: number, history = false) {
+
+  function openProject(project: Project, targetPage: number, history = false) {
     setSelected(project.id);
-    go(page, undefined, history);
+    go(targetPage, undefined, history);
+    void updateArchivedProject(project.id, { touch_active: true })
+      .then(() => refreshArchive())
+      .catch(() => undefined);
+  }
+
+  function openProjectById(projectId: string, targetPage: number) {
+    const found = projects.find((item) => item.id === projectId);
+    if (found) {
+      openProject(found, targetPage);
+      return;
+    }
+    setSelected(projectId);
+    go(targetPage);
   }
 
   function openCreateProject() {
-    setType(filter === "风资源评估" ? filter : engineeringReport);
+    setType("风资源评估");
     setAssessmentSource("mesoscale");
     setModal(true);
   }
-
-  const visibleProjects = projects.filter(
-    (project) =>
-      (filter === historyTab || filter === project.type) &&
-      (project.name + project.region).includes(query.trim()),
-  );
-  const allWorkspaces = projects.map((p) => workspaces[p.id]).filter(Boolean);
-  const assessmentHistories = new Map(
-    projects
-      .filter((p) => p.type === "风资源评估" && p.assessmentSource !== "mast")
-      .map((p) => [p.id, loadAssessmentHistory(p.id)]),
-  );
-  const assessments = [...assessmentHistories.values()];
-  const totalFiles = allWorkspaces.reduce(
-    (sum, ws) => sum + (ws?.files.length ?? 0),
-    assessments.reduce((sum, project) => sum + project.files.length, 0),
-  );
-  const totalTowers = allWorkspaces.reduce(
-    (sum, ws) => sum + (ws?.towers.length ?? 0),
-    0,
-  );
-  const totalRuns = allWorkspaces.reduce(
-    (sum, ws) =>
-      sum +
-      Object.keys(ws?.analysisRuns ?? {}).length +
-      Object.keys(ws?.longTermRuns ?? {}).length +
-      (ws?.correlationJobs.length ?? 0) +
-      (ws?.concurrentJobs?.length ?? 0) +
-      (ws?.toolRuns.length ?? 0),
-    assessments.filter((project) => project.runId).length,
-  );
-  const totalOutputs = allWorkspaces.reduce(
-    (sum, ws) => {
-      const runs = [
-        ...Object.values(ws?.analysisRuns ?? {}),
-        ...Object.values(ws?.longTermRuns ?? {}),
-      ];
-      return (
-        sum +
-        runs.reduce(
-          (acc, run) =>
-            acc +
-            Object.values(run.outputs ?? {}).filter((o) => o.status === "ready")
-              .length,
-          0,
-        )
-      );
-    },
-    assessments.reduce((sum, project) => sum + project.reports.length, 0),
-  );
   return (
     <div className="app-shell" ref={shellRef}>
       <aside className="sidebar">
@@ -712,8 +873,14 @@ function WorkspaceApp() {
                       aria-label="当前项目"
                       value={selected}
                       onChange={(e) => {
-                        setSelected(Number(e.target.value));
+                        const nextId = e.target.value;
+                        setSelected(nextId);
                         setViewHistory(false);
+                        void updateArchivedProject(nextId, {
+                          touch_active: true,
+                        })
+                          .then(() => refreshArchive())
+                          .catch(() => undefined);
                       }}
                     >
                       {projects.map((p) => (
@@ -763,228 +930,30 @@ function WorkspaceApp() {
             </div>
           )}
           {page === 0 ? (
-            <>
-              <div className="stat-band" aria-label="工作空间统计概览">
-                {[
-                  ["项目", projects.length],
-                  ["测风塔", totalTowers],
-                  ["资料", totalFiles],
-                  ["计算快照", totalRuns],
-                  ["成果项", totalOutputs],
-                ].map(([label, value]) => (
-                  <div className="stat-band-cell" key={String(label)}>
-                    <span>{label}</span>
-                    <strong>{value}</strong>
-                  </div>
-                ))}
-                <div className="stat-band-meta">
-                  <span>存储模式</span>
-                  <strong>本机只读存储</strong>
-                </div>
-              </div>
-              <section className="home-paper" aria-label={filter}>
-                <div className="section-title">
-                  <div>
-                    <h2>
-                      {filter} <span>{visibleProjects.length}</span>
-                    </h2>
-                  </div>
-                  <div className="home-controls">
-                    <div className="segments">
-                      {[historyTab, ...reportTypes].map((s) => (
-                        <button
-                          className={filter === s ? "chosen" : ""}
-                          aria-pressed={filter === s}
-                          key={s}
-                          onClick={() => setFilter(s)}
-                        >
-                          {s}
-                        </button>
-                      ))}
-                    </div>
-                    <label className="search">
-                      <Icon name="search" size={16} />
-                      <input
-                        aria-label="搜索项目"
-                        placeholder="搜索项目名称或地区"
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                      />
-                    </label>
-                  </div>
-                </div>
-                {visibleProjects.length === 0 && (
-                  <p className="ww-inline-note">
-                    {query.trim()
-                      ? "未找到匹配的项目。"
-                      : "此处会显示已保存的项目。"}
-                  </p>
-                )}
-                <div className="project-grid">
-                  {visibleProjects.map((p, index) => {
-                    const isAssessment = p.type === "风资源评估";
-                    const isMast =
-                      isAssessment && p.assessmentSource === "mast";
-                    const assessment = assessmentHistories.get(p.id);
-                    const pWs =
-                      workspaces[engineeringWorkspaceFor(p, workspaces)];
-                    const files = isAssessment
-                      ? (assessment?.files.map(({ id, name }) => ({
-                          name,
-                          href: `/api/v1/reports/assessment/files/${id}/download`,
-                        })) ?? [])
-                      : [workspaces[p.id], workspaces[-p.id - 10]].flatMap(
-                          (ws) =>
-                            ws?.files.flatMap((file) =>
-                              file.server
-                                ? [
-                                    {
-                                      name: file.file.name,
-                                      href: `/api/v1/files/${file.server.id}/download`,
-                                    },
-                                  ]
-                                : [],
-                            ) ?? [],
-                        );
-                    const pFiles = isAssessment
-                      ? files.length
-                      : (pWs?.files.length ?? 0);
-                    const pRuns = isAssessment
-                      ? Number(!!assessment?.runId)
-                      : Object.keys(pWs?.analysisRuns ?? {}).length +
-                        Object.keys(pWs?.longTermRuns ?? {}).length +
-                        (pWs?.correlationJobs.length ?? 0) +
-                        (pWs?.concurrentJobs?.length ?? 0);
-                    return (
-                      <article
-                        className={`project-card project-${index % 3} ${p.id === selected ? "is-selected" : ""}`}
-                        key={p.id}
-                      >
-                        <button
-                          className="project-open"
-                          onClick={() => openProject(p, 1)}
-                        >
-                          <div className="project-art">
-                            <WindScene />
-                          </div>
-                          <div className="project-info">
-                            <span className="project-type">
-                              {p.type}
-                              {isAssessment &&
-                                (isMast ? " · 实际测风塔" : " · 中尺度")}
-                            </span>
-                            <h3>{p.name}</h3>
-                            <p>{p.region || "地区待填写"}</p>
-                            <div className="project-bottom">
-                              <span>
-                                <i
-                                  className={
-                                    pFiles > 0 || pRuns > 0 ? "is-ready" : ""
-                                  }
-                                />{" "}
-                                {pFiles > 0 || pRuns > 0
-                                  ? `已导入 ${pFiles} 份资料${pRuns > 0 ? ` · ${pRuns} 项分析` : ""}`
-                                  : isMast
-                                    ? "工作区待配置"
-                                    : "等待导入数据"}
-                              </span>
-                              <span>进入项目 →</span>
-                            </div>
-                          </div>
-                        </button>
-                        {filter === historyTab &&
-                          !isMast &&
-                          (pRuns > 0 ||
-                            files.length > 0 ||
-                            !!assessment?.reports.length) && (
-                            <div className="project-history-actions">
-                              {pRuns > 0 && (
-                                <button
-                                  className="ww-button"
-                                  type="button"
-                                  onClick={() => openProject(p, 2, true)}
-                                >
-                                  查看分析结果
-                                </button>
-                              )}
-                              <ProjectDownloads
-                                projectId={p.id}
-                                files={files}
-                                reports={
-                                  assessment?.reports.map(({ id, name }) => ({
-                                    name,
-                                    href: `/api/v1/reports/assessment/documents/${id}`,
-                                  })) ?? []
-                                }
-                              />
-                              {pRuns > 0 && (
-                                <button
-                                  className="ww-button"
-                                  type="button"
-                                  onClick={() => openProject(p, 3)}
-                                >
-                                  报告导出
-                                </button>
-                              )}
-                            </div>
-                          )}
-                        <details className="project-more">
-                          <summary
-                            aria-label={`项目 ${p.name} 更多操作`}
-                            title="更多操作"
-                          >
-                            ···
-                          </summary>
-                          <div className="project-more-menu">
-                            {reportTypes
-                              .filter((choice) => choice !== p.type)
-                              .map((choice) => (
-                                <button
-                                  key={choice}
-                                  type="button"
-                                  onClick={(event) => {
-                                    setProjects((previous) =>
-                                      previous.map((item) =>
-                                        item.id === p.id
-                                          ? { ...item, type: choice }
-                                          : item,
-                                      ),
-                                    );
-                                    event.currentTarget
-                                      .closest("details")
-                                      ?.removeAttribute("open");
-                                  }}
-                                >
-                                  切换为「{choice}」
-                                </button>
-                              ))}
-                            <button
-                              type="button"
-                              className="project-more-danger"
-                              aria-label={`删除项目 ${p.name}`}
-                              onClick={(event) => {
-                                event.currentTarget
-                                  .closest("details")
-                                  ?.removeAttribute("open");
-                                setDeleteCandidate(p);
-                              }}
-                            >
-                              删除项目
-                            </button>
-                          </div>
-                        </details>
-                      </article>
-                    );
-                  })}
-                  <button className="new-card" onClick={openCreateProject}>
-                    <span>
-                      <Icon name="plus" size={20} />
-                    </span>
-                    <strong>新建项目</strong>
-                  </button>
-                </div>
-              </section>
-            </>
+            <ProjectArchiveCenter
+              homeView={homeView}
+              onChangeHomeView={setHomeView}
+              projects={projects}
+              selectedId={selected}
+              reportHistory={reportHistory}
+              reportHistoryTotal={reportHistoryTotal}
+              historyLoading={historyLoading}
+              reportTypes={reportTypes}
+              onOpenProject={(p, targetPage) => openProject(p, targetPage)}
+              onOpenProjectById={openProjectById}
+              onArchiveProject={(p) => void archiveProject(p)}
+              onRestoreProject={(p) => void restoreProject(p)}
+              onBatchRestoreProjects={(list) => void batchRestoreProjects(list)}
+              onSwitchType={(p, nextType) =>
+                void switchProjectType(p, nextType)
+              }
+              onRequestDelete={(p) => setDeleteCandidates([p])}
+              onRequestBatchDelete={(list) => setDeleteCandidates(list)}
+              onDeleteHistoryItem={(item) => void deleteHistoryItem(item)}
+              onCreateProject={openCreateProject}
+              onNotice={setNotice}
+              onRefreshHistory={refreshHistory}
+            />
           ) : page === 5 ? (
             <StandardsLibrary />
           ) : (
@@ -1045,7 +1014,7 @@ function WorkspaceApp() {
                   </div>
                 )}
               {reportType === "风资源评估" &&
-                current?.assessmentSource === "mast" && (
+                current?.assessment_source === "mast" && (
                   <section
                     className="ww-panel"
                     aria-labelledby="mast-assessment-title"
@@ -1057,15 +1026,21 @@ function WorkspaceApp() {
                   </section>
                 )}
               {reportType === "风资源评估" &&
-                current?.assessmentSource !== "mast" &&
+                current?.assessment_source !== "mast" &&
                 page <= 3 && (
                   <MesoscaleWorkspace
                     key={current?.id ?? "draft"}
-                    workspaceId={current?.id ?? -4}
+                    workspaceId={current ? currentKey : -4}
+                    projectId={current?.id}
+                    isArchived={current?.status === "archived"}
                     project={current?.name ?? "风资源评估"}
                     region={current?.region ?? ""}
                     page={page}
                     onNavigate={go}
+                    onProjectChanged={() => void refreshArchive()}
+                    onArchiveProject={
+                      current ? () => void archiveProject(current) : undefined
+                    }
                     viewHistory={viewHistory}
                   />
                 )}
@@ -1243,24 +1218,50 @@ function WorkspaceApp() {
         className="modal project-delete-dialog"
         aria-labelledby="delete-project-title"
         aria-describedby="delete-project-description"
-        onClose={() => setDeleteCandidate(undefined)}
+        onClose={() => {
+          setDeleteCandidates([]);
+          setDeleteError("");
+          setDeleteBusy(false);
+        }}
       >
-        <h2 id="delete-project-title">删除项目「{deleteCandidate?.name}」？</h2>
+        <h2 id="delete-project-title">
+          {deleteCandidates.length > 1
+            ? `批量删除 ${deleteCandidates.length} 个历史项目？`
+            : `删除项目「${deleteCandidates[0]?.name ?? ""}」？`}
+        </h2>
         <p id="delete-project-description">
-          此操作会移除当前浏览器中的项目和分析配置。原始测风文件和本机计算记录会保留。
+          {deleteCandidates.length > 1
+            ? `将删除「${deleteCandidates
+                .slice(0, 3)
+                .map((item) => item.name)
+                .join(
+                  "、",
+                )}${deleteCandidates.length > 3 ? `」等 ${deleteCandidates.length} 个项目` : "」"}的本机归档目录与最新报告文件；原始只读测风文件与全局报告生成历史记录仍会保留留痕。`
+            : "删除后将移除该项目的本机归档目录与最新报告文件；原始只读测风文件与全局报告生成历史记录仍会保留留痕。"}
         </p>
-        <form method="dialog" className="project-delete-actions">
-          <button type="submit" className="ww-button" autoFocus>
+        {deleteError && (
+          <p className="ww-field-error" role="alert">
+            {deleteError}
+          </p>
+        )}
+        <div className="project-delete-actions">
+          <button
+            type="button"
+            className="ww-button"
+            disabled={deleteBusy}
+            onClick={() => deleteDialog.current?.close()}
+          >
             取消
           </button>
           <button
-            type="submit"
+            type="button"
             className="ww-button project-delete-confirm"
-            onClick={() => deleteCandidate && deleteProject(deleteCandidate)}
+            disabled={deleteBusy}
+            onClick={() => void confirmDeleteProject()}
           >
-            删除项目
+            {deleteBusy ? "删除中…" : "确认删除"}
           </button>
-        </form>
+        </div>
       </dialog>
       {modal && (
         <div className="modal-backdrop" onClick={() => setModal(false)}>
@@ -1281,33 +1282,35 @@ function WorkspaceApp() {
             <span className="stat-icon tint0">
               <Icon name="plus" size={24} />
             </span>
-            <h2 id="modal-title">开始一段新的探索</h2>
-            <p className="muted">创建项目，组织你的测风数据与分析成果。</p>
+            <h2 id="modal-title">新建项目</h2>
+            <p className="muted">创建项目并启用按项目归档与最新报告管理。</p>
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
-                const id = Math.max(
-                  Date.now(),
-                  ...projects.map((p) => p.id + 1),
-                );
-                setProjects([
-                  ...projects,
-                  {
+                if (createBusy) return;
+                setCreateBusy(true);
+                try {
+                  const id = String(Date.now());
+                  const created = await createArchivedProject({
                     id,
                     name: name.trim(),
                     region: region.trim(),
                     type,
-                    demo: false,
-                    assessmentSource:
+                    assessment_source:
                       type === "风资源评估" ? assessmentSource : undefined,
-                  },
-                ]);
-                setSelected(id);
-                setModal(false);
-                setFilter(historyTab);
-                setName("");
-                setRegion("");
-                setNotice("本地项目已创建，配置保存在当前浏览器");
+                  });
+                  await refreshArchive();
+                  setSelected(created.id);
+                  setHomeView("active");
+                  setModal(false);
+                  setName("");
+                  setRegion("");
+                  setNotice("项目已创建并按项目归档");
+                } catch (cause) {
+                  setNotice((cause as Error).message || "创建项目失败，请重试");
+                } finally {
+                  setCreateBusy(false);
+                }
               }}
             >
               <label className="field">
@@ -1361,10 +1364,15 @@ function WorkspaceApp() {
                 </label>
               )}
               <p className="form-note">
-                项目配置保存在当前浏览器；导入文件和计算快照由本机服务保存。
+                项目资料、最新归档报告与生成记录均由本机服务按项目持久化保存。
               </p>
-              <button className="primary wide" type="submit">
-                创建项目 <Icon name="arrow" size={17} />
+              <button
+                className="primary wide"
+                type="submit"
+                disabled={createBusy}
+              >
+                {createBusy ? "正在创建…" : "创建项目"}{" "}
+                <Icon name="arrow" size={17} />
               </button>
             </form>
           </section>

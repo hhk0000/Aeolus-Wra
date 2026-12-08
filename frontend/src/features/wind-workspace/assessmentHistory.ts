@@ -4,6 +4,7 @@ export type ArchivedReport = SavedFile & { files?: SavedFile[] };
 type AssessmentFiles = {
   source?: SavedFile;
   energy?: SavedFile;
+  energyKMZ?: SavedFile;
   pressure?: SavedFile;
   thunderstormSource?: SavedFile;
 };
@@ -16,28 +17,54 @@ type SavedAssessment = AssessmentFiles & {
 };
 
 export function assessmentFiles(saved: AssessmentFiles): SavedFile[] {
-  return [saved.source, saved.energy, saved.pressure, saved.thunderstormSource]
+  return [
+    saved.source,
+    saved.energy,
+    saved.energyKMZ,
+    saved.pressure,
+    saved.thunderstormSource,
+  ]
     .filter((file): file is SavedFile => !!file?.id && !!file.name)
     .map(({ id, name }) => ({ id, name }));
 }
 
-export function loadAssessmentHistory(workspaceId: number) {
+export function assessmentFileSlots(saved: AssessmentFiles) {
+  const slot = (file?: SavedFile) =>
+    file?.id && file.name ? { id: file.id, name: file.name } : null;
+  return {
+    source: slot(saved.source),
+    energy: slot(saved.energy),
+    kmz: slot(saved.energyKMZ),
+    pressure: slot(saved.pressure),
+    thunderstorm: slot(saved.thunderstormSource),
+  };
+}
+
+export function loadAssessmentHistory(workspaceId: number | string) {
   try {
     const saved = JSON.parse(
       localStorage.getItem("aeolus.assessment.v1." + workspaceId) ?? "{}",
     ) as SavedAssessment;
     const reports = saved.reports ?? [];
-    const files = [
-      ...assessmentFiles(saved),
-      ...(saved.runFiles ?? []),
-      ...reports.flatMap((report) => report.files ?? []),
-    ];
+    const currentFiles = assessmentFiles(saved);
     return {
-      files: [...new Map(files.map((file) => [file.id, file])).values()],
+      files: currentFiles,
+      slots: assessmentFileSlots(saved),
       runId: saved.runId ?? saved.lastRunId,
-      reports,
+      reports: reports.slice(0, 1),
     };
   } catch {
-    return { files: [], reports: [] };
+    return {
+      files: [],
+      slots: {
+        source: null,
+        energy: null,
+        kmz: null,
+        pressure: null,
+        thunderstorm: null,
+      },
+      runId: undefined,
+      reports: [],
+    };
   }
 }

@@ -9,7 +9,7 @@ from wind_platform.core.calculations import CalculationError
 from wind_platform.services.energy_workbook import workbook_csv
 
 
-def energy_table(table, raw, factor, fill):
+def energy_table(table, raw, factor, fill, *, report_summary=None):
     rows = []
     if raw and raw.startswith(b"PK"):
         raw = workbook_csv(raw).encode("utf-8")
@@ -55,6 +55,8 @@ def energy_table(table, raw, factor, fill):
     base = sum(r[1] for r in rows)
     net = base * factor / 100
     mw = sum(r[2] for r in rows)
+    if report_summary is not None:
+        report_summary.update(primary_count=len(rows), capacity_mw=mw, net_energy_mwh=net)
     return {
         "理论电量合计": f"{base:.2f}",
         "单机理论电量均值": f"{base / len(rows):.2f}",

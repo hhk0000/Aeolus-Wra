@@ -1,6 +1,5 @@
 """Calculate the three energy loss scenarios and update the Word sensitivity table."""
 
-import re
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from itertools import accumulate
@@ -12,6 +11,7 @@ from docx.shared import RGBColor
 
 from wind_platform.core.calculations import CalculationError
 from wind_platform.services.approved_assessment_template import (
+    add_wrap_points,
     apply_typefaces,
     fit_table_to_window,
     replace_wording,
@@ -122,9 +122,7 @@ def fill_sensitivity_table(
         name = item["name"]
         if fit_to_window:
             # Give uninterrupted Latin names wrap points without splitting the percentage columns.
-            name = re.sub(
-                r"[!-~]{17,}", lambda match: "\u200b".join(re.findall(r".{1,12}", match[0])), name
-            )
+            name = add_wrap_points(name)
         _fill_value(row.cells[0], name)
         fill_row(row, item["loss"])
 

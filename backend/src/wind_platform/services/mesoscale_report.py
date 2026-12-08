@@ -883,6 +883,7 @@ def build(
     wind_shear_exponent=None,
     thunderstorm_options=None,
     thunderstorm_raw=None,
+    exported_at=None,
 ):
     if weibull_method not in WEIBULL_METHOD_LABELS:
         raise CalculationError("请选择有效的威布尔拟合算法。")
@@ -913,9 +914,10 @@ def build(
         first = period_start(first_year, boundary)
         until = period_start(last_year + 1, boundary)
         if first.hour == first.minute == 0:
-            return f"{first.date()}—{until.date() - timedelta(days=1)}"
+            last_day = until.date() - timedelta(days=1)
+            return f"{first:%Y年%m月%d日}—{last_day:%Y年%m月%d日}"
         last = until - timedelta(minutes=interval_minutes)
-        return f"{first:%Y-%m-%d %H:%M}—{last:%Y-%m-%d %H:%M}"
+        return f"{first:%Y年%m月%d日 %H:%M}—{last:%Y年%m月%d日 %H:%M}"
 
     hub_height = float(height) if hub_height_m is None else hub_height_m
     source_height_str = height
@@ -1506,7 +1508,8 @@ def build(
     now = datetime.now()
     review_required = window_years >= 5 and now.year - recommended_year >= 5
     if updated_template_layout:
-        fields["出版日期"] = f"{now.year}年{now.month}月"
+        publication_date = exported_at or now
+        fields["出版日期"] = f"{publication_date.year}年{publication_date.month}月"
     if reviewed_layout:
         metadata, _ = source_coordinates(preamble, source_name)
         automatic_location = {"lat", "lon"} <= metadata.keys()
@@ -1793,7 +1796,7 @@ def build(
             txt = para.text
         if boundary is not None and "【五日雷暴分析年】年" in txt:
             approved_assessment_template.replace_wording(
-                para._p, "【五日雷暴分析年】年", "【五日雷暴分析年】"
+                para._p, "【五日雷暴分析年】年", "【五日雷暴分析年】期间"
             )
             txt = para.text
         if (combined or figure_review_layout) and "区间累计时数为" in txt:

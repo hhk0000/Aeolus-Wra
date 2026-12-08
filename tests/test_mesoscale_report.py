@@ -4,7 +4,9 @@ from io import BytesIO
 from json import dumps, loads
 from math import exp, log, log1p, prod, sqrt
 from pathlib import Path
+from re import match, search
 from statistics import mean, stdev
+from urllib.parse import unquote
 from zipfile import ZipFile
 
 import pytest
@@ -124,6 +126,8 @@ def test_assessment_template_body_captions_recommendations_and_page_alignment():
     assert paragraphs[5].runs[0].font.size.pt != 12
     for p in paragraphs[first_heading:]:
         caption = p.style.name == "图表名称"
+        if caption and p.text.strip():
+            assert match(r"^[图表]\s*\d+\.\d+-\d+", p.text)
         if caption or p.style.name in {"Normal", "内容"}:
             for r in p.runs:
                 if r.text.strip():
@@ -134,6 +138,15 @@ def test_assessment_template_body_captions_recommendations_and_page_alignment():
                         assert r.bold is True
 
     start = next(i for i, p in enumerate(paragraphs) if p.text.strip() == "建议")
+    assert paragraphs[start].text == "建议"
+    assert any(p.style.name == "Heading 2" and p.text == "结论及建议" for p in paragraphs)
+    conclusion = next(p for p in paragraphs if p.text.startswith("② 根据各时段"))
+    for prefix in ("（3）轮毂高度", "① 根据风电场"):
+        paragraph = next(p for p in paragraphs if p.text.startswith(prefix))
+        assert paragraph.style.name == "内容"
+        assert paragraph._p.pPr.xml == conclusion._p.pPr.xml
+        assert all(r.font.size.pt == 12 and not r.bold for r in paragraph.runs if r.text)
+    assert not any(p.text.startswith("根据通过检验的风电场风资源计算模型") for p in paragraphs)
     assert [p.text for p in paragraphs[start + 1 : start + 3]] == [
         "本阶段风能资源分析主要采用中尺度模拟数据。由于中尺度数据是通过气象模型推算得到的，"
         "网格划分较粗，很难精细反映场址局部地形起伏、林木及周边遮挡对风况的影响，"
@@ -152,6 +165,7 @@ def test_assessment_template_body_captions_recommendations_and_page_alignment():
     assert energy.alignment == WD_TABLE_ALIGNMENT.CENTER
     assert energy._tbl.xpath("./w:tblPr/w:tblW/@w:w | ./w:tblPr/w:tblW/@w:type") == ["5000", "pct"]
     assert energy._tbl.xpath("./w:tblPr/w:tblLayout/@w:type") == ["autofit"]
+    assert set(energy._tbl.xpath(".//w:tcW/@w:type")) == {"auto"}
     assert sum(c.width.twips for c in energy.columns) == 14286
     title = next(p for p in paragraphs if p.text.startswith("表2.3-1各风机年发电量估算表"))
     assert title.alignment == WD_ALIGN_PARAGRAPH.CENTER
@@ -390,10 +404,33 @@ def test_rolling_twenty_year_assessment_uses_latest_sample_end_to_end(tmp_path, 
     exported = Document(BytesIO(report.content))
     assert sum(s._inline.docPr.name == "编制单位资信证书" for s in exported.inline_shapes) == 1
     paragraphs = [p.text for p in exported.paragraphs]
-    assert any("2000-06-01 14:00—2020-06-01 13:00" in p for p in paragraphs)
+    assert any("2000年06月01日 14:00—2020年06月01日 13:00" in p for p in paragraphs)
     assert any(
-        f"选取{chosen_year}-06-01 14:00—{chosen_year + 1}-06-01 13:00" in p for p in paragraphs
+        f"选取{chosen_year}年06月01日 14:00—{chosen_year + 1}年06月01日 13:00" in p
+        for p in paragraphs
     )
+    assert not search(r"\d{4}-\d{2}-\d{2}", "\n".join(paragraphs))
+
+
+def test_rolling_midnight_word_dates_and_thunderstorm_height_are_separated():
+    first = datetime(2022, 11, 2)
+    hours = (datetime(2023, 11, 2) - first).days * 24
+    records = {datetime(year, 11, 2): 6 for year in range(2006, 2026)}
+    records.update((first + timedelta(hours=i), 5 + i // 120 % 4) for i in range(hours))
+    records[datetime(2026, 11, 1, 23)] = 6
+    lines = ["Date/Time\tSpeed_125m [m/s]\tDirection_125m [Deg]"]
+    lines.extend(f"{time:%Y-%m-%d %H:%M}\t{speed}\t90" for time, speed in sorted(records.items()))
+    source = "\n".join(lines).encode()
+    assert assessment_source(source)["window_start"] == "2006-11-02T00:00"
+    template, render = release("mesoscale", "1.3.7")
+    report = Document(BytesIO(render(template, source, 1.2, "", analysis_year=2022)))
+    texts = [p.text for p in report.paragraphs]
+    assert any("2006年11月02日—2026年11月01日" in text for text in texts)
+    assert any(text.startswith("分析期为2022年11月02日—2023年11月01日。") for text in texts)
+    assert any(
+        text.startswith("统计2022年11月02日—2023年11月01日期间125m 高度每 5 天") for text in texts
+    )
+    assert not search(r"\d{4}-\d{2}-\d{2}", "\n".join(texts))
 
 
 @pytest.mark.parametrize(
@@ -1934,9 +1971,16 @@ def bookmarked_runs(root, number):
 
 
 @pytest.mark.parametrize(
-    "project", ["海上风电工程评估2026", "", "风" * 39], ids=["filled", "missing", "long"]
+    ("project", "filename_project"),
+    [
+        ("海上风电工程评估2026", "海上风电工程评估2026"),
+        ("", ""),
+        ("风" * 39, "风" * 39),
+        ("风场/一期", "风场_一期"),
+    ],
+    ids=["filled", "missing", "long", "filename-safe"],
 )
-def test_assessment_project_name_cover_and_headers(tmp_path, project):
+def test_assessment_project_name_cover_and_headers(tmp_path, project, filename_project):
     client = TestClient(create_app(tmp_path))
     response = client.post(
         "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
@@ -2004,6 +2048,12 @@ def test_assessment_project_name_cover_and_headers(tmp_path, project):
     sample_name = next(r for r in example.runs if r.text == "【横沙新洲园区】")
     assert sample_name.font.highlight_color == WD_COLOR_INDEX.YELLOW
     now = datetime.now()
+    disposition = response.headers["Content-Disposition"]
+    prefix = "attachment; filename*=UTF-8''"
+    assert disposition.startswith(prefix)
+    assert unquote(disposition.removeprefix(prefix)) == (
+        f"{filename_project}风资源评估报告{now.year}年{now.month}月.docx"
+    )
     for number, label, expected in (
         (132, "编制单位：", "上海电力设计院有限公司"),
         (133, "资质证书：", "甲102024010681"),

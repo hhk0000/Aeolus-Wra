@@ -320,12 +320,22 @@ def apply_typefaces(run):
         fonts.set(qn(f"w:{script}"), "Times New Roman")
 
 
+def add_wrap_points(text, *, chunk_size=12):
+    return re.sub(
+        r"[!-~]{17,}",
+        lambda match: "\u200b".join(
+            match[0][start : start + chunk_size] for start in range(0, len(match[0]), chunk_size)
+        ),
+        text,
+    )
+
+
 def fit_table_to_window(table):
     props = table._tbl.tblPr
     (width,) = props.xpath("./w:tblW")
     width.set(qn("w:w"), "5000")
     width.set(qn("w:type"), "pct")
-    table.autofit = True
+    props.get_or_add_tblLayout().set(qn("w:type"), "autofit")
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
     margins = props.find(qn("w:tblCellMar"))
     if margins is None:

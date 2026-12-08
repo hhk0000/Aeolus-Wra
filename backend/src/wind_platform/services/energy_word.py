@@ -11,6 +11,7 @@ from docx.shared import RGBColor
 
 from wind_platform.core.calculations import CalculationError
 from wind_platform.services.approved_assessment_template import (
+    add_wrap_points,
     apply_typefaces,
     fit_table_to_window,
     replace_wording,
@@ -125,22 +126,16 @@ def write_table(doc, result, config):
     lines = turbine_lines(result, limited)
     for _ in lines:
         table._tbl.append(deepcopy(prototype))
-    widths = [0.87, 1.76, 1.64, 0.95, 1.42, 1.02, 1.10, 1.24, 1.22]
-    if limited:
-        widths.append(1.5)
-    widths.extend((1.24, 0.96, 0.72))
-    total_width = sum(column.width for column in table.columns)
     if len(table.columns) > len(headers):
         table._tbl.tblGrid.remove(table._tbl.tblGrid.gridCol_lst[3])
         for row in table.rows:
             row._tr.remove(row._tr.tc_lst[3])
     fit_table_to_window(table)
     rows = [headers, *lines]
-    for index, width in enumerate(widths):
-        col_width = round(total_width * width / sum(widths))
-        table.columns[index].width = col_width
-        for row in table.rows:
-            row.cells[index].width = col_width
+    turbine_labels = [headers[0], *(add_wrap_points(line[0], chunk_size=8) for line in lines)]
+    wrap_turbine_labels = any(
+        label != row[0] for label, row in zip(turbine_labels, rows, strict=True)
+    )
     for index, (row, values) in enumerate(zip(table.rows, rows, strict=True)):
         props = row._tr.get_or_add_trPr()
         if index:
@@ -149,19 +144,30 @@ def write_table(doc, result, config):
         tag = "w:tblHeader" if index == 0 else "w:cantSplit"
         if props.find(qn(tag)) is None:
             props.append(OxmlElement(tag))
-        for col, (cell, value) in enumerate(zip(row.cells, values, strict=True)):
+        for column, (cell, value) in enumerate(zip(row.cells, values, strict=True)):
+            text = turbine_labels[index] if column == 0 else value
             write_cell(
                 cell,
-                value,
+                text,
                 bold=index == 0 or values[0] in ("平均值", "求和"),
                 green=index > 0,
             )
-            if index and col not in (0, 4, len(values) - 1) and value:
-                properties = cell._tc.get_or_add_tcPr()
-                if properties.find(qn("w:noWrap")) is None:
-                    properties.insert_element_before(
-                        OxmlElement("w:noWrap"), "w:tcMar", "w:textDirection", "w:vAlign"
-                    )
+            properties = cell._tc.get_or_add_tcPr()
+            width = properties.get_or_add_tcW()
+            if column == 0 and wrap_turbine_labels:
+                # Keep Word's autofit from widening the ID column at the expense of numeric columns.
+                width.set(qn("w:w"), "650")
+                width.set(qn("w:type"), "pct")
+            else:
+                width.set(qn("w:w"), "0")
+                width.set(qn("w:type"), "auto")
+            no_wrap = properties.find(qn("w:noWrap"))
+            if no_wrap is not None:
+                properties.remove(no_wrap)
+            if index and value and text == value:
+                properties.insert_element_before(
+                    OxmlElement("w:noWrap"), "w:tcMar", "w:textDirection", "w:vAlign"
+                )
     for p in doc.paragraphs:
         if p.text.startswith(CAPTION):
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -285,10 +291,9 @@ def write_body(doc, result, config, factor):
             write_parts(
                 paragraph,
                 [
-                    "利用风资源评估与微观选址计算软件，结合拟选风机功率曲线及机位布置方案，"
-                    "计算得到本风电场",
+                    "本风电场",
                     marked(str(len(primary))),
-                    "台风机在场址空气密度下的尾流后理论年发电量合计为",
+                    "台正选风机的尾流后理论年发电量合计为",
                     marked(f"{result['energy'] / 10:.2f}"),
                     "万kWh，平均单机尾流后理论年发电量为",
                     marked(f"{result['energy'] / (10 * len(primary)):.2f}"),

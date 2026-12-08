@@ -1,6 +1,8 @@
 """Local Word report downloads. Uploaded templates and charts are request-scoped."""
 
+import re
 from base64 import b64encode
+from datetime import datetime
 from io import BytesIO
 from json import dumps
 from urllib.parse import quote
@@ -499,12 +501,14 @@ async def export_registered(key: str, version: str, request: Request):
             }
             if saved_options != current.model_dump():
                 raise CalculationError("分析配置与当前结果不一致，请重新分析后导出。")
+        project = str(form.get("project", "")).strip()[:120]
+        exported_at = datetime.now()
         result = await run_in_threadpool(
             render,
             data,
             raw,
             density,
-            str(form.get("project", "")).strip()[:120],
+            project,
             factor,
             energy_bytes,
             location,
@@ -518,6 +522,7 @@ async def export_registered(key: str, version: str, request: Request):
             energy_config=energy_config,
             mean_temperature_c=heights.mean_temperature_c,
             wind_shear_exponent=heights.wind_shear_exponent,
+            exported_at=exported_at,
             **extreme.calculation_options(local),
         )
     review_header = {}
@@ -530,11 +535,13 @@ async def export_registered(key: str, version: str, request: Request):
         review_header["X-Assessment-Review"] = b64encode(
             dumps(review, ensure_ascii=False).encode()
         ).decode()
+    safe_project = re.sub(r'[\x00-\x1f\x7f-\x9f<>:"/\\|?*]', "_", project)
+    filename = f"{safe_project}风资源评估报告{exported_at.year}年{exported_at.month}月.docx"
     return Response(
         result,
         media_type=DOCX,
         headers={
-            "Content-Disposition": 'attachment; filename="mesoscale-report.docx"',
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
             "X-Report-Template": f"{key}/{version}",
             **review_header,
         },

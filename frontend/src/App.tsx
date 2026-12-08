@@ -703,21 +703,26 @@ function WorkspaceApp() {
               {page !== 0 && page !== 5 && current && (
                 <>
                   <span className="slash">/</span>
-                  <select
-                    className="topbar-project-select"
-                    aria-label="当前项目"
-                    value={selected}
-                    onChange={(e) => {
-                      setSelected(Number(e.target.value));
-                      setViewHistory(false);
-                    }}
-                  >
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
+                  <span className="topbar-project-picker" title={current.name}>
+                    <span className="topbar-project-sizer" aria-hidden="true">
+                      {current.name}
+                    </span>
+                    <select
+                      className="topbar-project-select"
+                      aria-label="当前项目"
+                      value={selected}
+                      onChange={(e) => {
+                        setSelected(Number(e.target.value));
+                        setViewHistory(false);
+                      }}
+                    >
+                      {projects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </span>
                 </>
               )}
               <span className="slash">/</span> <strong>{sections[page]}</strong>

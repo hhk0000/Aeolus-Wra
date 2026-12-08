@@ -112,6 +112,8 @@ def test_word_energy_report_uses_selected_points_and_repeating_headers(
     assert table.alignment == WD_TABLE_ALIGNMENT.CENTER
     assert table._tbl.xpath("./w:tblPr/w:tblW/@w:w | ./w:tblPr/w:tblW/@w:type") == ["5000", "pct"]
     assert table._tbl.xpath("./w:tblPr/w:tblLayout/@w:type") == ["autofit"]
+    assert set(table._tbl.xpath(".//w:tcW/@w:type")) == {"auto"}
+    assert set(table._tbl.xpath(".//w:tcW/@w:w")) == {"0"}
     caption = next(p for p in doc.paragraphs if p.text == "表2.3-1各风机年发电量估算表")
     assert caption.alignment == WD_ALIGN_PARAGRAPH.CENTER
     assert all(r.font.size.pt == 10.5 and r.bold for r in caption.runs if r.text)
@@ -136,11 +138,10 @@ def test_word_energy_report_uses_selected_points_and_repeating_headers(
         if run.text
     )
     assert [cell.text for cell in table.rows[1].cells[1:3]] == ["37348495.777", "2667169.067"]
-    assert all(cell._tc.tcPr.find(qn("w:noWrap")) is not None for cell in table.rows[1].cells[1:3])
-    assert all(
-        cell._tc.tcPr.find(qn("w:noWrap")) is not None
-        for cell in table.rows[4].cells[7 : (10 if limited else 9)]
-    )
+    assert not table.rows[0]._tr.xpath(".//w:noWrap")
+    for row in table.rows[1:]:
+        for cell in row.cells:
+            assert (cell._tc.tcPr.find(qn("w:noWrap")) is not None) == bool(cell.text)
     assert table.rows[4].cells[8].text == "15400.00"
     if limited:
         assert f"考虑{percent}%限电" in table.rows[0].cells[9].text
@@ -159,12 +160,9 @@ def test_word_energy_report_uses_selected_points_and_repeating_headers(
         "本项目风力发电机组布置方案为1台5.0MW和1台6.25MW风力发电机组方案，风电场规划装机容量为11.25MW。"
         "本项目风电场风机布置示意图见下图。",
     ]
-    theory = next(
-        p for p in doc.paragraphs if p.text.startswith("利用风资源评估与微观选址计算软件")
-    )
+    theory = next(p for p in doc.paragraphs if "正选风机的尾流后理论年发电量合计" in p.text)
     assert theory.text == (
-        "利用风资源评估与微观选址计算软件，结合拟选风机功率曲线及机位布置方案，"
-        "计算得到本风电场2台风机在场址空气密度下的尾流后理论年发电量合计为2200.00万kWh，"
+        "本风电场2台正选风机的尾流后理论年发电量合计为2200.00万kWh，"
         "平均单机尾流后理论年发电量为1100.00万kWh。"
     )
     summary = next(
@@ -199,6 +197,27 @@ def test_word_energy_report_uses_selected_points_and_repeating_headers(
         assert run._r.xpath("./w:rPr/w:rFonts/@w:eastAsia") == ["宋体"]
     review = loads(b64decode(response.headers["X-Assessment-Review"]))
     assert "机组发电量样例表需替换为实际数据" not in review["yellow"]
+
+
+def test_word_turbine_table_wraps_long_ids_without_splitting_numeric_cells(tmp_path):
+    turbine_id = "WTG" + "W" * 120
+    energy = CSV.replace(b"1,10000", f"{turbine_id},10000".encode())
+    client = TestClient(create_app(tmp_path))
+    response = client.post(
+        f"{BASE}/templates/mesoscale/1.3.7/export",
+        files={"data": ("wind.txt", RAW), "energy": ("energy.csv", energy)},
+        data={"density": "1.2", "energy_config": '{"consider_curtailment":true}'},
+    )
+    assert response.status_code == 200, response.text[:400]
+    doc = Document(BytesIO(response.content))
+    table = next(t for t in doc.tables if t.rows[0].cells[0].text == "风机编号")
+    row = next(r for r in table.rows if r.cells[0].text.replace("\u200b", "") == turbine_id)
+    assert row.cells[0]._tc.xpath("./w:tcPr/w:tcW/@w:type") == ["pct"]
+    assert "\u200b" in row.cells[0].text
+    assert row.cells[0]._tc.tcPr.find(qn("w:noWrap")) is None
+    assert all(
+        cell._tc.tcPr.find(qn("w:noWrap")) is not None for cell in row.cells[1:] if cell.text
+    )
 
 
 def xlsx(sheet, rows):

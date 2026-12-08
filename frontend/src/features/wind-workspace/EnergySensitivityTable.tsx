@@ -39,7 +39,7 @@ export default function EnergySensitivityTable({
 
   return (
     <section
-      className="ww-assessment-rows"
+      className="ww-assessment-rows ww-sensitivity-section"
       aria-labelledby="energy-sensitivity-title"
     >
       <h3 id="energy-sensitivity-title">发电量敏感性分析</h3>

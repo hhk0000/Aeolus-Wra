@@ -37,19 +37,26 @@ function modelName(index: number, { diameter, capacity }: ModelSize) {
 const labels: Record<Status, string> = {
   primary: "正选",
   backup: "备选",
-  exclude: "忽略",
+  exclude: "已删除",
 };
 const groupChoices = [
-  { value: "primary", label: "正", title: "设为正选（参与装机与电量汇总）" },
+  {
+    value: "primary",
+    label: "正",
+    ariaLabel: "正选",
+    title: "设为正选（参与装机与电量汇总）",
+  },
   {
     value: "backup",
     label: "备",
+    ariaLabel: "备选",
     title: "设为备选（写入表 2.3-1 求和下方，不计入汇总）",
   },
   {
     value: "exclude",
-    label: "略",
-    title: "忽略（不纳入主表与 Word 报告，可在下方恢复）",
+    label: "删",
+    ariaLabel: "删除",
+    title: "删除（不纳入主表统计与 Word 报告，可在下方已删除机位恢复）",
   },
 ] as const;
 
@@ -103,6 +110,7 @@ const sourceLabels = { wt: "WT", greenwich: "格林威治", standard: "兼容表
 type ColumnDef = {
   key: string;
   label: string;
+  lines?: string[];
   unit?: string;
   title: string;
   align?: "left" | "center" | "right";
@@ -276,21 +284,21 @@ export default function EnergyResultTable({
     },
     {
       key: "wake_wind",
-      label: "尾流风速",
+      label: "尾流后风速",
       unit: "(m/s)",
       title: "尾流后风速 (m/s)",
       align: "right",
     },
     {
       key: "energy",
-      label: "尾流电量",
+      label: "尾流后电量",
       unit: "(MWh/y)",
-      title: "尾流后发电量 (MWh/y)",
+      title: "尾流后电量 (MWh/y)",
       align: "right",
     },
     {
       key: "net",
-      label: "上网电量",
+      label: "年上网电量",
       unit: "(MWh/y)",
       title: "年上网电量 (MWh/y)",
       align: "right",
@@ -299,18 +307,20 @@ export default function EnergyResultTable({
       ? [
           {
             key: "curtailed",
-            label: `${percent}%限电`,
+            label: `限电${percent}%后的年上网电量`,
+            lines: [`限电${percent}%后的`, "年上网电量"],
             unit: "(MWh/y)",
-            title: `考虑${percent}%限电后的年上网电量 (MWh/y)`,
+            title: `限电${percent}%后的年上网电量 (MWh/y)`,
             align: "right" as const,
           },
         ]
       : []),
     {
       key: "hours",
-      label: limited ? "限电小时" : "等效小时",
+      label: limited ? "限电后等效小时数" : "年等效小时数",
+      lines: limited ? ["限电后等效", "小时数"] : ["年等效", "小时数"],
       unit: "(h)",
-      title: limited ? "限电后等效满负荷小时数 (h)" : "年等效满负荷小时数 (h)",
+      title: limited ? "限电后等效小时数 (h)" : "年等效小时数 (h)",
       align: "right",
     },
     {
@@ -323,7 +333,7 @@ export default function EnergyResultTable({
     {
       key: "remark",
       label: "分组",
-      title: "独立设置每台机位为正选、备选或忽略（不纳入统计与 Word 报告）",
+      title: "独立设置每台机位为正选、备选或删除（不纳入统计与 Word 报告）",
       align: "center",
     },
   ];
@@ -361,12 +371,12 @@ export default function EnergyResultTable({
             role="group"
             aria-label={"机位 " + row.id + " 分组"}
           >
-            {groupChoices.map(({ value, label, title }) => (
+            {groupChoices.map(({ value, label, ariaLabel, title }) => (
               <button
                 key={value}
                 type="button"
                 data-group={value}
-                aria-label={labels[value]}
+                aria-label={ariaLabel}
                 aria-pressed={rowStatus === value}
                 title={title}
                 onClick={() => setStatus(row, value)}
@@ -397,26 +407,35 @@ export default function EnergyResultTable({
             </span>
           )}
         </div>
-        <div className="ww-energy-source-bar">
-          {file && (
-            <span className="ww-energy-file-chip" title={file.name}>
-              <strong>{file.name}</strong>
-              {coordinatesReady && file.source && (
-                <span>
-                  {sourceLabels[file.source]} · {allRows.length} 台
-                </span>
-              )}
-            </span>
-          )}
-          {kmz && (
-            <span className="ww-energy-file-chip" title={kmz.name}>
-              KMZ · {kmz.name}
-            </span>
-          )}
-          <button className="ww-button" type="button" onClick={onManageFiles}>
-            前往数据资料管理文件
-          </button>
-        </div>
+        {(file || kmz) && (
+          <div className="ww-energy-source-bar">
+            {file && (
+              <button
+                type="button"
+                className="ww-energy-file-chip"
+                title={file.name + "（点击前往「1. 数据资料」管理或更换文件）"}
+                onClick={onManageFiles}
+              >
+                <strong>{file.name}</strong>
+                {coordinatesReady && file.source && (
+                  <span>
+                    {sourceLabels[file.source]} · {allRows.length} 台
+                  </span>
+                )}
+              </button>
+            )}
+            {kmz && (
+              <button
+                type="button"
+                className="ww-energy-file-chip"
+                title={kmz.name + "（点击前往「1. 数据资料」管理或更换文件）"}
+                onClick={onManageFiles}
+              >
+                KMZ · {kmz.name}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {!file && (
@@ -448,7 +467,7 @@ export default function EnergyResultTable({
             <div className="ww-energy-metric">
               <span className="ww-energy-metric-label">
                 正选装机 · 备选 {reserve.length}
-                {excluded.length > 0 && ` · 忽略 ${excluded.length}`}
+                {excluded.length > 0 && ` · 已删 ${excluded.length}`}
               </span>
               <strong className="ww-energy-metric-value">
                 {selected.length} 台
@@ -544,7 +563,7 @@ export default function EnergyResultTable({
             />
             {excluded.length > 0 && (
               <span className="ww-energy-muted-tag">
-                忽略 {excluded.length} 台
+                已删 {excluded.length} 台
               </span>
             )}
             <div className="ww-energy-factor-note">
@@ -641,7 +660,15 @@ export default function EnergyResultTable({
                             : undefined
                       }
                     >
-                      <span>{col.label}</span>
+                      {col.lines ? (
+                        col.lines.map((line) => (
+                          <span key={line} className="ww-energy-head-line">
+                            {line}
+                          </span>
+                        ))
+                      ) : (
+                        <span>{col.label}</span>
+                      )}
                       {col.unit && (
                         <span className="ww-energy-unit">{col.unit}</span>
                       )}
@@ -686,7 +713,7 @@ export default function EnergyResultTable({
             <details className="ww-energy-excluded">
               <summary>
                 <span>
-                  已忽略机位（{excluded.length} 台，不纳入统计与 Word 表 2.3-1）
+                  已删除机位（{excluded.length} 台，不纳入统计与 Word 表 2.3-1）
                 </span>
                 <span className="ww-energy-excluded-actions">
                   <button
@@ -714,13 +741,13 @@ export default function EnergyResultTable({
                     <span className="ww-energy-excluded-actions">
                       {groupChoices
                         .slice(0, 2)
-                        .map(({ value, label, title }) => (
+                        .map(({ value, label, ariaLabel, title }) => (
                           <button
                             key={value}
                             className={"ww-energy-pill is-" + value}
                             type="button"
                             title={title}
-                            aria-label={row.id + " " + labels[value]}
+                            aria-label={row.id + " " + ariaLabel}
                             onClick={() => setStatus(row, value)}
                           >
                             {label}
@@ -769,7 +796,7 @@ export default function EnergyResultTable({
                               type="button"
                               onClick={() => setStatus(row, "exclude")}
                             >
-                              忽略
+                              删除
                             </button>
                           </span>
                         </li>

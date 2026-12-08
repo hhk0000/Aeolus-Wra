@@ -1,6 +1,6 @@
-.ww-energy-section {
-  margin-top: 24px;
-  padding-top: 22px;
+.ww-assessment-rows.ww-energy-section {
+  margin-top: 28px;
+  padding-top: 24px;
   border-top: 1px solid var(--ui-line);
   gap: 14px;
 }
@@ -58,6 +58,16 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+button.ww-energy-file-chip {
+  cursor: pointer;
+}
+
+button.ww-energy-file-chip:hover {
+  background: var(--ui-soft);
+  border-color: var(--ui-sage-mid);
+  color: var(--ui-ink-secondary);
 }
 
 .ww-energy-file-chip strong {
@@ -252,7 +262,7 @@
 }
 
 .ww-energy-scroll .ww-result-table.ww-energy-table thead th {
-  padding: 7px 4px;
+  padding: 7px 3px;
   font-size: 11px;
   font-weight: 700;
   line-height: 1.2;
@@ -269,6 +279,10 @@
 
 .ww-energy-scroll .ww-result-table.ww-energy-table thead th:last-child {
   padding-right: 7px;
+}
+
+.ww-energy-head-line {
+  display: block;
 }
 
 .ww-energy-unit {
@@ -405,6 +419,16 @@
   color: var(--ui-on-selected);
 }
 
+.ww-energy-seg button[data-group="exclude"] {
+  color: #dc2626;
+  font-weight: 600;
+}
+
+.ww-energy-seg button[data-group="exclude"][aria-pressed="false"]:hover {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
 .ww-energy-seg button:focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: -2px;
@@ -537,15 +561,15 @@
   margin-left: 4px;
   padding: 0 6px;
   background: transparent;
-  border: 1px solid var(--ui-line);
-  color: var(--ui-muted);
-  font-weight: 500;
+  border: 1px solid #fecaca;
+  color: #dc2626;
+  font-weight: 600;
 }
 
 .ww-energy-ignore-button:hover {
-  background: var(--ui-paper);
-  border-color: var(--ui-sage);
-  color: var(--ui-on-selected);
+  background: #fef2f2;
+  border-color: #f87171;
+  color: #b91c1c;
 }
 
 /* KMZ exception cards */
@@ -611,26 +635,40 @@
 }
 
 @media (max-width: 1380px) {
+  .ww-energy-controls {
+    gap: 8px 10px;
+    padding: 8px 12px;
+  }
+  .ww-energy-field input[type="number"] {
+    width: 60px;
+  }
   .ww-energy-scroll .ww-result-table.ww-energy-table {
     font-size: 10.5px;
   }
   .ww-energy-scroll .ww-result-table.ww-energy-table thead th {
-    padding: 6px 3px;
-    font-size: 10.5px;
+    padding: 6px 2px;
+    font-size: 10px;
+  }
+  .ww-energy-scroll .ww-result-table.ww-energy-table thead th:first-child {
+    padding-left: 5px;
+    padding-right: 4px;
+  }
+  .ww-energy-scroll .ww-result-table.ww-energy-table thead th:last-child {
+    padding-right: 5px;
   }
   .ww-energy-scroll .ww-result-table.ww-energy-table tbody th[scope="row"] {
     padding: 4px 5px;
   }
   .ww-energy-scroll .ww-result-table.ww-energy-table tbody td {
-    padding: 4px 3px;
+    padding: 4px 2.5px;
   }
   .ww-energy-scroll .ww-result-table.ww-energy-table td.ww-energy-cell-actions {
-    padding: 3px 4px;
+    padding: 3px 3px;
   }
   .ww-energy-seg button {
     height: 19px;
-    padding: 0 5px;
-    font-size: 10.5px;
+    padding: 0 4.5px;
+    font-size: 10px;
   }
 
   .ww-energy-pill,

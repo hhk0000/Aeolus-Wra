@@ -3808,6 +3808,12 @@
   border-top: 0;
   justify-content: flex-start;
 }
+.ww-assessment-rows.ww-sensitivity-section {
+  gap: 12px;
+}
+.ww-assessment-rows.ww-sensitivity-section > .ww-report-actions {
+  margin-top: 0;
+}
 /* Unified 200px left rail with compact natural height (no empty vertical stretch) */
 .ww-workspace-board {
   flex: 0 0 auto;

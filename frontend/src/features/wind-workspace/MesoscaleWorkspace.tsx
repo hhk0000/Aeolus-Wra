@@ -927,7 +927,12 @@ export default function MesoscaleWorkspace({
       setError("请至少纳入一台正选机组后再导出。");
       return;
     }
-    const defaultName = "风资源评估报告.docx";
+    const exportDate = new Date();
+    const safeProject = Array.from(project.trim())
+      .slice(0, 120)
+      .join("")
+      .replace(/[<>:"/\\|?*]|\p{Cc}/gu, "_");
+    const defaultName = `${safeProject}风资源评估报告${exportDate.getFullYear()}年${exportDate.getMonth() + 1}月.docx`;
     let fileHandle;
     try {
       fileHandle = await chooseSaveFile(defaultName, [
@@ -992,12 +997,18 @@ export default function MesoscaleWorkspace({
         );
       }
       const file = await response.blob();
+      const encodedName = response.headers
+        .get("Content-Disposition")
+        ?.match(/filename\*=UTF-8''([^;\s]+)/i)?.[1];
+      const filename =
+        fileHandle?.name ??
+        (encodedName ? decodeURIComponent(encodedName) : defaultName);
       const reportId = response.headers.get("X-Assessment-Report-Id");
       if (reportId) {
         setState((current) => ({
           ...current,
           reports: [
-            { id: reportId, name: defaultName, files: assessmentFiles(state) },
+            { id: reportId, name: filename, files: assessmentFiles(state) },
             ...(current.reports ?? []),
           ],
         }));
@@ -1011,10 +1022,10 @@ export default function MesoscaleWorkspace({
         const href = URL.createObjectURL(file);
         const anchor = document.createElement("a");
         anchor.href = href;
-        anchor.download = defaultName;
+        anchor.download = filename;
         anchor.click();
         setTimeout(() => URL.revokeObjectURL(href), 30000);
-        setSavedNotice(`已导出：${defaultName}`);
+        setSavedNotice(`已导出：${filename}`);
       }
     } catch (cause) {
       setError((cause as Error).message);

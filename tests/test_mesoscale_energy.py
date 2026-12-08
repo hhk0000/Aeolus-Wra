@@ -5,6 +5,8 @@ from zipfile import ZipFile
 
 import pytest
 from docx import Document
+from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
 from fastapi.testclient import TestClient
 from lxml import etree
@@ -107,6 +109,10 @@ def test_word_energy_report_uses_selected_points_and_repeating_headers(
     assert response.status_code == 200, response.text[:400]
     doc = Document(BytesIO(response.content))
     table = next(t for t in doc.tables if t.rows[0].cells[0].text == "风机编号")
+    assert table.alignment == WD_TABLE_ALIGNMENT.CENTER
+    caption = next(p for p in doc.paragraphs if p.text == "表2.3-1各风机年发电量估算表")
+    assert caption.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    assert all(r.font.size.pt == 10.5 and r.bold for r in caption.runs if r.text)
     assert len(table.columns) == (13 if limited else 12)
     assert [r.cells[0].text for r in table.rows] == ["风机编号", "2", "1", "平均值", "求和", "3"]
     assert table.rows[0]._tr.trPr.find(qn("w:tblHeader")) is not None
@@ -141,27 +147,48 @@ def test_word_energy_report_uses_selected_points_and_repeating_headers(
     assert "叶轮直径220m、单机容量为5.0MW" in paragraphs
     assert "叶轮直径221m、单机容量为6.25MW" in paragraphs
     assert f"年上网电量为{float(expected_total) / 10:.2f}万kWh" in paragraphs
-    if limited:
-        assert f"考虑{percent}%限电后" in paragraphs
-    summary = next(p for p in doc.paragraphs if "本阶段理论年发电量综合修正系数" in p.text)
-    theory = "尾流后理论年发电量合计为 22000.00 MWh，单机平均为 11000.00 MWh。"
-    assert summary.text.startswith(theory + "本阶段")
-    assert paragraphs.count(theory) == 1
-    assert "【理论发电量汇总】" not in summary.text
-    index = next(i for i, r in enumerate(summary.runs) if r.text.startswith("本阶段"))
-    theory_runs = summary.runs[:index]
-    assert "".join(r.text for r in theory_runs) == theory
-    assert all(str(r.font.color.rgb) == "008000" for r in theory_runs if r.text)
-    wording = summary.runs[index]
+    plans = [p for p in doc.paragraphs if p.text.startswith("本项目风力发电机组布置方案为")]
+    assert [p.text for p in plans] == [
+        "本项目风力发电机组布置方案为1台5.0MW和1台6.25MW风力发电机组方案，规划装机容量为11.25MW。",
+        "本项目风力发电机组布置方案为1台5.0MW和1台6.25MW风力发电机组方案，风电场规划装机容量为11.25MW。"
+        "本项目风电场风机布置示意图见下图。",
+    ]
+    theory = next(
+        p for p in doc.paragraphs if p.text.startswith("利用风资源评估与微观选址计算软件")
+    )
+    assert theory.text == (
+        "利用风资源评估与微观选址计算软件，结合拟选风机功率曲线及机位布置方案，"
+        "计算得到本风电场2台风机在场址空气密度下的尾流后理论年发电量合计为2200.00万kWh，"
+        "平均单机尾流后理论年发电量为1100.00万kWh。"
+    )
+    summary = next(
+        p for p in doc.paragraphs if p.text.startswith("在上述尾流后理论年发电量的基础上")
+    )
+    correction = f"，并考虑{percent}%限电损失后" if limited else ""
+    hours = float(expected_total) / 11.25
+    hours_label = "年等效满负荷利用小时数" if limited else "年装机满发利用小时"
+    assert summary.text == (
+        f"在上述尾流后理论年发电量的基础上，综合修正系数取70.00%{correction}，"
+        f"估算本风电场年上网电量为{float(expected_total) / 10:.2f}万kWh，"
+        f"{hours_label}为{hours:.2f}h，容量系数为{hours / 8760:.3f}。"
+        "各风机发电量估算结果见表2.3-1。"
+    )
+    assert "【理论发电量汇总】" not in paragraphs
+    wording = summary.runs[0]
     assert str(wording.font.color.rgb) == "000000"
     assert wording._r.xpath("./w:rPr/w:rFonts/@w:cs") == ["Times New Roman"]
     for paragraph, number in (
         (summary, "70.00"),
+        (theory, "2"),
+        (theory, "2200.00"),
+        (theory, "1100.00"),
+        *((p, "1台5.0MW和1台6.25MW风力发电机组方案") for p in plans),
         (next(p for p in doc.paragraphs if "本期规划建设" in p.text), "11.25"),
     ):
         run = next(r for r in paragraph.runs if r.text == number)
         assert str(run.font.color.rgb) == "008000"
         assert run.font.highlight_color is None
+        assert run.font.size.pt == 12
         assert run.font.name == "Times New Roman"
         assert run._r.xpath("./w:rPr/w:rFonts/@w:eastAsia") == ["宋体"]
     review = loads(b64decode(response.headers["X-Assessment-Review"]))
@@ -195,6 +222,42 @@ def xlsx(sheet, rows):
         )
         archive.writestr("xl/worksheets/sheet1.xml", etree.tostring(data))
     return package.getvalue()
+
+
+def test_cgcs2000_saved_upload_populates_single_model_report(tmp_path):
+    client = TestClient(create_app(tmp_path))
+    workbook = xlsx(
+        "Result Grid",
+        [
+            {
+                "A": "风机名称",
+                "B": "经度 (°)",
+                "C": "纬度 (°)",
+                "D": "功率(kw)",
+                "E": "尾流后发电量 (MWh/y)",
+                "F": "叶轮直径(m)",
+            },
+            {"A": "F01", "B": "121.8", "C": "31.3", "D": "5000", "E": "12000", "F": "220"},
+            {"A": "F02", "B": "121.9", "C": "31.3", "D": "5000", "E": "10000", "F": "220"},
+        ],
+    )
+    upload = client.post(
+        f"{BASE}/mesoscale/energy/parse", files={"file": ("energy.xlsx", workbook)}
+    )
+    assert upload.status_code == 200, upload.text
+    saved = upload.json()
+    assert saved["coordinate_system"] == "CGCS2000_3deg"
+    response = client.post(
+        f"{BASE}/templates/mesoscale/1.3.7/export",
+        files={"data": ("wind.txt", RAW)},
+        data={"density": "1.2", "energy_id": saved["id"]},
+    )
+    assert response.status_code == 200, response.text[:400]
+    doc = Document(BytesIO(response.content))
+    lines = [p.text for p in doc.paragraphs]
+    assert any("本期规划建设10MW，采用2台叶轮直径220m、单机容量为5.0MW" in s for s in lines)
+    assert sum("2台5.0MW风力发电机组方案" in s and "装机容量为10MW" in s for s in lines) == 2
+    assert any("尾流后理论年发电量合计为2200.00万kWh" in s for s in lines)
 
 
 def test_wide_greenwich_and_unknown_wt_capacity():

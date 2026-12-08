@@ -1,14 +1,17 @@
 """Write the current assessment template's native turbine table and its summaries."""
 
 import re
+from collections import Counter
 from copy import deepcopy
 
+from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import RGBColor
 
 from wind_platform.core.calculations import CalculationError
-from wind_platform.services.approved_assessment_template import apply_typefaces
+from wind_platform.services.approved_assessment_template import apply_typefaces, replace_wording
 
 BASE_HEADERS = (
     "风机编号",
@@ -22,7 +25,10 @@ BASE_HEADERS = (
     "年上网电量 (MWh/y)",
 )
 CAPTION = "表2.3-1各风机年发电量估算表"
-SUMMARY = "本阶段理论年发电量综合修正系数暂按"
+SUMMARY = "在上述尾流后理论年发电量的基础上，综合修正系数取"
+LEGACY_SUMMARY = "本阶段理论年发电量综合修正系数暂按"
+THEORY = "理论年发电量需结合经确认的发电量计算模型"
+LAYOUT = "本项目风力发电机组布置方案为"
 
 
 def decimal(value):
@@ -126,6 +132,7 @@ def write_table(doc, result, config):
         for row in table.rows:
             row._tr.remove(row._tr.tc_lst[3])
     table.autofit = False
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
     rows = [headers, *lines]
     for index, width in enumerate(widths):
         col_width = round(total_width * width / sum(widths))
@@ -155,6 +162,7 @@ def write_table(doc, result, config):
                     )
     for p in doc.paragraphs:
         if p.text.startswith(CAPTION):
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
             for run in p.runs:
                 run.text = run.text.split("【", 1)[0].rstrip() if "【" in run.text else run.text
             first = p.runs[0] if p.runs else p.add_run()
@@ -179,7 +187,7 @@ def body_run_properties(paragraph):
     )
 
 
-def write_parts(paragraph, parts, body_props):
+def write_parts(paragraph, parts, body_props, *, before=None):
     for part in parts:
         marked = isinstance(part, tuple)
         run = paragraph.add_run(part[0] if marked else part)
@@ -187,51 +195,118 @@ def write_parts(paragraph, parts, body_props):
             run._r.insert(0, deepcopy(body_props))
         if marked:
             style(run)
+        if before is not None:
+            before.addprevious(run._r)
+
+
+def marked(value):
+    return (value,)
+
+
+def capacity_label(capacity):
+    text = f"{capacity:.2f}".rstrip("0")
+    return text + "0" if text.endswith(".") else text
+
+
+def write_summary(paragraph, result, config, factor):
+    values = {
+        "综合修正系数": f"{factor:.2f}",
+        "年上网电量": f"{result['final'] / 10:.2f}",
+        "年装机满发利用小时": decimal(result["hours"]),
+        "容量系数": f"{result['hours'] / 8760:.3f}",
+    }
+    lead = "，估算本风电场年上网电量为"
+    hours_title = "年装机满发利用小时"
+    correction = [lead]
+    if config.consider_curtailment:
+        correction = [
+            "，并考虑",
+            marked(f"{config.curtailment_percent:g}"),
+            "%限电损失后，估算本风电场年上网电量为",
+        ]
+        hours_title = "年等效满负荷利用小时数"
+    if LEGACY_SUMMARY in paragraph.text:
+        props = body_run_properties(paragraph)
+        paragraph.clear()
+        write_parts(
+            paragraph,
+            [
+                SUMMARY,
+                marked(values["综合修正系数"]),
+                "%",
+                *correction,
+                marked(values["年上网电量"]),
+                f"万kWh，{hours_title}为",
+                marked(values["年装机满发利用小时"]),
+                "h，容量系数为",
+                marked(values["容量系数"]),
+                "。各风机发电量估算结果见表2.3-1。",
+            ],
+            props,
+        )
+        return
+    if config.consider_curtailment:
+        anchor = next(run for run in paragraph.runs if run.text == lead)
+        write_parts(paragraph, correction[:-1], body_run_properties(paragraph), before=anchor._r)
+        anchor.text = correction[-1]
+        replace_wording(paragraph._p, "年装机满发利用小时", hours_title)
+    for field, value in values.items():
+        replace_wording(paragraph._p, f"【{field}】", value)
+
+
+def write_layout(paragraph, specs, total):
+    counts = Counter()
+    for (_, capacity), count in specs:
+        counts[capacity] += count
+    types = [f"{count}台{capacity_label(capacity)}MW" for capacity, count in sorted(counts.items())]
+    plan = "和".join(("、".join(types[:-1]), types[-1])) if len(types) > 1 else types[0]
+    samples = re.findall(r"【[^】]+】", paragraph.text)
+    for sample, value in zip(samples, (plan + "风力发电机组方案", f"{total:g}"), strict=True):
+        replace_wording(paragraph._p, sample, value)
+        style(next(run for run in paragraph.runs if run.text == value))
 
 
 def write_body(doc, result, config, factor):
-    def marked(value):
-        return (value,)
-
     primary = result["primary"]
     if not primary:
         raise CalculationError("请至少纳入一台正选机组后再生成报告。")
     if result["capacity"] is None:
         raise CalculationError("请补填正选机型的单机容量后再生成报告。")
+    specs = sorted(result["specs"].items(), key=lambda item: (item[0][1], item[0][0] or 0))
     for paragraph in doc.paragraphs:
         text = paragraph.text
-        if SUMMARY in text:
+        if text.startswith(SUMMARY) or LEGACY_SUMMARY in text:
+            write_summary(paragraph, result, config, factor)
+        elif text.startswith(THEORY):
             body_props = body_run_properties(paragraph)
             paragraph.clear()
-            parts = [marked("【理论发电量汇总】"), SUMMARY, marked(f"{factor:.2f}"), "%采用，"]
-            if config.consider_curtailment:
-                parts += ["考虑", marked(f"{config.curtailment_percent:g}"), "%限电后，"]
-            hours_title = (
-                "年等效满负荷利用小时数" if config.consider_curtailment else "年装机满发利用小时"
+            write_parts(
+                paragraph,
+                [
+                    "利用风资源评估与微观选址计算软件，结合拟选风机功率曲线及机位布置方案，"
+                    "计算得到本风电场",
+                    marked(str(len(primary))),
+                    "台风机在场址空气密度下的尾流后理论年发电量合计为",
+                    marked(f"{result['energy'] / 10:.2f}"),
+                    "万kWh，平均单机尾流后理论年发电量为",
+                    marked(f"{result['energy'] / (10 * len(primary)):.2f}"),
+                    "万kWh。",
+                ],
+                body_props,
             )
-            parts += [
-                "年上网电量为",
-                marked(f"{result['final'] / 10:.2f}"),
-                f"万kWh，{hours_title}为",
-                marked(decimal(result["hours"])),
-                "h，容量系数为",
-                marked(f"{result['hours'] / 8760:.3f}"),
-                "。各风机发电量估算结果见表2.3-1。",
-            ]
-            write_parts(paragraph, parts, body_props)
+        elif text.startswith(LAYOUT) and len(re.findall(r"【[^】]+】", text)) == 2:
+            write_layout(paragraph, specs, result["capacity"])
         elif "本期规划建设" in text and "风力发电机" in text:
             body_props = body_run_properties(paragraph)
             prefix = text.split("本期规划建设", 1)[0]
-            specs = sorted(result["specs"].items(), key=lambda item: (item[0][1], item[0][0] or 0))
             parts = ["本期规划建设", marked(f"{result['capacity']:g}"), "MW，采用"]
             for i, ((diameter, capacity), count) in enumerate(specs):
                 if i:
                     parts.append("和" if i == len(specs) - 1 else "、")
                 parts += [marked(str(count)), "台"]
                 if diameter is not None:
-                    parts += ["叶轮直径", marked(f"{diameter:.0f}"), "m、"]
-                cap = f"{capacity:.2f}".rstrip("0")
-                parts += ["单机容量为", marked(cap + "0" if cap.endswith(".") else cap), "MW"]
+                    parts += ["叶轮直径", marked(f"{diameter:g}"), "m、"]
+                parts += ["单机容量为", marked(capacity_label(capacity)), "MW"]
             parts.append("的风力发电机")
             if len(specs) > 1:
                 parts += ["，共计", marked(str(len(primary))), "台"]

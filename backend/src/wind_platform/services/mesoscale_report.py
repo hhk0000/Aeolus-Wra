@@ -1452,7 +1452,9 @@ def build(
         factor = totals[0]
         if factor <= 0:
             raise CalculationError("发电量占理论电量的平均值须大于0。")
-        impact = fill_sensitivity_table(doc, standard, custom, totals)
+        impact = fill_sensitivity_table(
+            doc, standard, custom, totals, fit_to_window=updated_template_layout
+        )
     if updated_template_layout:
         fields.update(fill_sensitivity_text(doc, standard, custom, impact))
     factor_text = f"{factor:.2f}" if energy_sensitivity is not None else f"{factor:g}"
@@ -1467,15 +1469,16 @@ def build(
         energy_output = energy_result(parse_energy(energy_file), factor, config)
         write_body(doc, energy_output, config, factor)
         write_table(doc, energy_output, config)
-        fields["理论电量合计"] = f"{energy_output['energy']:.2f}"
-        fields["单机理论电量均值"] = (
-            f"{energy_output['energy'] / len(energy_output['primary']):.2f}"
-        )
+        if not updated_template_layout:
+            fields["理论电量合计"] = f"{energy_output['energy']:.2f}"
+            fields["单机理论电量均值"] = (
+                f"{energy_output['energy'] / len(energy_output['primary']):.2f}"
+            )
     else:
         fields.update(
             energy_table(None if approved_layout else doc.tables[6], energy_file, factor, fill_cell)
         )
-    if formal_layout or write_energy_details:
+    if formal_layout and not updated_template_layout:
         fields["理论发电量汇总"] = (
             f"尾流后理论年发电量合计为 {fields['理论电量合计']} MWh，"
             f"单机平均为 {fields['单机理论电量均值']} MWh。"
@@ -2048,6 +2051,8 @@ def build(
             replace(para)
     if approved_layout:
         approved_assessment_template.apply_formula_typefaces(doc.element.body)
+    if updated_template_layout:
+        approved_assessment_template.format_body_text(doc)
     doc.core_properties.comments = "前期中尺度评估 · mesoscale-v1"
     upd = OxmlElement("w:updateFields")
     current_rids = {

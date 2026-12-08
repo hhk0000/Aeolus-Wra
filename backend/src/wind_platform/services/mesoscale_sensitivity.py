@@ -1,9 +1,14 @@
 """Calculate the three energy loss scenarios and update the Word sensitivity table."""
 
+import re
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
+from itertools import accumulate
 from math import prod
 
+from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from docx.shared import RGBColor
 
 from wind_platform.core.calculations import CalculationError
@@ -59,7 +64,45 @@ def _fill_value(cell, value):
     _green_value(run, value)
 
 
-def fill_sensitivity_table(doc, standard: Mapping[str, float], custom: Sequence, totals):
+def fit_sensitivity_table(table):
+    (width,) = table._tbl.xpath("./w:tblPr/w:tblW")
+    width.set(qn("w:w"), "5000")
+    width.set(qn("w:type"), "pct")
+    table.autofit = True
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    props = table._tbl.tblPr
+    margins = props.find(qn("w:tblCellMar"))
+    if margins is None:
+        margins = OxmlElement("w:tblCellMar")
+        props.insert_element_before(margins, "w:tblLook", "w:tblCaption", "w:tblDescription")
+    # Word includes the default outer cell padding beyond the percentage width.
+    for side in ("w:left", "w:right"):
+        margin = margins.find(qn(side))
+        if margin is None:
+            margin = OxmlElement(side)
+            margins.append(margin)
+        margin.set(qn("w:w"), "0")
+        margin.set(qn("w:type"), "dxa")
+    edges = list(accumulate((column.width for column in table.columns), initial=0))
+    percentages = [round(5000 * edge / edges[-1]) for edge in edges]
+    for index, row in enumerate(table.rows):
+        start = row.grid_cols_before
+        for cell in row._tr.tc_lst:
+            end = start + cell.grid_span
+            props = cell.get_or_add_tcPr()
+            cell_width = props.get_or_add_tcW()
+            cell_width.set(qn("w:w"), str(percentages[end] - percentages[start]))
+            cell_width.set(qn("w:type"), "pct")
+            if index >= 2 and start and props.find(qn("w:noWrap")) is None:
+                props.insert_element_before(
+                    OxmlElement("w:noWrap"), "w:tcMar", "w:textDirection", "w:vAlign"
+                )
+            start = end
+
+
+def fill_sensitivity_table(
+    doc, standard: Mapping[str, float], custom: Sequence, totals, *, fit_to_window=False
+):
     table = next(
         (
             table
@@ -72,6 +115,8 @@ def fill_sensitivity_table(doc, standard: Mapping[str, float], custom: Sequence,
     )
     if table is None or len(table.rows) < 5:
         raise CalculationError("报告模板缺少发电量敏感性分析表。")
+    if fit_to_window:
+        fit_sensitivity_table(table)
     data_rows = list(table.rows)[2:-2]
     total_cells, range_cells = table.rows[-2].cells, table.rows[-1].cells
     names = [row.cells[0].text.strip() for row in data_rows]
@@ -91,7 +136,13 @@ def fill_sensitivity_table(doc, standard: Mapping[str, float], custom: Sequence,
     for item in custom:
         table.rows[-2]._tr.addprevious(deepcopy(data_rows[-1]._tr))
         row = table.rows[-3]
-        _fill_value(row.cells[0], item["name"])
+        name = item["name"]
+        if fit_to_window:
+            # Give uninterrupted Latin names wrap points without splitting the percentage columns.
+            name = re.sub(
+                r"[!-~]{17,}", lambda match: "\u200b".join(re.findall(r".{1,12}", match[0])), name
+            )
+        _fill_value(row.cells[0], name)
         fill_row(row, item["loss"])
 
     for index, value in zip((2, 3, 5), totals, strict=True):

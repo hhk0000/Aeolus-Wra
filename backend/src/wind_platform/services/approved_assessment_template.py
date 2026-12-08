@@ -319,6 +319,36 @@ def apply_typefaces(run):
         fonts.set(qn(f"w:{script}"), "Times New Roman")
 
 
+def set_body_font(element, font, *, caption):
+    apply_typefaces(element)
+    font.size = Pt(10.5 if caption else 12)
+    props = element.rPr
+    complex_size = props.find(qn("w:szCs"))
+    if complex_size is None:
+        complex_size = OxmlElement("w:szCs")
+        props.sz.addnext(complex_size)
+    complex_size.set(qn("w:val"), props.sz.get(qn("w:val")))
+    if caption:
+        font.bold = True
+
+
+def format_body_text(doc):
+    caption_style = doc.styles["图表名称"]
+    set_body_font(caption_style.element, caption_style.font, caption=True)
+    in_body = False
+    for paragraph in doc.paragraphs:
+        style = paragraph.style.name
+        if style == "Heading 1":
+            in_body = True
+        if style.startswith(("Heading ", "TOC")):
+            continue
+        caption = style == "图表名称" or re.match(r"^[图表]\s*\d+\.\d+[-‑]\d+", paragraph.text)
+        if not caption and not (in_body and style in {"Normal", "内容"}):
+            continue
+        for element in paragraph._p.xpath(".//w:r[w:t or w:noBreakHyphen or w:softHyphen]"):
+            set_body_font(element, Run(element, paragraph).font, caption=caption)
+
+
 def style_inserted_numbers(run, *, density_units=False):
     unit = r"(?: kg/m³)?" if density_units else ""
     parts = re.split(rf"([-−+]?[0-9]+(?:[.,][0-9]+)*{unit})", run.text)

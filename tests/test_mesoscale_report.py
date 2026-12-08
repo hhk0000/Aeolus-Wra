@@ -9,9 +9,11 @@ from zipfile import ZipFile
 
 import pytest
 from docx import Document
-from docx.enum.text import WD_COLOR_INDEX
+from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_COLOR_INDEX
 from docx.oxml import parse_xml
 from docx.oxml.ns import qn
+from docx.shared import Cm
 from docx.text.run import Run
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -112,6 +114,52 @@ def test_assessment_library_exposes_only_updated_template(tmp_path):
     assert any("（3）五日雷暴法" == p.text for p in doc.paragraphs)
     assert any("5 天 1 h 平均风速" in p.text for p in doc.paragraphs)
     assert "威布尔形状参数 k" in "\n".join(p.text for p in doc.paragraphs)
+
+
+def test_assessment_template_body_captions_recommendations_and_page_alignment():
+    template, _ = release("mesoscale", "1.3.7")
+    doc = Document(BytesIO(template))
+    paragraphs = doc.paragraphs
+    first_heading = next(i for i, p in enumerate(paragraphs) if p.style.name == "Heading 1")
+    assert paragraphs[5].runs[0].font.size.pt != 12
+    for p in paragraphs[first_heading:]:
+        caption = p.style.name == "图表名称"
+        if caption or p.style.name in {"Normal", "内容"}:
+            for r in p.runs:
+                if r.text.strip():
+                    assert r.font.name == "Times New Roman"
+                    assert r._r.xpath("./w:rPr/w:rFonts/@w:eastAsia") == ["宋体"]
+                    assert r.font.size.pt == (10.5 if caption else 12)
+                    if caption:
+                        assert r.bold is True
+
+    start = next(i for i, p in enumerate(paragraphs) if p.text.strip() == "建议")
+    assert [p.text for p in paragraphs[start + 1 : start + 3]] == [
+        "本阶段风能资源分析主要采用中尺度模拟数据。由于中尺度数据是通过气象模型推算得到的，"
+        "网格划分较粗，很难精细反映场址局部地形起伏、林木及周边遮挡对风况的影响，"
+        "在风速大小、风切变、极大风速等方面与现场实际情况可能存在一定偏差；"
+        "在没有现场实测数据校验之前，评估结果具有一定不确定性。",
+        "鉴于目前尚未收集到参证气象站长序列实测资料及场区测风塔数据，建议下阶段尽快开展场区测风工作，"
+        "待取得满一年的测风塔连续实测数据并结合参证气象站资料完成代表年订正后，"
+        "对场区风能资源、机组安全等级进行全面复核。",
+    ]
+    landscape = doc.sections[6]
+    assert landscape.left_margin.twips == landscape.right_margin.twips == Cm(2.25).twips
+    assert landscape.top_margin.twips == 1418
+    assert landscape.bottom_margin.twips == 1134
+    assert landscape.header.paragraphs[0].paragraph_format.tab_stops[0].position.twips == 14286
+    assert doc.tables[-2].alignment == WD_TABLE_ALIGNMENT.CENTER
+    assert sum(c.width.twips for c in doc.tables[-2].columns) == 14286
+    title = next(p for p in paragraphs if p.text.startswith("表2.3-1各风机年发电量估算表"))
+    assert title.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    sensitivity = doc.tables[-1]
+    assert sensitivity._tbl.xpath("./w:tblPr/w:tblW/@w:w | ./w:tblPr/w:tblW/@w:type") == [
+        "5000",
+        "pct",
+    ]
+    assert sensitivity._tbl.xpath("./w:tblPr/w:tblLayout/@w:type") == ["autofit"]
+    assert sensitivity.alignment == WD_TABLE_ALIGNMENT.CENTER
+    assert sum(c.width.twips for c in sensitivity.columns) == 9353
 
 
 def extreme_equation_images(doc):
@@ -1015,6 +1063,9 @@ def test_energy_sensitivity_export_updates_table_and_report_text(tmp_path, wake_
     assert response.status_code == 200, response.text[:400]
     doc = Document(BytesIO(response.content))
     table = doc.tables[-1]
+    assert table._tbl.xpath("./w:tblPr/w:tblW/@w:w | ./w:tblPr/w:tblW/@w:type") == ["5000", "pct"]
+    assert table._tbl.xpath("./w:tblPr/w:tblLayout/@w:type") == ["autofit"]
+    assert table.alignment == WD_TABLE_ALIGNMENT.CENTER
     assert [[cell.text for cell in row.cells] for row in table.rows[:2]] == [
         [cell.text for cell in row.cells] for row in sample.rows[:2]
     ]
@@ -1105,8 +1156,9 @@ def test_energy_sensitivity_export_updates_table_and_report_text(tmp_path, wake_
             assert green == {item["name"], f"{item['loss']:g}"}
             name = next(r for r in p.runs if r.text == item["name"])
             assert name._r.xpath("./w:rPr/w:rFonts/@w:eastAsia") == ["宋体"]
+            assert all(r.font.size.pt == 12 and r.font.name == "Times New Roman" for r in p.runs)
     summary = paragraphs[intro + 1].text
-    assert f"综合修正系数暂按{totals[0]:.2f}%采用" in summary
+    assert f"综合修正系数取{totals[0]:.2f}%" in summary
     assert f"年上网电量为{10 * totals[0]:.2f}万kWh" in summary
     body_range = next(
         p for p in paragraphs if p.text.startswith("发电量不确定因素的敏感性分析结果见下表")
@@ -1116,6 +1168,34 @@ def test_energy_sensitivity_export_updates_table_and_report_text(tmp_path, wake_
     assert any(p.text == "表2.3-2不确定因素对发电量影响分析" for p in paragraphs)
     review = loads(b64decode(response.headers["X-Assessment-Review"]))
     assert "发电量敏感性样例表需替换并复核" not in review["yellow"]
+
+
+def test_sensitivity_table_wraps_a_long_uninterrupted_custom_name(tmp_path):
+    client = TestClient(create_app(tmp_path))
+    payload, _ = release("mesoscale", "1.3.7")
+    template = Document(BytesIO(payload))
+    factors = [row.cells[0].text for row in template.tables[-1].rows[2:-2]]
+    name = "W" * 80
+    response = client.post(
+        "/api/v1/reports/templates/mesoscale/1.3.7/export",
+        files={"data": ("wind.txt", assessment_word_source([(2025, 7)]))},
+        data={
+            "density": "1.2",
+            "energy_sensitivity": dumps(
+                {
+                    "standard": dict.fromkeys(factors, 3),
+                    "custom": [{"name": name, "loss": 2.5}],
+                }
+            ),
+        },
+    )
+    assert response.status_code == 200, response.text[:400]
+    report = Document(BytesIO(response.content))
+    row = report.tables[-1].rows[-3]
+    assert "\u200b" in row.cells[0].text
+    assert row.cells[0].text.replace("\u200b", "") == name
+    assert row.cells[1].text == "2.50%"
+    assert any(p.text.startswith(f"（12）{name}：") for p in report.paragraphs)
 
 
 def test_energy_sensitivity_report_without_configuration_keeps_examples(tmp_path):
@@ -1134,6 +1214,15 @@ def test_energy_sensitivity_report_without_configuration_keeps_examples(tmp_path
         [cell.text for cell in row.cells] for row in sample_table.rows
     ]
     paragraphs = doc.paragraphs
+    installation = next(p for p in paragraphs if "本期规划建设" in p.text)
+    plans = [p for p in paragraphs if p.text.startswith("本项目风力发电机组布置方案为")]
+    theory = next(p for p in paragraphs if p.text.startswith("理论年发电量需结合"))
+    assert "本期规划建设【31.25】MW，采用【5】台单机容量为【6.25】MW" in installation.text
+    assert len(plans) == 2
+    assert all("【5台6.25MW风力发电机组方案】" in p.text for p in plans)
+    assert "【发电量模型、机型及功率曲线待补充】" in theory.text
+    for p in (installation, *plans, theory):
+        assert any(r.text and r.font.highlight_color == WD_COLOR_INDEX.YELLOW for r in p.runs)
     body_range = next(
         p for p in paragraphs if p.text.startswith("发电量不确定因素的敏感性分析结果见下表")
     )

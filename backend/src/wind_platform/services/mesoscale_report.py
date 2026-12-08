@@ -1761,7 +1761,7 @@ def build(
             txt = para.text
         if (
             updated_template_layout
-            and density_adjustment is None
+            and hub_height == float(source_height_str)
             and txt.startswith("分析期为【分析期】")
         ):
             approved_assessment_template.replace_wording(

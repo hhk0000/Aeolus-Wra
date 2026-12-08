@@ -28,7 +28,7 @@ BASE_HEADERS = (
     "尾流后发电量 (MWh/y)",
     "年上网电量 (MWh/y)",
 )
-CAPTION = "表2.3-1各风机年发电量估算表"
+CAPTION = "表2.3-1 各风机年发电量估算表"
 SUMMARY = "在上述尾流后理论年发电量的基础上，综合修正系数取"
 LEGACY_SUMMARY = "本阶段理论年发电量综合修正系数暂按"
 THEORY = "理论年发电量需结合经确认的发电量计算模型"
@@ -169,7 +169,7 @@ def write_table(doc, result, config):
                     OxmlElement("w:noWrap"), "w:tcMar", "w:textDirection", "w:vAlign"
                 )
     for p in doc.paragraphs:
-        if p.text.startswith(CAPTION):
+        if p.text.startswith((CAPTION, CAPTION.replace(" ", "", 1))):
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER
             for run in p.runs:
                 run.text = run.text.split("【", 1)[0].rstrip() if "【" in run.text else run.text

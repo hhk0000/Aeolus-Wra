@@ -114,7 +114,7 @@ def test_word_energy_report_uses_selected_points_and_repeating_headers(
     assert table._tbl.xpath("./w:tblPr/w:tblLayout/@w:type") == ["autofit"]
     assert set(table._tbl.xpath(".//w:tcW/@w:type")) == {"auto"}
     assert set(table._tbl.xpath(".//w:tcW/@w:w")) == {"0"}
-    caption = next(p for p in doc.paragraphs if p.text == "表2.3-1各风机年发电量估算表")
+    caption = next(p for p in doc.paragraphs if p.text == "表2.3-1 各风机年发电量估算表")
     assert caption.alignment == WD_ALIGN_PARAGRAPH.CENTER
     assert all(r.font.size.pt == 10.5 and r.bold for r in caption.runs if r.text)
     assert len(table.columns) == (13 if limited else 12)
@@ -150,9 +150,25 @@ def test_word_energy_report_uses_selected_points_and_repeating_headers(
             assert all(row.cells[8].text == row.cells[9].text for row in table.rows[1:])
             assert table.rows[3].cells[10].text == "1368.89"
     paragraphs = "\n".join(p.text for p in doc.paragraphs)
-    assert "本期规划建设11.25MW" in paragraphs
-    assert "叶轮直径220m、单机容量为5.0MW" in paragraphs
-    assert "叶轮直径221m、单机容量为6.25MW" in paragraphs
+    installation = next(p for p in doc.paragraphs if "本期规划建设" in p.text)
+    assert installation.text.endswith(
+        "本期规划建设11.25MW，采用1台叶轮直径220m、单机容量为5.0MW和"
+        "1台叶轮直径221m、单机容量为6.25MW的风力发电机，共计2台。"
+    )
+    assert {r.text for r in installation.runs if str(r.font.color.rgb) == "008000"} == {
+        "11.25",
+        "1",
+        "220",
+        "5.0",
+        "221",
+        "6.25",
+        "2",
+    }
+    assert all(
+        r.font.highlight_color is None
+        for r in installation.runs
+        if str(r.font.color.rgb) == "008000"
+    )
     assert f"年上网电量为{float(expected_total) / 10:.2f}万kWh" in paragraphs
     plans = [p for p in doc.paragraphs if p.text.startswith("本项目风力发电机组布置方案为")]
     assert [p.text for p in plans] == [
@@ -187,7 +203,7 @@ def test_word_energy_report_uses_selected_points_and_repeating_headers(
         (theory, "2200.00"),
         (theory, "1100.00"),
         *((p, "1台5.0MW和1台6.25MW风力发电机组方案") for p in plans),
-        (next(p for p in doc.paragraphs if "本期规划建设" in p.text), "11.25"),
+        (installation, "11.25"),
     ):
         run = next(r for r in paragraph.runs if r.text == number)
         assert str(run.font.color.rgb) == "008000"

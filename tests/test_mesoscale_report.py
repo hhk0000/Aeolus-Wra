@@ -127,7 +127,7 @@ def test_assessment_template_body_captions_recommendations_and_page_alignment():
     for p in paragraphs[first_heading:]:
         caption = p.style.name == "图表名称"
         if caption and p.text.strip():
-            assert match(r"^[图表]\s*\d+\.\d+-\d+", p.text)
+            assert match(r"^[图表]\d+\.\d+-\d+ [^\s]", p.text)
         if caption or p.style.name in {"Normal", "内容"}:
             for r in p.runs:
                 if r.text.strip():
@@ -167,7 +167,7 @@ def test_assessment_template_body_captions_recommendations_and_page_alignment():
     assert energy._tbl.xpath("./w:tblPr/w:tblLayout/@w:type") == ["autofit"]
     assert set(energy._tbl.xpath(".//w:tcW/@w:type")) == {"auto"}
     assert sum(c.width.twips for c in energy.columns) == 14286
-    title = next(p for p in paragraphs if p.text.startswith("表2.3-1各风机年发电量估算表"))
+    title = next(p for p in paragraphs if p.text.startswith("表2.3-1 各风机年发电量估算表"))
     assert title.alignment == WD_ALIGN_PARAGRAPH.CENTER
     sensitivity = doc.tables[-1]
     assert sensitivity._tbl.xpath("./w:tblPr/w:tblW/@w:w | ./w:tblPr/w:tblW/@w:type") == [
@@ -177,6 +177,50 @@ def test_assessment_template_body_captions_recommendations_and_page_alignment():
     assert sensitivity._tbl.xpath("./w:tblPr/w:tblLayout/@w:type") == ["autofit"]
     assert sensitivity.alignment == WD_TABLE_ALIGNMENT.CENTER
     assert sum(c.width.twips for c in sensitivity.columns) == 9353
+
+
+def test_assessment_template_uses_reviewed_project_heading_and_sample_wording():
+    template, _ = release("mesoscale", "1.3.7")
+    doc = Document(BytesIO(template))
+    paragraphs = doc.paragraphs
+    heading = next(p for p in paragraphs if p.text == "项目概况及自然环境")
+    assert heading.style.name == "Heading 3"
+    preceding = paragraphs[paragraphs.index(heading) - 1]
+    assert preceding.style.name == "Heading 2"
+    assert preceding.text == "风电场所在地的自然环境概况"
+    toc = next(p for p in paragraphs if p.text.startswith("1.2.1\t"))
+    assert toc.text == "1.2.1\t项目概况及自然环境\t1"
+    (anchor,) = toc._p.xpath("./w:hyperlink/@w:anchor")
+    assert anchor in heading._p.xpath("./w:bookmarkStart/@w:name")
+    for table in doc.tables[1:3]:
+        assert [cell.text for cell in table.rows[0].cells[1:]] == [
+            "平均风速（m/s）",
+            "平均风功率密度（W/m²）",
+        ]
+    for prefix, wording in (
+        ("场址自然环境及项目背景", "国土空间总体规划（2023—2035年）"),
+        ("地区气候概况", "极端最高气温40.9℃，极端最低气温-12.1℃。"),
+    ):
+        p = next(p for p in paragraphs if p.text.startswith(prefix))
+        assert wording in "".join(
+            r.text for r in p.runs if r.font.highlight_color == WD_COLOR_INDEX.YELLOW
+        )
+    layout = next(p for p in paragraphs if p.text.startswith("根据第1.8.1节风资源分析结论"))
+    yellow = "".join(r.text for r in layout.runs if r.font.highlight_color == WD_COLOR_INDEX.YELLOW)
+    assert yellow == (
+        "【本阶段风机布置原则上沿主风能方向间距不小于5倍风轮直径，"
+        "沿垂直于主风能方向间距不小于3倍风轮直径，"
+        "结合场址地形与建设条件尽量加大机组间距、控制尾流影响】"
+    )
+    note = next(r for r in layout.runs if r.text.startswith("【注：若项目受机场限高"))
+    assert note.text == (
+        "【注：若项目受机场限高、生态红线、居民点等特殊限制条件影响，请结合实际核实并补充说明】"
+    )
+    assert layout.text.endswith(yellow + note.text + "。")
+    assert str(note.font.color.rgb) == "FF0000" and note.font.highlight_color is None
+    assert note.font.name == "Times New Roman" and note.font.size.pt == 12 and not note.bold
+    assert note._r.xpath("./w:rPr/w:rFonts/@w:eastAsia") == ["宋体"]
+    assert layout.style.name == "内容"
 
 
 def extreme_equation_images(doc):
@@ -1205,7 +1249,7 @@ def test_energy_sensitivity_export_updates_table_and_report_text(tmp_path, wake_
     )
     assert body_range.text == f"发电量不确定因素的敏感性分析结果见下表。影响范围为 {impact}。"
     assert "".join(r.text for r in body_range.runs if is_green(r._r)).strip() == impact
-    assert any(p.text == "表2.3-2不确定因素对发电量影响分析" for p in paragraphs)
+    assert any(p.text == "表2.3-2 不确定因素对发电量影响分析" for p in paragraphs)
     review = loads(b64decode(response.headers["X-Assessment-Review"]))
     assert "发电量敏感性样例表需替换并复核" not in review["yellow"]
 
@@ -1268,7 +1312,7 @@ def test_energy_sensitivity_report_without_configuration_keeps_examples(tmp_path
     )
     assert body_range.text.endswith("影响范围为【-7.4%~8.1%】。")
     assert any(r.text and r.font.highlight_color == WD_COLOR_INDEX.YELLOW for r in body_range.runs)
-    caption = next(p for p in paragraphs if p.text.startswith("表2.3-2不确定因素对发电量影响分析"))
+    caption = next(p for p in paragraphs if p.text.startswith("表2.3-2 不确定因素对发电量影响分析"))
     assert caption.text.endswith("【现有数据为原样稿示例】")
     assert any(r.text and r.font.highlight_color == WD_COLOR_INDEX.YELLOW for r in caption.runs)
     review = loads(b64decode(response.headers["X-Assessment-Review"]))
@@ -1912,10 +1956,10 @@ def test_assessment_template_orders_station_before_observations():
         "相对20年平均风速的偏差幅度为【相对偏差】%。综合考虑年平均风速偏差和资料时效性，"
         "选取【代表年份】年1—12月作为本阶段风资源分析的代表年。"
         "本阶段分析结果仅供参考，待取得场区测风塔实测资料后，应复核代表年选取及风资源分析结果。",
-        "表1.4-1\t中尺度数据【分析高度】m高度近20年各年风速表",
+        "表1.4-1 中尺度数据【分析高度】m高度近20年各年风速表",
         "",
         "",
-        "图1.4-2\t中尺度数据近20年平均风速图",
+        "图1.4-1 中尺度数据近20年平均风速图",
         "（1）中尺度数据采集",
         "本报告所采集中尺度数据资料包括：",
         "分析期为【分析期】。采用【源风速层高度】 m 高度资料，外推至轮毂高度 【分析高度】 m，"
@@ -1923,7 +1967,7 @@ def test_assessment_template_orders_station_before_observations():
         "（2）中尺度数据采集位置",
         "中尺度数据点位坐标为【中尺度纬度】°、【中尺度经度】°，海拔高度为【中尺度点位海拔】 m。",
         "",
-        "图1.4-3\t\t数据选点和场区范围图 【样例图，需替换】",
+        "图1.4-2 数据选点和场区范围图 【样例图，需替换】",
     ]
     assert paragraphs[observations + 3]._p.getnext() is doc.tables[0]._tbl
     entries = [p for p in paragraphs if p.style.style_id == "TOC2"]
@@ -1949,11 +1993,11 @@ def test_assessment_export_uses_section_14_figure_and_table_numbers(years):
     doc = Document(BytesIO(render(template, source, 1.2, "")))
     texts = [p.text for p in doc.paragraphs]
     assert texts.index("参考气象站情况") < texts.index("风电场风资源观测概况")
-    assert any(t.startswith("表1.4-1\t") for t in texts)
-    assert any(t.startswith("图1.4-3\t") for t in texts)
+    assert any(t.startswith("表1.4-1 ") for t in texts)
+    assert any(t.startswith("图1.4-2 数据选点和场区范围图") for t in texts)
     assert not any(t.startswith(("表1.3-1", "图1.3-2", "图1.3-3")) for t in texts)
     assert doc.tables[0].rows[1].cells[0].text == str(first_year)
-    assert any(t.startswith("图1.4-2\t") for t in texts) is (years == 20)
+    assert any(t.startswith("图1.4-1 中尺度数据近20年平均风速图") for t in texts) is (years == 20)
     pictures = [shape._inline.docPr.name for shape in doc.inline_shapes]
     assert ("近20年平均风速图" in pictures) is (years == 20)
     assert "数据选点和场区范围图" in pictures
@@ -2035,6 +2079,15 @@ def test_assessment_project_name_cover_and_headers(tmp_path, project, filename_p
                 assert paragraph.xpath("./w:r/w:t/text()")[-1] == "风资源评估报告"
     assert ("项目名称需补填" in review["yellow"]) is (not project)
     doc = Document(BytesIO(response.content))
+    project_line = next(p for p in doc.paragraphs if p.text.startswith("本项目名称为"))
+    yellow_fields = [
+        r.text
+        for r in project_line.runs
+        if r.text and r.font.highlight_color == WD_COLOR_INDEX.YELLOW
+    ]
+    assert len(yellow_fields) == (2 if project else 3)
+    assert yellow_fields[-2].startswith("【上海市崇明区横沙岛")
+    assert yellow_fields[-1] == "【单用户绿电直连项目】"
     bound_section = doc.sections[5]
     (right_stop,) = bound_section.header.paragraphs[0].paragraph_format.tab_stops
     assert right_stop.position == (
@@ -2179,6 +2232,10 @@ def test_assessment_air_density_report_wording(options, expected, numbers):
         for run in paragraph.runs
         if str(run.font.color.rgb) == "008000" and run.font.name == "Times New Roman"
     } == numbers
+    analysis = next(p for p in report.paragraphs if p.text.startswith("分析期为"))
+    assert ("外推至轮毂高度" in analysis.text) == (options.get("hub_height_m") == 120)
+    if "density_reference_height_m" in options:
+        assert analysis.text.endswith("采用100 m 高度资料，时间步长为 1 h。")
 
 
 def test_assessment_same_height_report_fills_hub_height_without_shear():

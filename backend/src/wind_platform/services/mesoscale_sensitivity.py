@@ -174,7 +174,9 @@ def fill_sensitivity_text(doc, standard, custom, impact):
                 _green_value(sample[0], f" {impact}")
                 for run in sample[1:]:
                     run.text = ""
-        if impact is not None and text.startswith("表2.3-2不确定因素对发电量影响分析"):
+        if impact is not None and text.startswith(
+            ("表2.3-2 不确定因素对发电量影响分析", "表2.3-2不确定因素对发电量影响分析")
+        ):
             title, marker, _ = text.partition("【现有数据为原样稿示例】")
             if marker:
                 replace_wording(paragraph._p, text[len(title.rstrip()) :], "")

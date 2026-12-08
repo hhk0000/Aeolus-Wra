@@ -95,7 +95,10 @@ def remove_long_term_word_content(doc):
         if (
             "按年平均风速相对20年平均风速" in content
             or "【20年统计起止年份】" in content
-            or content.startswith(("图1.3-2", "图1.4-2"))
+            or (
+                content.startswith(("图1.3-2", "图1.4-1", "图1.4-2"))
+                and "近20年平均风速图" in content
+            )
         ):
             paragraph._p.getparent().remove(paragraph._p)
         elif "近20年各年风速表" in content:

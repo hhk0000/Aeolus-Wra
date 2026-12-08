@@ -4,6 +4,7 @@ import re
 from copy import deepcopy
 from io import BytesIO
 
+from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -317,6 +318,27 @@ def apply_typefaces(run):
     fonts.set(qn("w:eastAsia"), "宋体")
     for script in ("ascii", "hAnsi", "cs"):
         fonts.set(qn(f"w:{script}"), "Times New Roman")
+
+
+def fit_table_to_window(table):
+    props = table._tbl.tblPr
+    (width,) = props.xpath("./w:tblW")
+    width.set(qn("w:w"), "5000")
+    width.set(qn("w:type"), "pct")
+    table.autofit = True
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    margins = props.find(qn("w:tblCellMar"))
+    if margins is None:
+        margins = OxmlElement("w:tblCellMar")
+        props.insert_element_before(margins, "w:tblLook", "w:tblCaption", "w:tblDescription")
+    # Word includes the default outer cell padding beyond the percentage width.
+    for side in ("w:left", "w:right"):
+        margin = margins.find(qn(side))
+        if margin is None:
+            margin = OxmlElement(side)
+            margins.append(margin)
+        margin.set(qn("w:w"), "0")
+        margin.set(qn("w:type"), "dxa")
 
 
 def set_body_font(element, font, *, caption):

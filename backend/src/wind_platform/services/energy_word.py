@@ -4,14 +4,17 @@ import re
 from collections import Counter
 from copy import deepcopy
 
-from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import RGBColor
 
 from wind_platform.core.calculations import CalculationError
-from wind_platform.services.approved_assessment_template import apply_typefaces, replace_wording
+from wind_platform.services.approved_assessment_template import (
+    apply_typefaces,
+    fit_table_to_window,
+    replace_wording,
+)
 
 BASE_HEADERS = (
     "风机编号",
@@ -131,8 +134,7 @@ def write_table(doc, result, config):
         table._tbl.tblGrid.remove(table._tbl.tblGrid.gridCol_lst[3])
         for row in table.rows:
             row._tr.remove(row._tr.tc_lst[3])
-    table.autofit = False
-    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    fit_table_to_window(table)
     rows = [headers, *lines]
     for index, width in enumerate(widths):
         col_width = round(total_width * width / sum(widths))
@@ -154,7 +156,7 @@ def write_table(doc, result, config):
                 bold=index == 0 or values[0] in ("平均值", "求和"),
                 green=index > 0,
             )
-            if index and col in (1, 2) and value:
+            if index and col not in (0, 4, len(values) - 1) and value:
                 properties = cell._tc.get_or_add_tcPr()
                 if properties.find(qn("w:noWrap")) is None:
                     properties.insert_element_before(

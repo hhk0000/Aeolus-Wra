@@ -110,6 +110,8 @@ def test_word_energy_report_uses_selected_points_and_repeating_headers(
     doc = Document(BytesIO(response.content))
     table = next(t for t in doc.tables if t.rows[0].cells[0].text == "风机编号")
     assert table.alignment == WD_TABLE_ALIGNMENT.CENTER
+    assert table._tbl.xpath("./w:tblPr/w:tblW/@w:w | ./w:tblPr/w:tblW/@w:type") == ["5000", "pct"]
+    assert table._tbl.xpath("./w:tblPr/w:tblLayout/@w:type") == ["autofit"]
     caption = next(p for p in doc.paragraphs if p.text == "表2.3-1各风机年发电量估算表")
     assert caption.alignment == WD_ALIGN_PARAGRAPH.CENTER
     assert all(r.font.size.pt == 10.5 and r.bold for r in caption.runs if r.text)
@@ -135,6 +137,10 @@ def test_word_energy_report_uses_selected_points_and_repeating_headers(
     )
     assert [cell.text for cell in table.rows[1].cells[1:3]] == ["37348495.777", "2667169.067"]
     assert all(cell._tc.tcPr.find(qn("w:noWrap")) is not None for cell in table.rows[1].cells[1:3])
+    assert all(
+        cell._tc.tcPr.find(qn("w:noWrap")) is not None
+        for cell in table.rows[4].cells[7 : (10 if limited else 9)]
+    )
     assert table.rows[4].cells[8].text == "15400.00"
     if limited:
         assert f"考虑{percent}%限电" in table.rows[0].cells[9].text

@@ -148,8 +148,11 @@ def test_assessment_template_body_captions_recommendations_and_page_alignment():
     assert landscape.top_margin.twips == 1418
     assert landscape.bottom_margin.twips == 1134
     assert landscape.header.paragraphs[0].paragraph_format.tab_stops[0].position.twips == 14286
-    assert doc.tables[-2].alignment == WD_TABLE_ALIGNMENT.CENTER
-    assert sum(c.width.twips for c in doc.tables[-2].columns) == 14286
+    energy = doc.tables[-2]
+    assert energy.alignment == WD_TABLE_ALIGNMENT.CENTER
+    assert energy._tbl.xpath("./w:tblPr/w:tblW/@w:w | ./w:tblPr/w:tblW/@w:type") == ["5000", "pct"]
+    assert energy._tbl.xpath("./w:tblPr/w:tblLayout/@w:type") == ["autofit"]
+    assert sum(c.width.twips for c in energy.columns) == 14286
     title = next(p for p in paragraphs if p.text.startswith("表2.3-1各风机年发电量估算表"))
     assert title.alignment == WD_ALIGN_PARAGRAPH.CENTER
     sensitivity = doc.tables[-1]

@@ -6,7 +6,6 @@ from copy import deepcopy
 from itertools import accumulate
 from math import prod
 
-from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import RGBColor
@@ -14,6 +13,7 @@ from docx.shared import RGBColor
 from wind_platform.core.calculations import CalculationError
 from wind_platform.services.approved_assessment_template import (
     apply_typefaces,
+    fit_table_to_window,
     replace_wording,
     style_inserted_numbers,
 )
@@ -65,24 +65,7 @@ def _fill_value(cell, value):
 
 
 def fit_sensitivity_table(table):
-    (width,) = table._tbl.xpath("./w:tblPr/w:tblW")
-    width.set(qn("w:w"), "5000")
-    width.set(qn("w:type"), "pct")
-    table.autofit = True
-    table.alignment = WD_TABLE_ALIGNMENT.CENTER
-    props = table._tbl.tblPr
-    margins = props.find(qn("w:tblCellMar"))
-    if margins is None:
-        margins = OxmlElement("w:tblCellMar")
-        props.insert_element_before(margins, "w:tblLook", "w:tblCaption", "w:tblDescription")
-    # Word includes the default outer cell padding beyond the percentage width.
-    for side in ("w:left", "w:right"):
-        margin = margins.find(qn(side))
-        if margin is None:
-            margin = OxmlElement(side)
-            margins.append(margin)
-        margin.set(qn("w:w"), "0")
-        margin.set(qn("w:type"), "dxa")
+    fit_table_to_window(table)
     edges = list(accumulate((column.width for column in table.columns), initial=0))
     percentages = [round(5000 * edge / edges[-1]) for edge in edges]
     for index, row in enumerate(table.rows):

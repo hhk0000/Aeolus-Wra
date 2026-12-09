@@ -1,0 +1,221 @@
+/*
+ * Aeolus 设计规范（最后加载，统一覆盖历史样式）
+ * 原则：纸面实色、细线分隔、轻阴影；不使用毛玻璃；交互不位移。
+ * 选择器统一以 :root 提升优先级，保证覆盖懒加载模块里的旧样式。
+ */
+
+/* 1. 令牌：阴影收轻、去除毛玻璃半透明 */
+:root:root {
+  --ui-glass: var(--ui-paper);
+  --ui-glass-solid: var(--ui-paper);
+  --ui-shadow-card: 0 1px 2px rgb(15 23 42 / 5%);
+  --ui-shadow-raised: 0 2px 8px rgb(15 23 42 / 8%);
+  --ui-shadow-overlay: 0 12px 32px -8px rgb(15 23 42 / 22%);
+  --ui-shadow-primary: none;
+  --ui-table-hover-shadow: none;
+  --ui-motion: 140ms ease;
+  --ds-radius-sm: 6px;
+  --ds-radius: 8px;
+  --ds-radius-lg: 12px;
+  --ds-control-h: 32px;
+  --ds-control-h-sm: 28px;
+  --ds-danger: #c2410c;
+  --ds-danger-strong: #b42318;
+  --ds-danger-soft: #fef3f2;
+}
+
+/* 2. 去毛玻璃：顶栏、吸顶工具条、浮层、弹窗、遮罩、提示 */
+:root .topbar,
+:root dialog.modal,
+:root .modal,
+:root .toast,
+:root .scroll-top-btn,
+:root .ww-results .ww-chart-list,
+:root .ww-results .ww-gallery-filter,
+:root .ww-workspace-board .ww-workspace-toolbar,
+:root .ww-reading-drawer,
+:root .ww-chart-tooltip,
+:root [class*="tooltip"] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+:root .topbar {
+  background: var(--ui-paper);
+  border-bottom: 1px solid var(--ui-line);
+}
+:root .ww-workspace-board .ww-workspace-toolbar {
+  background: var(--ui-paper) !important;
+  box-shadow: none;
+}
+:root .ww-results .ww-chart-list,
+:root .ww-results .ww-gallery-filter {
+  background: var(--ui-paper);
+  box-shadow: none;
+}
+:root .modal-backdrop,
+:root dialog::backdrop {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background: rgb(15 23 42 / 32%);
+}
+
+/* 3. 按钮：统一高度/圆角/字号，悬停只变色不位移 */
+:root .ww-button,
+:root .primary {
+  min-height: var(--ds-control-h);
+  padding: 0 14px;
+  border-radius: var(--ds-radius);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  box-shadow: none;
+  transform: none;
+}
+:root .ww-button {
+  border: 1px solid var(--ui-line-strong);
+  background: var(--ui-paper);
+  color: var(--ui-ink-secondary);
+}
+:root .ww-button:hover:not(:disabled) {
+  border-color: var(--ui-sage);
+  background: var(--ui-subtle);
+  color: var(--ui-ink);
+  box-shadow: none;
+  transform: none;
+}
+:root .primary,
+:root .ww-button.primary {
+  border: 1px solid var(--ui-sage);
+  background: var(--ui-sage);
+  color: var(--ui-on-sage);
+}
+:root .primary:hover:not(:disabled),
+:root .ww-button.primary:hover:not(:disabled) {
+  border-color: var(--ui-sage-deep);
+  background: var(--ui-sage-deep);
+  color: var(--ui-on-sage);
+  box-shadow: none;
+  transform: none;
+}
+:root .ww-button:disabled,
+:root .primary:disabled {
+  opacity: 1;
+  border-color: var(--ui-line);
+  background: var(--ui-soft);
+  color: var(--ui-muted-soft);
+  cursor: not-allowed;
+}
+:root button:active:not(:disabled) {
+  transform: none;
+}
+:root .primary.wide {
+  width: 100%;
+  min-height: 38px;
+}
+/* 危险按钮 */
+:root .project-delete-confirm.ww-button,
+:root .ww-button.project-delete-confirm {
+  border-color: var(--ds-danger-strong);
+  background: var(--ds-danger-strong);
+  color: #fff;
+}
+:root .project-delete-confirm.ww-button:hover:not(:disabled) {
+  border-color: #912018;
+  background: #912018;
+  color: #fff;
+}
+/* 表格行内操作按钮（小号） */
+:root .pac-action-btn {
+  min-height: var(--ds-control-h-sm);
+  padding: 0 10px;
+  border-radius: var(--ds-radius-sm);
+  border-color: var(--ui-line-strong);
+  font-size: 12px;
+  font-weight: 500;
+}
+:root .pac-action-btn.is-danger {
+  border-color: #f4c7c3;
+  color: var(--ds-danger-strong);
+}
+:root .pac-action-btn.is-danger:hover:not(:disabled) {
+  background: var(--ds-danger-soft);
+  border-color: var(--ds-danger-strong);
+  color: var(--ds-danger-strong);
+}
+
+/* 4. 弹窗：实色纸面、统一圆角与留白 */
+:root .modal {
+  background: var(--ui-paper);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ds-radius-lg);
+  padding: 24px;
+  box-shadow: var(--ui-shadow-overlay);
+}
+:root .modal h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  line-height: 1.35;
+}
+:root .modal .stat-icon {
+  display: none;
+}
+:root .modal .muted,
+:root .modal p {
+  font-size: 13px;
+  line-height: 1.6;
+}
+:root .project-delete-actions {
+  margin-top: 20px;
+  gap: 8px;
+}
+:root .toast {
+  padding: 10px 16px;
+  border-radius: var(--ds-radius);
+  font-size: 13px;
+  box-shadow: var(--ui-shadow-raised);
+}
+
+/* 5. 卡片 / 面板：细线 + 轻阴影 */
+:root .ww-panel,
+:root .home-paper,
+:root .pac-stat-band {
+  border-radius: var(--ds-radius-lg);
+  box-shadow: var(--ui-shadow-card);
+}
+
+/* 6. 表格：细线、无浮起阴影，悬停仅浅色底 */
+:root .ww-result-table thead th,
+:root .ww-mapping-table thead th {
+  border-bottom: 1px solid var(--ui-line-strong);
+  font-weight: 600;
+}
+:root .ww-result-table tbody tr,
+:root .ww-mapping-table tbody tr {
+  box-shadow: none !important;
+}
+:root .ww-result-table tbody tr:hover > :is(td, th),
+:root .ww-mapping-table tbody tr:hover > :is(td, th) {
+  box-shadow: none;
+}
+:root .ww-result-table tbody tr:hover > :first-child {
+  box-shadow: inset 2px 0 0 var(--ui-sage);
+}
+:root
+  :is(.ww-result-table, .ww-assessment-table .ww-result-table)
+  tbody
+  tr:is(.ww-row-linked, .ww-row-pinned)
+  > :first-child {
+  box-shadow: inset 2px 0 0 var(--ui-sage);
+}
+:root .ww-result-table td,
+:root .ww-result-table th {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 7. 输入控件：统一高度与圆角 */
+:root .field input,
+:root .field select,
+:root .search input {
+  min-height: var(--ds-control-h);
+  border-radius: var(--ds-radius);
+}

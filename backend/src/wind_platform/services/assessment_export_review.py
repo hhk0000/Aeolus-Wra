@@ -35,7 +35,7 @@ def marked_colors(block):
                     yield "red"
 
 
-def export_review(data, *, representative_year_needs_review=False):
+def export_review(data, *, representative_year_needs_review=False, disaster_region_unmatched=False):
     groups = {"red": {}, "yellow": {}}
     with ZipFile(BytesIO(data)) as package:
         document = etree.fromstring(package.read("word/document.xml"))
@@ -63,4 +63,6 @@ def export_review(data, *, representative_year_needs_review=False):
             groups[color][display[:85]] = None
     if representative_year_needs_review:
         groups["yellow"]["自动推荐代表年距报告编制年份已满 5 年，需复核"] = None
+    if disaster_region_unmatched:
+        groups["yellow"]["1.7 节未识别到项目所在省市，已按通用灾害表述生成，请核实"] = None
     return {color: list(labels) for color, labels in groups.items()}

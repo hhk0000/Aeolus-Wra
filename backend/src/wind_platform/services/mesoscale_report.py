@@ -28,7 +28,7 @@ from wind_platform.core.calculations import (
 )
 from wind_platform.core.chart_methods import fit_weibull
 from wind_platform.core.ingestion import decode_text, preview, split_line
-from wind_platform.services import approved_assessment_template
+from wind_platform.services import approved_assessment_template, mesoscale_disasters
 from wind_platform.services.assessment_extreme import (
     DEFAULT_MULTIPLIER,
     ThunderstormUnavailable,
@@ -852,6 +852,48 @@ def pressure_result_text(station, speed, site_speed, density):
         f"标准空气密度参考风速为 {speed:.2f} m/s。按场址空气密度 {density:.3f} kg/m³ "
         f"反算的等效参考风速为 {site_speed:.2f} m/s。"
     )
+
+
+def disaster_section_elevation(preamble, location):
+    elevation = (location or {}).get("海拔高度")
+    if elevation is None:
+        match = re.search(
+            r"^[ \t]*(?:Ground[ \t]+Elevation|Elevation(?:_m)?|Altitude|海拔(?:高度)?)"
+            r"[ \t]*(?:\([mM]\)|\[[mM]\]|（[mM]）)?[ \t]*[:=：][ \t]*"
+            r"([-+]?\d+(?:\.\d+)?)[ \t]*(?:m|米)?[ \t]*\r?$",
+            preamble,
+            re.I | re.M,
+        )
+        if not match:
+            return None
+        elevation = match[1]
+    value = float(elevation)
+    return value if -500 <= value <= 9000 else None
+
+
+def write_disaster_section(doc, texts):
+    paragraphs = doc.paragraphs
+    anchor = next(
+        (
+            body
+            for title, body in pairwise(paragraphs)
+            if title.style.name == "Heading 2" and title.text == "灾害性天气"
+        ),
+        None,
+    )
+    if (
+        anchor is None
+        or anchor.style.name != "内容"
+        or anchor.text != mesoscale_disasters.FALLBACK_INTRO
+    ):
+        raise CalculationError("评估模板缺少 1.7 节灾害性天气正文锚点。")
+    for text in texts:
+        paragraph = anchor.insert_paragraph_before()
+        paragraph._p.insert(0, deepcopy(anchor._p.pPr))
+        run = paragraph.add_run(text)
+        run.bold = False
+        run.font.color.rgb = RGBColor(0, 0, 0)
+    anchor._p.getparent().remove(anchor._p)
 
 
 def build(
@@ -2079,6 +2121,21 @@ def build(
     if approved_layout:
         approved_assessment_template.apply_formula_typefaces(doc.element.body)
     if updated_template_layout:
+        analysis_temperatures = [
+            value
+            for stamp, value in temperatures.items()
+            if analysis_first <= stamp < analysis_until
+        ]
+        disaster_section = mesoscale_disasters.generate_disaster_paragraphs(
+            project,
+            pressure_station=pressure_station,
+            elevation_m=disaster_section_elevation(preamble, location),
+            min_temperature_c=min(analysis_temperatures, default=None),
+            max_temperature_c=max(analysis_temperatures, default=None),
+        )
+        write_disaster_section(doc, disaster_section.paragraphs)
+        if report_summary is not None and not disaster_section.matched:
+            report_summary["disaster_region_unmatched"] = True
         approved_assessment_template.format_body_text(doc)
     doc.core_properties.comments = "前期中尺度评估 · mesoscale-v1"
     upd = OxmlElement("w:updateFields")

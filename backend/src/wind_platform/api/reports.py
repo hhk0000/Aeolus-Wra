@@ -568,12 +568,17 @@ async def export_registered(key: str, version: str, request: Request):
             **extreme.calculation_options(local),
         )
     representative_year_needs_review = summary.pop("representative_year_needs_review", False)
+    disaster_region_unmatched = summary.pop("disaster_region_unmatched", False)
     review_header = {}
     if key == "mesoscale" and request.query_params.get("review") == "1":
         review = await run_in_threadpool(
-            export_review, result, representative_year_needs_review=representative_year_needs_review
+            export_review,
+            result,
+            representative_year_needs_review=representative_year_needs_review,
+            disaster_region_unmatched=disaster_region_unmatched,
         )
         review["representative_year_needs_review"] = representative_year_needs_review
+        review["disaster_region_unmatched"] = disaster_region_unmatched
         review_header["X-Assessment-Review"] = b64encode(
             dumps(review, ensure_ascii=False).encode()
         ).decode()

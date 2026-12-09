@@ -5,16 +5,23 @@ import type { energySensitivity } from "../energySensitivity";
 import { chooseSaveFile } from "../fileSave";
 import type { Assessment, Source } from "./assessmentModel";
 
-function representativeYearNeedsReview(header: string | null) {
-  if (!header) return false;
+function reportReviewNotice(header: string | null) {
+  if (!header) return "";
   try {
     const bytes = Uint8Array.from(atob(header), (char) => char.charCodeAt(0));
-    return (
-      JSON.parse(new TextDecoder().decode(bytes))
-        ?.representative_year_needs_review === true
-    );
+    const review = JSON.parse(new TextDecoder().decode(bytes));
+    const notices = [];
+    if (review?.representative_year_needs_review === true) {
+      notices.push("推荐代表年距报告编制年份已满 5 年，请复核代表年选取。");
+    }
+    if (review?.disaster_region_unmatched === true) {
+      notices.push(
+        "1.7 节未识别到项目所在省市，已按通用灾害表述生成，请核实。",
+      );
+    }
+    return notices.length > 0 ? "。" + notices.join("") : "";
   } catch {
-    return false;
+    return "";
   }
 }
 
@@ -170,11 +177,9 @@ export function useAssessmentReport({
       const filename =
         fileHandle?.name ??
         (encodedName ? decodeURIComponent(encodedName) : defaultName);
-      const reviewNotice = representativeYearNeedsReview(
+      const reviewNotice = reportReviewNotice(
         response.headers.get("X-Assessment-Review"),
-      )
-        ? "。推荐代表年距报告编制年份已满 5 年，请复核代表年选取。"
-        : "";
+      );
       const reportId = response.headers.get("X-Assessment-Report-Id");
       if (reportId) {
         setState((current) => ({

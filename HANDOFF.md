@@ -1,12 +1,16 @@
 # Aeolus-Wra 开发接续入口
 
-更新于 2026-12-08，记录风资源评估工作流、技术规则和校审意见。
+更新于 2026-12-09，记录风资源评估工作流、技术规则和校审意见。
 
 收到“在 DSH 的基础上继续开发”“在 GPT 的基础上继续开发”或“继续开发”，先读本文件和 [协作检索规则](docs/COLLABORATION.md)，自行查找交接和提取需求。
 
 工程计算、数据识别、报告和界面口径统一从[技术规则索引](docs/TECHNICAL_RULES.md)查询。
 
-Gemini、Codex、DSH 接手风资源评估前先读 [开发前置条件与交接](docs/WIND_ASSESSMENT_HANDOFF.md)，核对规则、原因与例外。每轮交付一份独立接续文档，格式见 [协作交接文档模板](docs/COLLABORATION.md#交接文档模板)。以下按时间保留历史记录。
+每轮修订意见和实际改动统一记入[项目修订台账](docs/REVISION_LOG.md)。Gemini、Codex、DSH 接手风资源评估前先读[开发前置条件与交接](docs/WIND_ASSESSMENT_HANDOFF.md)，核对规则、原因与例外。以下保留既有交接索引。
+
+## 2026-12-09 后端架构与性能优化
+
+- 从 `5a978f1` 创建 `codex/backend-optimization-20261209`。Phase 1 完成存储、预览、时序和服务拆分，提交 `ec24eb3`，全量检查 235 项后端测试通过。Phase 2 增加固定偏移时区和同塔数据集拼接，提交 `7423afc`，全量检查 249 项后端测试通过，前端检查及构建通过。见[实施规范](docs/BACKEND_OPTIMIZATION_PLAN.md)和[项目修订台账](docs/REVISION_LOG.md)。
 
 ## 2026-12-08 中尺度报告模板修订验收
 

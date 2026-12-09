@@ -320,6 +320,7 @@ def preview(
     delimiter: str | None = None,
     *,
     wind_header_limit: int | None = None,
+    total_lines: int | None = None,
 ) -> dict:
     text, encoding = decode_text(content)
     lines = text.splitlines()
@@ -395,7 +396,7 @@ def preview(
         "header_line": header_line,
         "data_line": header_line + 1,
         "delimiter": delimiter,
-        "line_count": len(lines),
+        "line_count": len(lines) if total_lines is None else total_lines,
         "headers": headers,
         "sample_rows": [
             normalize_record(split_line(line, delimiter), len(headers), trailing_blanks)

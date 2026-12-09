@@ -77,6 +77,7 @@ async def upload(
         {
             "sha256": sha,
             "filename": (file.filename or "data.txt")[:240],
+            "line_count": result["line_count"],
             "stage": stage,
             "tower_id": tower_id[:120],
             "created_at": datetime.now(UTC).isoformat(),
@@ -106,9 +107,18 @@ def download_file(id_: str, request: Request):
 def file_preview(id_: str, config: PreviewOptions, request: Request):
     local = store(request)
     meta = local.get("files", id_)
+    digest = meta["sha256"]
+    total_lines = meta.get("line_count")
+    if total_lines is None:
+        content = local.read_original(digest)
+    else:
+        content = local.read_original_lines_head(digest, min_lines=config.header_line + 310)
+        # Legacy line endings or an unusually large preamble may exceed the streaming cap.
+        if content.count(b"\n") < min(config.header_line + 300, total_lines - 1):
+            content = local.read_original(digest)
     return {
         **meta,
-        **preview(local.read_original(meta["sha256"]), config.header_line, config.delimiter),
+        **preview(content, config.header_line, config.delimiter, total_lines=total_lines),
     }
 
 
@@ -135,7 +145,7 @@ def parse_file(id_: str, config: ParseOptions, request: Request):
 
 @router.get("/datasets/{id_}")
 def get_dataset(id_: str, request: Request):
-    return dataset_summary(store(request).get("datasets", id_))
+    return store(request).get_dataset_meta(id_)
 
 
 def csv_response(rows, filename):

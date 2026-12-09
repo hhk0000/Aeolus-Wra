@@ -2,7 +2,6 @@
 
 from datetime import UTC, datetime
 from typing import Literal
-from zoneinfo import ZoneInfo
 
 import numpy as np
 from pydantic import BaseModel, Field
@@ -10,6 +9,7 @@ from pydantic import BaseModel, Field
 from wind_platform.core import calculations as calc
 from wind_platform.core.ingestion import parse_timestamp
 from wind_platform.core.standards import ENGINE_VERSION
+from wind_platform.core.timezones import resolve_timezone
 from wind_platform.services.timeseries import (
     channel,
     epochs,
@@ -58,7 +58,7 @@ def reference_monthly_rose(store, id_, window):
         raise calc.CalculationError("该长期风向窗口没有可用成果。")
     config = LongTermOptions.model_validate(run["config"])
     data = read_series(store, config.reference_id, {config.speed_channel, config.direction_channel})
-    zone = ZoneInfo(config.timezone)
+    zone = resolve_timezone(config.timezone)
     a = parse_timestamp(config.start, config.timezone, "auto").astimezone(zone)
     b = parse_timestamp(config.end, config.timezone, "auto").astimezone(zone)
     _, _, mask = slice_epoch_period(
@@ -79,8 +79,12 @@ def run_long_term(store, config):
         raise calc.CalculationError("长期窗口须为1至100年。")
     if config.direction_period not in {"baseline", "concurrent"}:
         raise calc.CalculationError("风向统计范围无效。")
-    a = parse_timestamp(config.start, config.timezone, "auto").astimezone(ZoneInfo(config.timezone))
-    b = parse_timestamp(config.end, config.timezone, "auto").astimezone(ZoneInfo(config.timezone))
+    a = parse_timestamp(config.start, config.timezone, "auto").astimezone(
+        resolve_timezone(config.timezone)
+    )
+    b = parse_timestamp(config.end, config.timezone, "auto").astimezone(
+        resolve_timezone(config.timezone)
+    )
     if shift_year(a, 1) != b:
         raise calc.CalculationError(
             "周年统计需要一个完整周年起止；终点不含当天，2月29日周年按2月28日约定。"

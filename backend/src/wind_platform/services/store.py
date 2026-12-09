@@ -55,7 +55,13 @@ class LocalStore:
             sources = {m["source"] for m in data["methods"].values()}
             data["standards"] = [s for s in STANDARDS if s["id"] in sources]
         if collection == "datasets" and {"timestamps", "channels"} <= data.keys():
-            self._put_dataset(folder, id_, data)
+            self._put_dataset(
+                folder,
+                id_,
+                data,
+                self._epochs(data["timestamps"]),
+                {c["id"]: np.asarray(c["values"], dtype=np.float64) for c in data["channels"]},
+            )
             return data
         path = folder / f"{id_}.json"
         if deterministic_run:
@@ -87,17 +93,33 @@ class LocalStore:
             count=len(timestamps),
         )
 
-    def _put_dataset(self, folder: Path, id_: str, data: dict) -> None:
+    def put_dataset_arrays(
+        self, data: dict, epoch_seconds: np.ndarray, columns: dict[str, np.ndarray]
+    ) -> dict:
+        """Save a derived data set directly from standardized columns."""
+        id_ = uuid4().hex
+        folder = self.root / "datasets"
+        folder.mkdir(parents=True, exist_ok=True)
+        return self._put_dataset(folder, id_, dict(data, id=id_), epoch_seconds, columns)
+
+    def _put_dataset(
+        self,
+        folder: Path,
+        id_: str,
+        data: dict,
+        epoch_seconds: np.ndarray,
+        columns: dict[str, np.ndarray],
+    ) -> dict:
         metadata_path = folder / f"{id_}.json"
         if metadata_path.exists():
             raise FileExistsError(metadata_path)
-        arrays = {"epoch_seconds": self._epochs(data["timestamps"])}
+        arrays = {"epoch_seconds": epoch_seconds}
         metadata = {
             key: value for key, value in data.items() if key not in {"channels", "timestamps"}
         }
         metadata.update(storage_format="npz-v1", channels=[])
         for channel in data["channels"]:
-            array = np.asarray(channel["values"], dtype=np.float64)
+            array = columns[channel["id"]]
             arrays[f"ch_{channel['id']}"] = array
             metadata["channels"].append(
                 {key: value for key, value in channel.items() if key != "values"}
@@ -109,16 +131,18 @@ class LocalStore:
         try:
             with stream:
                 np.savez(stream, **arrays)
-            with metadata_path.open("x", encoding="utf-8") as stream:
-                try:
+            stream = metadata_path.open("x", encoding="utf-8")
+            try:
+                with stream:
                     stream.write(serialized)
-                except BaseException:
-                    stream.close()
-                    metadata_path.unlink(missing_ok=True)
-                    raise
+            except BaseException:
+                metadata_path.unlink(missing_ok=True)
+                raise
         except BaseException:
             sidecar.unlink(missing_ok=True)
             raise
+        metadata.pop("storage_format")
+        return metadata
 
     def _record_path(self, collection: str, id_: str) -> Path:
         if not re.fullmatch(r"[0-9a-f]{32,64}", id_):

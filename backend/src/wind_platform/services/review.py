@@ -3,12 +3,12 @@
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from itertools import combinations
-from zoneinfo import ZoneInfo
 
 import numpy as np
 from pydantic import BaseModel
 
 from wind_platform.core.standards import ENGINE_VERSION
+from wind_platform.core.timezones import resolve_timezone
 from wind_platform.services.timeseries import (
     aggregate,
     aggregate_complete_hours,
@@ -25,13 +25,13 @@ def review(store, config):
     data, axis, arrays = store.get_dataset_arrays(config.dataset_id)
     step = data["options"]["interval_minutes"]
     timezone = data["options"]["timezone"]
-    zone = ZoneInfo(timezone)
+    zone = resolve_timezone(timezone)
     gaps = np.diff(axis)
     channels = [c for c in data["channels"] if c["statistic"] == "mean"]
     selected = [arrays[c["id"]] for c in channels]
     directions = {i for i, c in enumerate(channels) if c["quantity"] == "direction"}
     fixed = fixed_offset_seconds(timezone, int(axis.min())) if len(axis) else None
-    if fixed is None:
+    if fixed is None or not (gaps > 0).all():
         stamps = [datetime.fromtimestamp(int(t), zone) for t in axis]
         local_hours, hourly_values = aggregate(stamps, selected, step, directions)
     else:

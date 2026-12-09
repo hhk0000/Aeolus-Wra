@@ -2,12 +2,12 @@
 
 from datetime import UTC, timedelta
 from typing import Literal
-from zoneinfo import ZoneInfo
 
 import numpy as np
 from pydantic import BaseModel, Field
 
 from wind_platform.core.calculations import CalculationError, wind_statistics
+from wind_platform.core.timezones import resolve_timezone
 from wind_platform.services.analysis import boundary, channel, channel_series, shift_year
 from wind_platform.services.timeseries import read_series
 
@@ -54,7 +54,7 @@ def compare_towers(store, config: ComparisonOptions):
             data = read_series(store, result["id"], {selection.channel_id})
             zone = data["options"]["timezone"]
         speed = channel(data, selection.channel_id, "speed", "mean")
-        anchor = boundary(options["start"], zone).astimezone(ZoneInfo(zone))
+        anchor = boundary(options["start"], zone).astimezone(resolve_timezone(zone))
         end = boundary(options["end"], zone)
         start = shift_year(anchor, 1 - config.window) if annual else anchor
         ranges = {}
@@ -85,7 +85,7 @@ def compare_towers(store, config: ComparisonOptions):
     common = sorted(set.intersection(*(set(s) for s in series)))
     if not common:
         raise CalculationError("所选塔没有共同有效的完整小时。")
-    axis_zone = ZoneInfo(sources[0]["timezone"])
+    axis_zone = resolve_timezone(sources[0]["timezone"])
     if annual:
         periods = sorted(set.intersection(*(set(r) for r in year_ranges)))
         groups = {}

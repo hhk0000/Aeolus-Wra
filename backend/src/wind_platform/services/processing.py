@@ -3,13 +3,13 @@
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from typing import Literal
-from zoneinfo import ZoneInfo
 
 import numpy as np
 from pydantic import BaseModel, Field
 
 from wind_platform.core import calculations as calc
 from wind_platform.core.standards import ENGINE_VERSION
+from wind_platform.core.timezones import resolve_timezone
 from wind_platform.services.analysis import (
     channel,
     channel_series,
@@ -64,7 +64,7 @@ def process(store, config):
         rc = channel(reference, config.reference_channel, "speed", "mean")
         dc = channel(source, config.direction_channel, "direction", "mean")
         a, b, mask = period(source, config.start, config.end)
-        local_a = a.astimezone(ZoneInfo(source["options"]["timezone"]))
+        local_a = a.astimezone(resolve_timezone(source["options"]["timezone"]))
         if shift_year(local_a, 1).astimezone(UTC) != b:
             raise calc.CalculationError("代表年订正至少需要一个明确的完整周年。")
         baseline_start = shift_year(local_a, 1 - config.baseline_years).astimezone(UTC)

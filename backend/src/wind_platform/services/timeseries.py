@@ -4,12 +4,13 @@ import calendar
 import re
 from collections import defaultdict
 from datetime import UTC, datetime
-from zoneinfo import ZoneInfo
 
 import numpy as np
 
 from wind_platform.core import calculations as calc
 from wind_platform.core.ingestion import parse_timestamp
+from wind_platform.core.timezones import EXPLICIT_OFFSET
+from wind_platform.core.timezones import resolve_timezone as resolve_timezone
 
 
 def boundary(text, timezone):
@@ -47,8 +48,10 @@ def fixed_offset_seconds(timezone_name: str, min_epoch: int | None = None) -> in
         return 0
     if timezone_name == "Asia/Shanghai" and min_epoch is not None and min_epoch >= 694224000:
         return 28800
-    if re.fullmatch(r"Etc/GMT(?:[+-][0-9]{1,2})?", timezone_name):
-        offset = datetime(2024, 1, 1, tzinfo=ZoneInfo(timezone_name)).utcoffset()
+    if EXPLICIT_OFFSET.fullmatch(timezone_name) or re.fullmatch(
+        r"Etc/GMT(?:[+-][0-9]{1,2})?", timezone_name
+    ):
+        offset = resolve_timezone(timezone_name).utcoffset(None)
         return int(offset.total_seconds())
     return None
 
@@ -107,7 +110,7 @@ def _direction_means(grouped):
     radians = np.radians(grouped)
     x, y = np.cos(radians).mean(axis=1), np.sin(radians).mean(axis=1)
     angles = np.degrees(np.arctan2(y, x)) % 360
-    angles[np.isclose(angles, 360, rtol=1e-9, atol=1e-10)] = 0
+    angles[360 - angles <= 360 * 1e-9] = 0
     angles[np.hypot(x, y) < 1e-10] = np.nan
     return angles
 
@@ -120,7 +123,7 @@ def aggregate_complete_hours(
         return np.empty(0, dtype=np.int64), [np.empty(0) for _ in arrays]
     offset = fixed_offset_seconds(timezone_name, int(epoch_seconds.min()))
     if offset is None or not (epoch_seconds[1:] > epoch_seconds[:-1]).all():
-        zone = ZoneInfo(timezone_name)
+        zone = resolve_timezone(timezone_name)
         stamps = [datetime.fromtimestamp(int(t), zone) for t in epoch_seconds]
         hours, values = aggregate(stamps, arrays, interval_minutes, direction_indices)
         return np.array([int(t.timestamp()) for t in hours], dtype=np.int64), values
@@ -154,7 +157,7 @@ def local_month_hour(epoch_seconds, timezone_name):
         return tuple(np.empty(0, dtype=int) for _ in range(3))
     offset = fixed_offset_seconds(timezone_name, int(epoch_seconds.min()))
     if offset is None:
-        zone = ZoneInfo(timezone_name)
+        zone = resolve_timezone(timezone_name)
         local = [datetime.fromtimestamp(int(t), zone) for t in epoch_seconds]
         return tuple(
             np.array([getattr(t, key) for t in local]) for key in ("year", "month", "hour")
@@ -205,7 +208,7 @@ def selected_channel(data, id_, quantity):
 
 
 def times(data, mask) -> list[datetime]:
-    zone = ZoneInfo(data["options"]["timezone"])
+    zone = resolve_timezone(data["options"]["timezone"])
     if "epoch_seconds" in data:
         return [datetime.fromtimestamp(int(t), zone) for t in data["epoch_seconds"][mask]]
     return [

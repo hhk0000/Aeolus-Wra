@@ -4,7 +4,6 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from math import ceil, fsum
 from typing import Literal
-from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
 
@@ -16,6 +15,7 @@ from wind_platform.core.calculations import (
     sector_index,
 )
 from wind_platform.core.ingestion import parse_timestamp
+from wind_platform.core.timezones import resolve_timezone
 from wind_platform.services.analysis import channel, channel_series
 from wind_platform.services.timeseries import read_series
 
@@ -134,7 +134,7 @@ def compare_concurrent(store, config: ConcurrentOptions, window: ConcurrentWindo
 
 
 def monthly_metrics(visible_series, start, end, timezone):
-    zone = ZoneInfo(timezone)
+    zone = resolve_timezone(timezone)
     output = {}
     for quantity, sources in visible_series.items():
         aggregates = []
@@ -185,7 +185,7 @@ def monthly_metrics(visible_series, start, end, timezone):
 def summarize(visible, config, datasets):
     speeds = visible.get("speed", [{}, {}])
     directions = visible.get("direction", [{}, {}])
-    zone = ZoneInfo(config.timezone)
+    zone = resolve_timezone(config.timezone)
     monthly = []
     for speed in speeds:
         months = [[] for _ in range(12)]

@@ -59,12 +59,12 @@ def test_explicit_utc_plus_eight_offset_is_detected_as_fixed_offset():
     assert meta["interval_minutes"] == 10
 
 
-def test_unsupported_offset_is_reported_instead_of_raising():
+def test_explicit_fixed_offset_is_normalized():
     meta = detected(
         "Timestamp\tWS100m\n2024-01-01T00:00:00+05:00\t5\n2024-01-01T00:10:00+05:00\t6\n"
     )
-    assert meta["timezone"] is None
-    assert any("UTC+5" in note for note in meta["warnings"])
+    assert meta["timezone"] == "UTC+05:00"
+    assert meta["warnings"] == []
 
 
 def test_mixed_aware_and_naive_timestamps_report_readable_warning():
@@ -138,10 +138,18 @@ def test_non_minute_step_is_rejected_as_unknown():
     assert meta["interval_minutes"] is None
 
 
-@pytest.mark.parametrize("offset", ["+08:30", "-00:30", "+00:30", "+05:45", "+08:60"])
+@pytest.mark.parametrize("offset", ["+08:30", "-00:30", "+00:30", "+05:45"])
 def test_timezone_declaration_must_not_discard_offset_minutes(offset):
     meta = detected(
         f"Time Zone: UTC{offset}\nDate/Time\tWS100m\n2024-01-01 00:00\t5\n2024-01-01 00:10\t6\n"
     )
+    assert meta["timezone"] == f"UTC{offset}"
+    assert meta["warnings"] == []
+
+
+def test_timezone_declaration_rejects_invalid_minutes():
+    meta = detected(
+        "Time Zone: UTC+08:60\nDate/Time\tWS100m\n2024-01-01 00:00\t5\n2024-01-01 00:10\t6\n"
+    )
     assert meta["timezone"] is None
-    assert meta["warnings"]
+    assert any("时区" in note for note in meta["warnings"])

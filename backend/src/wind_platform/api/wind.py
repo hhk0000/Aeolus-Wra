@@ -35,6 +35,7 @@ from wind_platform.services.concurrent import (
     compare_concurrent,
 )
 from wind_platform.services.measured_direction import run_measured_direction
+from wind_platform.services.merging import MergeDatasetsOptions, merge_datasets
 from wind_platform.services.processing import ProcessingOptions, process
 from wind_platform.services.review import ReviewOptions, review
 
@@ -141,6 +142,11 @@ def parse_file(id_: str, config: ParseOptions, request: Request):
         },
     )
     return dataset_summary(saved)
+
+
+@router.post("/datasets/merge")
+def merge_dataset(config: MergeDatasetsOptions, request: Request):
+    return merge_datasets(store(request), config)
 
 
 @router.get("/datasets/{id_}")

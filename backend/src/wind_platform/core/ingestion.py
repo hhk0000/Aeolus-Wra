@@ -5,13 +5,13 @@ import json
 import math
 import re
 from collections import Counter
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, model_validator
 
 from wind_platform.core.calculations import CalculationError
+from wind_platform.core.timezones import resolve_timezone
 
 RULES = json.loads(Path(__file__).with_name("channel_rules.json").read_text(encoding="utf-8"))
 QUANTITIES = {
@@ -248,33 +248,45 @@ def _detect_timezone(stamps: list[datetime], preamble: str) -> tuple[str | None,
         if len(offsets) > 1:
             return None, ["文件内时间戳的UTC偏移不一致，请核对或先统一时间基准。"]
         offset = offsets.pop().total_seconds()
-        known = {0: "UTC", 28800: "Etc/GMT-8"}
-        if offset in known:
-            return known[offset], []
-        return None, [f"文件时间戳偏移为 UTC{offset / 3600:+g} 小时，首版仅支持UTC或固定UTC+8。"]
+        if offset % 60:
+            return None, ["文件时间戳的UTC偏移含秒，请先统一为整分钟时间基准。"]
+        return _offset_timezone_name(int(offset // 60)), []
     declaration = re.search(
-        r"(?:time\s*zone|时间基准|时区|tz)\s*[:=：]\s*(?:UTC|GMT)\s*([+-]\s*\d{1,2}(?::\d{2})?)?",
+        r"(?:time\s*zone|时间基准|时区|tz)[ \t]*[:=：][ \t]*"
+        r"(?:(Etc/GMT(?:[+-]\d+)?)|(?:UTC|GMT)(?:[ \t]*([+-][ \t]*\d{1,2}(?::\d{2})?))?)",
         preamble,
         re.I,
     )
     if declaration:
-        hours = declaration.group(1)
+        iana, hours = declaration.groups()
+        if iana is not None:
+            name = "Etc/GMT" + iana[7:]
+            try:
+                resolve_timezone(name)
+            except CalculationError as exc:
+                return None, [str(exc)]
+            return name, []
         if hours is None:
             return "UTC", []
         label = hours.replace(" ", "")
         pieces = label[1:].split(":")
         minutes = int(pieces[1]) if len(pieces) > 1 else 0
         value = (int(pieces[0]) * 60 + minutes) * (-1 if label.startswith("-") else 1)
-        if minutes >= 60:
-            return None, [f"文件声明的时区 UTC{label} 分钟数无效，请核对时间基准。"]
-        if value == 0:
-            return "UTC", []
-        if value == 480:
-            return "Etc/GMT-8", []
-        return None, [f"文件声明的时区偏移为 UTC{label}，首版仅支持UTC或固定UTC+8。"]
+        if int(pieces[0]) >= 24 or minutes >= 60:
+            return None, [f"文件声明的时区 UTC{label} 无效，请核对时间基准。"]
+        return _offset_timezone_name(value), []
     if re.search(r"北京时间|中国标准时间", preamble):
         return "Etc/GMT-8", []
     return None, []
+
+
+def _offset_timezone_name(minutes: int) -> str:
+    if minutes == 0:
+        return "UTC"
+    if minutes == 480:
+        return "Etc/GMT-8"
+    hours, mins = divmod(abs(minutes), 60)
+    return f"UTC{'-' if minutes < 0 else '+'}{hours:02d}:{mins:02d}"
 
 
 def _detect_position(preamble: str) -> str:
@@ -409,11 +421,7 @@ def preview(
     }
 
 
-def parse_timestamp(
-    text: str, timezone: str, format_: str, zone: ZoneInfo | None = None
-) -> datetime:
-    if timezone not in {"UTC", "Asia/Shanghai", "Etc/GMT-8"}:
-        raise CalculationError("首版支持UTC、北京时间历史时区或固定UTC+8，请先转换其他时间基准。")
+def parse_timestamp(text: str, timezone: str, format_: str, zone: tzinfo | None = None) -> datetime:
     if format_ != "auto":
         value = datetime.strptime(text, format_)
     else:
@@ -423,9 +431,11 @@ def parse_timestamp(
             raise CalculationError(
                 "时间格式未识别；请填写Python strptime时间格式，不猜测月/日顺序。"
             ) from exc
-    zone = zone if zone is not None else ZoneInfo(timezone)
+    zone = zone if zone is not None else resolve_timezone(timezone)
     if value.tzinfo is None:
         value = value.replace(tzinfo=zone)
+        if zone.utcoffset(None) is None and value.utcoffset() != value.replace(fold=1).utcoffset():
+            raise CalculationError("本地时间重复或不存在，涉及夏令时跳变；请提供明确UTC偏移。")
     elif value.utcoffset() != value.astimezone(zone).utcoffset():
         raise CalculationError("文件时间戳的UTC偏移与所选时间基准不一致。")
     return value.astimezone(UTC)
@@ -459,11 +469,7 @@ def parse_dataset(content: bytes, options: ParseOptions) -> dict:
     timestamps, values = [], [[] for _ in options.channels]
     missing = {x.casefold().strip() for x in options.missing_values}
     interval = timedelta(minutes=options.interval_minutes)
-    zone = (
-        ZoneInfo(options.timezone)
-        if options.timezone in {"UTC", "Asia/Shanghai", "Etc/GMT-8"}
-        else None
-    )
+    zone = resolve_timezone(options.timezone)
     previous = None
     for row_no, line in enumerate(lines[options.data_line - 1 :], options.data_line):
         if not line.strip():
@@ -482,10 +488,15 @@ def parse_dataset(content: bytes, options: ParseOptions) -> dict:
             raise CalculationError(f"第{row_no}行时间错误：{exc}") from exc
         if options.timestamp_position == "end":
             stamp -= interval
+        clock = (
+            stamp
+            if options.timezone in {"UTC", "Asia/Shanghai", "Etc/GMT-8"}
+            else stamp.astimezone(zone)
+        )
         if (
-            stamp.second
-            or stamp.microsecond
-            or stamp.minute % options.interval_minutes
+            clock.second
+            or clock.microsecond
+            or clock.minute % options.interval_minutes
             and options.interval_minutes <= 60
         ):
             raise CalculationError(f"第{row_no}行时间未对齐所选步长。")

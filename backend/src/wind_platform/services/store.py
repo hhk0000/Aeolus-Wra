@@ -44,6 +44,7 @@ class LocalStore:
         self.root = Path(root) if root is not None else Path(configured) if configured else default
 
     def put(self, collection: str, data: dict, id_: str | None = None) -> dict:
+        deterministic_run = collection == "runs" and id_ is not None
         id_ = id_ or uuid4().hex
         folder = self.root / collection
         folder.mkdir(parents=True, exist_ok=True)
@@ -56,9 +57,27 @@ class LocalStore:
         if collection == "datasets" and {"timestamps", "channels"} <= data.keys():
             self._put_dataset(folder, id_, data)
             return data
-        with (folder / f"{id_}.json").open("x", encoding="utf-8") as stream:
-            json.dump(data, stream, ensure_ascii=False, allow_nan=False)
+        path = folder / f"{id_}.json"
+        if deterministic_run:
+            self._publish_run(path, data)
+        else:
+            with path.open("x", encoding="utf-8") as stream:
+                json.dump(data, stream, ensure_ascii=False, allow_nan=False)
         return data
+
+    @staticmethod
+    def _publish_run(path: Path, data: dict) -> None:
+        """Make a complete snapshot visible once, even across store instances."""
+        temp = path.with_name(f".{uuid4().hex}.tmp")
+        try:
+            with temp.open("x", encoding="utf-8") as stream:
+                json.dump(data, stream, ensure_ascii=False, allow_nan=False)
+            if os.name == "nt":
+                temp.rename(path)  # Windows rename fails if the destination already exists.
+            else:
+                os.link(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
 
     @staticmethod
     def _epochs(timestamps: list[str]) -> np.ndarray:

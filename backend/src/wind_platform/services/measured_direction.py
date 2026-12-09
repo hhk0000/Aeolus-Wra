@@ -1,25 +1,29 @@
 """Wind direction frequencies calculated solely from measured direction channels."""
 
+import hashlib
 from datetime import UTC, datetime
-from functools import lru_cache
 
 import numpy as np
 
-from wind_platform.core.calculations import COMPASS, CalculationError, sector_index
-from wind_platform.services.analysis import boundary, period, times, values
+from wind_platform.core.calculations import COMPASS, CalculationError, sector_indices
+from wind_platform.services.store import LocalStore
+from wind_platform.services.timeseries import boundary, local_month_hour, slice_epoch_period
 
 
-@lru_cache(maxsize=32)
-def run_measured_direction(store, analysis_id: str, sectors: int):
+def run_measured_direction(store: LocalStore, analysis_id: str, sectors: int) -> dict:
     # Sources and saved runs are immutable. Reuse the persisted result for the same request.
-    analysis = store.get("runs", analysis_id)
+    analysis = store.get_run_meta(analysis_id)
     if analysis["kind"] != "analysis":
         raise CalculationError("请从风资源分析成果打开实测风向。")
+    key = f"measured-direction:{analysis['engine_version']}:{analysis_id}:{sectors}"
+    derived_id = hashlib.sha256(key.encode()).hexdigest()[:32]
+    if store.has("runs", derived_id):
+        return store.get("runs", derived_id)
     config = analysis["config"]
     outputs, sources = {}, {}
     monthly, annual = [], []
     if config.get("result_id"):
-        result = store.get("datasets", config["result_id"])
+        result = store.get_dataset_meta(config["result_id"])
         zone = result["options"]["timezone"]
         start = boundary(config["start"], zone).isoformat()
         end = boundary(config["end"], zone).isoformat()
@@ -29,25 +33,29 @@ def run_measured_direction(store, analysis_id: str, sectors: int):
     for stage in ("qc", "raw"):
         if not (dataset_id := config.get(f"{stage}_id")):
             continue
-        data = store.get("datasets", dataset_id)
+        data = store.get_dataset_meta(dataset_id)
         if data["stage"] != stage:
             continue
-        _, _, mask = period(data, start, end)
-        months = np.array([stamp.month for stamp in times(data, mask)])
+        sensors = [
+            c for c in data["channels"] if c["quantity"] == "direction" and c["statistic"] == "mean"
+        ]
+        if not sensors:
+            continue
+        _, epoch, arrays = store.get_dataset_arrays(dataset_id, {c["id"] for c in sensors})
+        _, _, mask = slice_epoch_period(data, epoch, start, end)
+        _, months, _ = local_month_hour(epoch[mask], data["options"]["timezone"])
         windows = {0: None, **{month: months == month for month in range(1, 13)}}
-        for sensor in data["channels"]:
-            if sensor["quantity"] != "direction" or sensor["statistic"] != "mean":
-                continue
+        for sensor in sensors:
             identity = (sensor["height"], sensor["arm"].strip().casefold())
             if identity in channels_seen:
                 continue
-            angles = values(sensor, mask)
+            angles = arrays[sensor["id"]][mask]
             valid = np.isfinite(angles) & (angles >= 0) & (angles <= 360)
             if not valid.any():
                 continue
             channels_seen.add(identity)
             sources[stage] = {key: data[key] for key in ("id", "filename", "stage", "tower_id")}
-            labels = np.fromiter((sector_index(v, sectors) for v in angles[valid]), dtype=int)
+            labels = sector_indices(angles[valid], sectors)
             for month, mask_month in windows.items():
                 sample = labels if mask_month is None else labels[mask_month[valid]]
                 if not len(sample):
@@ -83,20 +91,21 @@ def run_measured_direction(store, analysis_id: str, sectors: int):
             "reason": None if rows else "当前统计时段没有可用的原始或质控实测风向数据。",
             "summary": {"note": "按有效实测风向记录计频率，质控优先，原始补充独有通道。"},
         }
-    return store.put(
-        "runs",
-        {
-            "kind": "measured-direction",
-            "engine_version": analysis["engine_version"],
-            "created_at": datetime.now(UTC).isoformat(),
-            "config": {
-                "start": start,
-                "end": end,
-                "sectors": sectors,
-                "source_run_id": analysis_id,
-                "tower_name": config.get("tower_name"),
-            },
-            "sources": sources,
-            "outputs": outputs,
+    payload = {
+        "kind": "measured-direction",
+        "engine_version": analysis["engine_version"],
+        "created_at": datetime.now(UTC).isoformat(),
+        "config": {
+            "start": start,
+            "end": end,
+            "sectors": sectors,
+            "source_run_id": analysis_id,
+            "tower_name": config.get("tower_name"),
         },
-    )
+        "sources": sources,
+        "outputs": outputs,
+    }
+    try:
+        return store.put("runs", payload, id_=derived_id)
+    except FileExistsError:
+        return store.get("runs", derived_id)

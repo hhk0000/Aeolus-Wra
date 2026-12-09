@@ -1,7 +1,9 @@
 """Exercise dataset storage and historic-file compatibility."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
 import numpy as np
 import pytest
@@ -65,9 +67,7 @@ def test_legacy_dataset_requires_no_migration(tmp_path, dataset):
     np.testing.assert_equal(columns["c1"], [1, 3])
 
 
-def test_preview_large_utf8_file_with_custom_header_without_reading_original(
-    tmp_path, monkeypatch
-):
+def test_preview_large_utf8_file_with_custom_header_without_reading_original(tmp_path, monkeypatch):
     prefix = ["注释" * 14] * 379
     lines = prefix + ["日期,风速[°C]"] + ["2024-01-01 00:00,5"] * 36_000
     payload = "\n".join(lines).encode()
@@ -106,3 +106,74 @@ def test_root_is_anchored_and_explicit_root_takes_precedence(tmp_path, monkeypat
     monkeypatch.setenv("AEOLUS_DATA_DIR", str(tmp_path / "env"))
     assert LocalStore().root == tmp_path / "env"
     assert LocalStore(tmp_path).root == tmp_path
+
+
+def _wind_direction_run(store, angle):
+    dataset = store.put(
+        "datasets",
+        {
+            "stage": "qc",
+            "tower_id": "mast",
+            "filename": "mast.csv",
+            "options": {"timezone": "UTC"},
+            "start": "2024-01-01T00:00:00+00:00",
+            "end_exclusive": "2024-01-01T00:10:00+00:00",
+            "timestamps": ["2024-01-01T00:00:00+00:00"],
+            "channels": [
+                {
+                    "id": "c0",
+                    "quantity": "direction",
+                    "statistic": "mean",
+                    "height": 80,
+                    "arm": "N",
+                    "name": "Direction",
+                    "values": [angle],
+                }
+            ],
+        },
+    )
+    return store.put(
+        "runs",
+        {"kind": "analysis", "engine_version": 1, "config": {"qc_id": dataset["id"]}},
+        "d" * 32,
+    )["id"]
+
+
+def test_measured_direction_reuses_snapshot_across_stores(tmp_path):
+    from wind_platform.services.measured_direction import run_measured_direction
+
+    first = LocalStore(tmp_path / "first")
+    other = LocalStore(tmp_path / "other")
+    analysis_id = _wind_direction_run(first, 360)
+    assert _wind_direction_run(other, 180) == analysis_id
+    result = run_measured_direction(first, analysis_id, 16)
+    assert result == run_measured_direction(first, analysis_id, 16)
+    assert result == run_measured_direction(LocalStore(first.root), analysis_id, 16)
+    elsewhere = run_measured_direction(other, analysis_id, 16)
+    assert result["id"] == elsewhere["id"]
+    assert result["outputs"]["annual-rose"]["rows"][0]["count"] == 1
+    assert elsewhere["outputs"]["annual-rose"]["rows"][8]["count"] == 1
+    assert len(list((first.root / "runs").glob("*.json"))) == 2
+
+
+def test_measured_direction_concurrent_publish_is_idempotent(tmp_path, monkeypatch):
+    from wind_platform.services.measured_direction import run_measured_direction
+
+    original = LocalStore.put
+    analysis_id = _wind_direction_run(LocalStore(tmp_path), 360)
+    gate = Barrier(2)
+
+    def synchronized_put(self, collection, data, id_=None):
+        if data["kind"] == "measured-direction":
+            gate.wait(timeout=5)
+        return original(self, collection, data, id_)
+
+    monkeypatch.setattr(LocalStore, "put", synchronized_put)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        tasks = [
+            pool.submit(run_measured_direction, LocalStore(tmp_path), analysis_id, 16)
+            for _ in range(2)
+        ]
+        left, right = (task.result(timeout=10) for task in tasks)
+    assert left == right
+    assert len(list((tmp_path / "runs").glob("*.json"))) == 2

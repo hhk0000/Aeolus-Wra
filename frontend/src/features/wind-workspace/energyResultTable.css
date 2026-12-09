@@ -696,3 +696,42 @@ button.ww-energy-file-chip:hover {
     margin-left: 0;
   }
 }
+
+.ww-energy-factor-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ww-energy-copy-btn.ww-button {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.ww-energy-sort-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: right;
+  cursor: pointer;
+}
+
+.ww-energy-sort-btn:hover {
+  color: var(--ui-ink);
+}
+
+.ww-energy-sort-btn.is-sorted {
+  color: var(--ui-ink);
+}
+
+.ww-energy-sort-btn.is-sorted .ww-energy-unit {
+  color: var(--ui-sage);
+  font-weight: 500;
+}

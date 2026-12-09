@@ -1,28 +1,23 @@
 const profileKey = "aeolus.profile.v1";
 const avatarKey = "aeolus.profile.avatar";
 export const themeKey = "aeolus.theme.v1";
-export type ThemeId = "fir" | "ocean" | "workbench" | "slate";
+export type ThemeId = "white" | "ocean" | "workbench";
 export const themeOptions: { id: ThemeId; label: string; swatch: string }[] = [
-  { id: "fir", label: "浅绿", swatch: "#2f8556" },
-  { id: "ocean", label: "蓝色", swatch: "#2b7a9e" },
-  { id: "workbench", label: "青绿", swatch: "#14665d" },
-  { id: "slate", label: "深灰", swatch: "#1e293b" },
+  { id: "white", label: "白色", swatch: "#ffffff" },
+  { id: "ocean", label: "蓝色", swatch: "#2563eb" },
+  { id: "workbench", label: "青绿", swatch: "#0f766e" },
 ];
 export function loadTheme(): ThemeId {
   try {
     const saved = localStorage.getItem(themeKey);
-    if (
-      saved === "fir" ||
-      saved === "ocean" ||
-      saved === "workbench" ||
-      saved === "slate"
-    ) {
+    if (saved === "white" || saved === "ocean" || saved === "workbench") {
       return saved;
     }
+    if (saved === "slate") return "white";
   } catch {
     /* Ignore storage access issues */
   }
-  return "workbench";
+  return "white";
 }
 export type Profile = { nickname: string; avatar: string };
 export const defaultProfile: Profile = { nickname: "HHK", avatar: "" };

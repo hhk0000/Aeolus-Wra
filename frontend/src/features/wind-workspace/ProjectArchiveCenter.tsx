@@ -602,7 +602,12 @@ export default function ProjectArchiveCenter({
                               {typeLabel(p.type, p.assessment_source)}
                             </span>
                           </td>
-                          <td className="pac-col-region">{p.region || "—"}</td>
+                          <td
+                            className="pac-col-region"
+                            title={p.region || undefined}
+                          >
+                            {p.region || "—"}
+                          </td>
                           <td className="pac-cell-date pac-col-date">
                             {formatArchiveDate(
                               p.archived_at ?? p.last_active_at,
@@ -753,7 +758,12 @@ export default function ProjectArchiveCenter({
                             {item.project_type || "风资源评估"}
                           </span>
                         </td>
-                        <td className="pac-col-region">{item.region || "—"}</td>
+                        <td
+                          className="pac-col-region"
+                          title={item.region || undefined}
+                        >
+                          {item.region || "—"}
+                        </td>
                         <td>
                           <div
                             className="pac-report-name"

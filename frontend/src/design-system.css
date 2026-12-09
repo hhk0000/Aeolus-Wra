@@ -1,30 +1,234 @@
 /*
  * Aeolus 设计规范（最后加载，统一覆盖历史样式）
- * 原则：纸面实色、细线分隔、轻阴影；不使用毛玻璃；交互不位移。
- * 选择器统一以 :root 提升优先级，保证覆盖懒加载模块里的旧样式。
+ * 基准参考：shadcn/ui、Vercel Geist、GitHub Primer、TanStack Table
+ * 原则：纯白通透、细线分层、去大面积色块涂抹、轻盈微拖影、排版锐利。
  */
 
-/* 1. 令牌：阴影收轻、去除毛玻璃半透明 */
+/* 1. 通用设计令牌 */
 :root:root {
+  --ds-font-sans:
+    "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont,
+    "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --ds-font-mono:
+    ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
   --ui-glass: var(--ui-paper);
   --ui-glass-solid: var(--ui-paper);
-  --ui-shadow-card: 0 1px 2px rgb(15 23 42 / 5%);
-  --ui-shadow-raised: 0 2px 8px rgb(15 23 42 / 8%);
-  --ui-shadow-overlay: 0 12px 32px -8px rgb(15 23 42 / 22%);
+  --ui-shadow-card: 0 1px 2px rgb(9 9 11 / 4%);
+  --ui-shadow-raised: 0 4px 12px rgb(9 9 11 / 7%);
+  --ui-shadow-overlay: 0 16px 40px -12px rgb(9 9 11 / 18%);
   --ui-shadow-primary: none;
+  --ui-shadow-sidebar: none;
   --ui-table-hover-shadow: none;
-  --ui-motion: 140ms ease;
+  --ui-motion: 110ms cubic-bezier(0.2, 0, 0, 1);
   --ds-radius-sm: 6px;
-  --ds-radius: 8px;
-  --ds-radius-lg: 12px;
+  --ds-radius: 7px;
+  --ds-radius-lg: 10px;
   --ds-control-h: 32px;
   --ds-control-h-sm: 28px;
-  --ds-danger: #c2410c;
-  --ds-danger-strong: #b42318;
-  --ds-danger-soft: #fef3f2;
+  --ds-danger: #dc2626;
+  --ds-danger-strong: #b91c1c;
+  --ds-danger-soft: #fef2f2;
+  --ds-row-line: #f1f5f9;
+  --ds-table-head-bg: #fafafa;
+  --ds-table-head-ink: #52525b;
+  --ds-table-hover-bg: rgb(9 9 11 / 2.6%);
+  font-family: var(--ds-font-sans);
 }
 
-/* 2. 去毛玻璃：顶栏、吸顶工具条、浮层、弹窗、遮罩、提示 */
+/* 2. 三套精简主题：白色（默认）、蓝色、青绿 */
+:root[data-theme="white"] {
+  --ui-canvas: #ffffff;
+  --ui-canvas-end: #ffffff;
+  --ui-paper: #ffffff;
+  --ui-soft: #fafafa;
+  --ui-subtle: #f4f4f5;
+  --ui-line: #e4e4e7;
+  --ui-line-strong: #d4d4d8;
+  --ui-control-border: #d4d4d8;
+  --ui-ink: #09090b;
+  --ui-ink-secondary: #27272a;
+  --ui-muted: #52525b;
+  --ui-muted-soft: #71717a;
+  --ui-sage: #18181b;
+  --ui-sage-deep: #27272a;
+  --ui-sage-soft: #f4f4f5;
+  --ui-sage-mid: #d4d4d8;
+  --ui-on-selected: #09090b;
+  --ui-on-sage: #ffffff;
+  --ui-table-head: #fafafa;
+  --ui-table-rowhead: #ffffff;
+  --ui-table-hover: #f8fafc;
+  --ui-focus: #18181b;
+  --ui-focus-ring: rgb(24 24 27 / 12%);
+  --ui-toast-bg: #18181b;
+  --theme-accent: #18181b;
+  --ds-row-line: #f4f4f5;
+  --ds-table-head-bg: #fafafa;
+  --ds-table-head-ink: #52525b;
+  --ds-table-hover-bg: rgb(9 9 11 / 2.5%);
+}
+
+:root[data-theme="ocean"] {
+  --ui-canvas: #f8fafc;
+  --ui-canvas-end: #f8fafc;
+  --ui-paper: #ffffff;
+  --ui-soft: #f8fafc;
+  --ui-subtle: #f1f5f9;
+  --ui-line: #e2e8f0;
+  --ui-line-strong: #cbd5e1;
+  --ui-control-border: #cbd5e1;
+  --ui-ink: #0f172a;
+  --ui-ink-secondary: #334155;
+  --ui-muted: #64748b;
+  --ui-muted-soft: #94a3b8;
+  --ui-sage: #2563eb;
+  --ui-sage-deep: #1d4ed8;
+  --ui-sage-soft: #eff6ff;
+  --ui-sage-mid: #bfdbfe;
+  --ui-on-selected: #1d4ed8;
+  --ui-on-sage: #ffffff;
+  --ui-table-head: #f8fafc;
+  --ui-table-rowhead: #ffffff;
+  --ui-table-hover: #f5f9ff;
+  --ui-focus: #2563eb;
+  --ui-focus-ring: rgb(37 99 235 / 14%);
+  --ui-toast-bg: #0f172a;
+  --theme-accent: #2563eb;
+  --ds-row-line: #f1f5f9;
+  --ds-table-head-bg: #f8fafc;
+  --ds-table-head-ink: #475569;
+  --ds-table-hover-bg: rgb(37 99 235 / 3.2%);
+}
+
+:root[data-theme="workbench"] {
+  --ui-canvas: #f8fafb;
+  --ui-canvas-end: #f8fafb;
+  --ui-paper: #ffffff;
+  --ui-soft: #f7fafa;
+  --ui-subtle: #f0f5f5;
+  --ui-line: #e2e9e9;
+  --ui-line-strong: #cbd7d6;
+  --ui-control-border: #cbd7d6;
+  --ui-ink: #0f1f1e;
+  --ui-ink-secondary: #2d4342;
+  --ui-muted: #556b6a;
+  --ui-muted-soft: #7f9493;
+  --ui-sage: #0f766e;
+  --ui-sage-deep: #115e59;
+  --ui-sage-soft: #f0fdfa;
+  --ui-sage-mid: #99f6e4;
+  --ui-on-selected: #115e59;
+  --ui-on-sage: #ffffff;
+  --ui-table-head: #f8fafa;
+  --ui-table-rowhead: #ffffff;
+  --ui-table-hover: #f3faf9;
+  --ui-focus: #0f766e;
+  --ui-focus-ring: rgb(15 118 110 / 14%);
+  --ui-toast-bg: #134e4a;
+  --theme-accent: #0f766e;
+  --ds-row-line: #eff4f4;
+  --ds-table-head-bg: #f8fafa;
+  --ds-table-head-ink: #475f5e;
+  --ds-table-hover-bg: rgb(15 118 110 / 3.2%);
+}
+
+/* 3. 全局背景、侧边栏与 5 档工程排版（Geist / Primer / AntD 5 基准） */
+:root body {
+  background: var(--ui-canvas);
+  color: var(--ui-ink);
+  font-family: var(--ds-font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  text-rendering: optimizeLegibility;
+}
+:root code,
+:root pre {
+  font-family: var(--ds-font-mono);
+}
+:root .sidebar {
+  background: var(--ui-soft);
+  border-right: 1px solid var(--ui-line);
+  box-shadow: none;
+}
+:root .nav-item {
+  border-radius: var(--ds-radius-sm);
+  color: var(--ui-muted);
+  font-size: 13px;
+  font-weight: 500;
+  transition:
+    background-color var(--ui-motion),
+    color var(--ui-motion);
+}
+:root .nav-item:hover {
+  background: var(--ui-subtle);
+  color: var(--ui-ink);
+}
+:root .nav-item.active {
+  background: var(--ui-sage-soft);
+  color: var(--ui-on-selected);
+  font-weight: 600;
+  box-shadow: none;
+}
+:root[data-theme="white"] .nav-item.active {
+  background: #f4f4f5;
+  color: #09090b;
+  box-shadow: inset 0 0 0 1px #e4e4e7;
+}
+:root .nav-item.active .nav-dot {
+  background: var(--ui-sage);
+}
+:root .theme-chip i {
+  box-shadow: inset 0 0 0 1px rgb(9 9 11 / 16%);
+}
+/* 5 档字号与 3 档字重（400 / 500 / 600）收敛 */
+:root .page-heading h1 {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  color: var(--ui-ink);
+}
+:root .pac-section-title h2,
+:root .ww-panel h2,
+:root .ww-panel h3,
+:root .ww-energy-heading h3 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--ui-ink);
+}
+:root .ww-inline-note,
+:root .pac-card-meta,
+:root .pac-stat-label,
+:root .ww-energy-metric-label {
+  font-size: 12px;
+  line-height: 1.45;
+}
+:root .pac-stat-value,
+:root .ww-energy-metric-value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+:root .pac-name-primary {
+  font-size: 13px;
+  font-weight: 600;
+}
+:root .pac-type-pill,
+:root .pac-badge,
+:root .pac-summary-tag {
+  font-size: 12px;
+  font-weight: 500;
+}
+:root .ww-energy-unit {
+  display: block;
+  margin-top: 1px;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--ui-muted-soft);
+}
+
+/* 4. 去毛玻璃：顶栏、吸顶工具条、浮层、弹窗、遮罩、提示 */
 :root .topbar,
 :root dialog.modal,
 :root .modal,
@@ -56,31 +260,36 @@
 :root dialog::backdrop {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
-  background: rgb(15 23 42 / 32%);
+  background: rgb(9 9 11 / 36%);
 }
 
-/* 3. 按钮：统一高度/圆角/字号，悬停只变色不位移 */
+/* 5. 按钮（shadcn/ui 3 档：Primary / Outline / Danger，不位移） */
 :root .ww-button,
 :root .primary {
   min-height: var(--ds-control-h);
-  padding: 0 14px;
-  border-radius: var(--ds-radius);
+  padding: 0 13px;
+  border-radius: var(--ds-radius-sm);
   font-size: 13px;
   font-weight: 500;
   line-height: 1;
   box-shadow: none;
   transform: none;
+  transition:
+    background-color var(--ui-motion),
+    border-color var(--ui-motion),
+    color var(--ui-motion);
 }
 :root .ww-button {
-  border: 1px solid var(--ui-line-strong);
+  border: 1px solid var(--ui-line);
   background: var(--ui-paper);
   color: var(--ui-ink-secondary);
+  box-shadow: 0 1px 2px rgb(9 9 11 / 3%);
 }
 :root .ww-button:hover:not(:disabled) {
-  border-color: var(--ui-sage);
+  border-color: var(--ui-line-strong);
   background: var(--ui-subtle);
   color: var(--ui-ink);
-  box-shadow: none;
+  box-shadow: 0 1px 2px rgb(9 9 11 / 4%);
   transform: none;
 }
 :root .primary,
@@ -99,10 +308,11 @@
 }
 :root .ww-button:disabled,
 :root .primary:disabled {
-  opacity: 1;
+  opacity: 0.55;
   border-color: var(--ui-line);
   background: var(--ui-soft);
   color: var(--ui-muted-soft);
+  box-shadow: none;
   cursor: not-allowed;
 }
 :root button:active:not(:disabled) {
@@ -110,40 +320,55 @@
 }
 :root .primary.wide {
   width: 100%;
-  min-height: 38px;
+  min-height: 36px;
 }
-/* 危险按钮 */
 :root .project-delete-confirm.ww-button,
 :root .ww-button.project-delete-confirm {
+  border-color: var(--ds-danger);
+  background: var(--ds-danger);
+  color: #fff;
+}
+:root .project-delete-confirm.ww-button:hover:not(:disabled) {
   border-color: var(--ds-danger-strong);
   background: var(--ds-danger-strong);
   color: #fff;
 }
-:root .project-delete-confirm.ww-button:hover:not(:disabled) {
-  border-color: #912018;
-  background: #912018;
-  color: #fff;
-}
-/* 表格行内操作按钮（小号） */
+/* 表格行内小按钮 */
 :root .pac-action-btn {
   min-height: var(--ds-control-h-sm);
   padding: 0 10px;
   border-radius: var(--ds-radius-sm);
-  border-color: var(--ui-line-strong);
+  border-color: var(--ui-line);
+  background: var(--ui-paper);
+  color: var(--ui-ink-secondary);
   font-size: 12px;
   font-weight: 500;
 }
+:root .pac-action-btn:hover:not(:disabled) {
+  background: var(--ui-subtle);
+  border-color: var(--ui-line-strong);
+  color: var(--ui-ink);
+}
+:root .pac-action-btn.is-primary {
+  background: var(--ui-sage-soft);
+  border-color: var(--ui-sage-mid);
+  color: var(--ui-on-selected);
+}
+:root .pac-action-btn.is-primary:hover:not(:disabled) {
+  background: var(--ui-subtle);
+  border-color: var(--ui-sage);
+}
 :root .pac-action-btn.is-danger {
-  border-color: #f4c7c3;
-  color: var(--ds-danger-strong);
+  border-color: #fecaca;
+  color: var(--ds-danger);
 }
 :root .pac-action-btn.is-danger:hover:not(:disabled) {
   background: var(--ds-danger-soft);
-  border-color: var(--ds-danger-strong);
+  border-color: #f87171;
   color: var(--ds-danger-strong);
 }
 
-/* 4. 弹窗：实色纸面、统一圆角与留白 */
+/* 6. 弹窗与提示 */
 :root .modal {
   background: var(--ui-paper);
   border: 1px solid var(--ui-line);
@@ -153,7 +378,9 @@
 }
 :root .modal h2 {
   margin: 0 0 8px;
-  font-size: 18px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
   line-height: 1.35;
 }
 :root .modal .stat-icon {
@@ -163,6 +390,7 @@
 :root .modal p {
   font-size: 13px;
   line-height: 1.6;
+  color: var(--ui-muted);
 }
 :root .project-delete-actions {
   margin-top: 20px;
@@ -172,33 +400,132 @@
   padding: 10px 16px;
   border-radius: var(--ds-radius);
   font-size: 13px;
+  font-weight: 500;
   box-shadow: var(--ui-shadow-raised);
 }
 
-/* 5. 卡片 / 面板：细线 + 轻阴影 */
+/* 7. 卡片 / 面板 / 统计条 */
 :root .ww-panel,
 :root .home-paper,
 :root .pac-stat-band {
+  border: 1px solid var(--ui-line);
   border-radius: var(--ds-radius-lg);
+  background: var(--ui-paper);
+  box-shadow: var(--ui-shadow-card);
+}
+:root .pac-stat-cell.is-active {
+  background: var(--ui-soft);
+  box-shadow: inset 0 -2px 0 var(--ui-sage);
+}
+:root .pac-card {
+  border-color: var(--ui-line);
+  box-shadow: none;
+}
+:root .pac-card:hover {
+  border-color: var(--ui-line-strong);
   box-shadow: var(--ui-shadow-card);
 }
 
-/* 6. 表格：细线、无浮起阴影，悬停仅浅色底 */
+/* 8. 表格（TanStack Table / Primer 基准：纯白无涂抹、轻表头、微拖影、表头吸顶） */
+:root .ww-energy-scroll {
+  max-height: min(66vh, 620px);
+  overflow: auto;
+}
+:root .ww-energy-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+:root .ww-result-table,
+:root .ww-mapping-table {
+  font-size: 13px;
+  background: var(--ui-paper);
+}
 :root .ww-result-table thead th,
 :root .ww-mapping-table thead th {
-  border-bottom: 1px solid var(--ui-line-strong);
+  background: var(--ds-table-head-bg);
+  color: var(--ds-table-head-ink);
+  font-size: 12.5px;
   font-weight: 600;
+  border-bottom: 1px solid var(--ui-line);
+  padding: 9px 12px;
 }
+:root .ww-result-table td.is-num,
+:root .ww-result-table th.is-num {
+  text-align: right;
+}
+:root .ww-result-table td,
+:root .ww-result-table th,
+:root .ww-mapping-table td,
+:root .ww-mapping-table th {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--ds-row-line);
+  font-variant-numeric: tabular-nums;
+}
+/* 取消第一列整列铺色涂抹，回归纯白 */
+:root .ww-result-table tbody > tr > :first-child,
+:root .ww-mapping-table tbody > tr > td:first-child {
+  background: var(--ui-paper);
+  color: var(--ui-ink);
+  font-weight: 500;
+  border-right: 1px solid var(--ds-row-line);
+}
+/* 轻盈拖影：110ms 柔和过渡，极淡底色，去掉阴影与左侧粗条 */
 :root .ww-result-table tbody tr,
 :root .ww-mapping-table tbody tr {
   box-shadow: none !important;
+  transition: none;
 }
-:root .ww-result-table tbody tr:hover > :is(td, th),
-:root .ww-mapping-table tbody tr:hover > :is(td, th) {
+:root .ww-result-table tbody td,
+:root .ww-result-table tbody th,
+:root .ww-mapping-table tbody td {
+  background: var(--ui-paper);
+  transition: background-color var(--ui-motion);
+}
+:root
+  :is(
+    .ww-result-table,
+    .ww-assessment-table .ww-result-table,
+    .ww-reduction-table,
+    .ww-mapping-table
+  )
+  tbody
+  tr:not(.ww-table-summary):not(.ww-turbulence-reference-row):not(
+    .ww-concurrent-row
+  ):not(.ww-assessment-total):not(.ww-selected-year-row):not(
+    .is-analysis-year
+  ):not(.ww-reduction-total):not(.ww-energy-summary):not(.ww-row-pending):hover
+  > :is(td, th) {
+  background: var(--ds-table-hover-bg);
   box-shadow: none;
 }
-:root .ww-result-table tbody tr:hover > :first-child {
-  box-shadow: inset 2px 0 0 var(--ui-sage);
+:root
+  :is(
+    .ww-result-table,
+    .ww-assessment-table .ww-result-table,
+    .ww-reduction-table,
+    .ww-mapping-table
+  )
+  tbody
+  tr:not(.ww-table-summary):not(.ww-turbulence-reference-row):not(
+    .ww-concurrent-row
+  ):not(.ww-assessment-total):not(.ww-selected-year-row):not(
+    .is-analysis-year
+  ):not(.ww-reduction-total):not(.ww-energy-summary):not(.ww-row-pending):hover
+  > :first-child {
+  color: var(--ui-ink);
+  font-weight: 500;
+  box-shadow: none;
+}
+/* 仅真正选中/高亮联动行时给轻提示 */
+:root
+  :is(.ww-result-table, .ww-assessment-table .ww-result-table)
+  tbody
+  tr:is(.ww-row-linked, .ww-row-pinned)
+  > :is(td, th) {
+  background: var(--ui-sage-soft);
+  color: var(--ui-on-selected);
+  font-weight: 600;
 }
 :root
   :is(.ww-result-table, .ww-assessment-table .ww-result-table)
@@ -207,15 +534,39 @@
   > :first-child {
   box-shadow: inset 2px 0 0 var(--ui-sage);
 }
-:root .ww-result-table td,
-:root .ww-result-table th {
-  font-variant-numeric: tabular-nums;
+/* 汇总/合计行：极浅底色 + 清晰顶线 */
+:root .ww-result-table tbody tr.ww-table-summary > :is(th, td),
+:root .ww-result-table tbody tr.ww-energy-summary > :is(th, td),
+:root .ww-reduction-table tbody tr.ww-reduction-total > :is(th, td) {
+  background: var(--ds-table-head-bg);
+  border-top: 1px solid var(--ui-line);
+  font-weight: 600;
+}
+/* 勾选行：极淡底色提示 */
+:root .pac-table.is-archived tbody tr.is-checked > :is(td, th) {
+  background: var(--ui-sage-soft);
 }
 
-/* 7. 输入控件：统一高度与圆角 */
+/* 9. 输入控件与下拉框（统一高度，防止原生下拉箭头换行） */
 :root .field input,
 :root .field select,
 :root .search input {
   min-height: var(--ds-control-h);
-  border-radius: var(--ds-radius);
+  border-radius: var(--ds-radius-sm);
+  border-color: var(--ui-line);
+  background: var(--ui-paper);
+  color: var(--ui-ink);
+  font-size: 13px;
+}
+:root .field select {
+  height: 36px;
+  padding: 0 28px 0 10px;
+  line-height: 34px;
+}
+:root .field input:focus,
+:root .field select:focus,
+:root .search input:focus {
+  border-color: var(--ui-focus);
+  box-shadow: 0 0 0 2px var(--ui-focus-ring);
+  outline: none;
 }

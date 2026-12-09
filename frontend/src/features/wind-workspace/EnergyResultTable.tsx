@@ -112,6 +112,9 @@ function CountField({
 
 const sourceLabels = { wt: "WT", greenwich: "格林威治", standard: "兼容表" };
 
+type SortKey =
+  "wind" | "wake_wind" | "energy" | "net" | "curtailed" | "hours" | "wake";
+
 type ColumnDef = {
   key: string;
   label: string;
@@ -119,6 +122,7 @@ type ColumnDef = {
   unit?: string;
   title: string;
   align?: "left" | "center" | "right";
+  sortKey?: SortKey;
 };
 
 export default function EnergyResultTable({
@@ -141,6 +145,9 @@ export default function EnergyResultTable({
   const limited = settings.consider_curtailment ?? false;
   const percent = settings.curtailment_percent ?? 7;
   const [curtailmentDraft, setCurtailmentDraft] = useState<string | null>(null);
+  const [sortKey, setSortKey] = useState<SortKey | null>(null);
+  const [sortDir, setSortDir] = useState<"desc" | "asc">("desc");
+  const [copied, setCopied] = useState(false);
   const overrides = settings.model_overrides ?? {};
   const update = (patch: EnergySettings) =>
     onSettings({ ...settings, ...patch });
@@ -221,6 +228,127 @@ export default function EnergyResultTable({
   const { capacity, avgHours, avgWake, totalFinal, totalNet, totalEnergy } =
     summarizeEnergy(selected, settings, factor);
 
+  function sortValue(row: Turbine, key: SortKey): number | undefined {
+    if (key === "wind") return row.wind ?? undefined;
+    if (key === "wake_wind") return row.wake_wind ?? undefined;
+    if (key === "energy") return row.energy;
+    if (key === "net") return net(row);
+    if (key === "curtailed") return final(row);
+    if (key === "wake") return row.wake ?? undefined;
+    const model = size(row);
+    const energy = final(row);
+    return model.capacity && energy !== undefined
+      ? energy / model.capacity
+      : undefined;
+  }
+
+  function sortRows(rows: Turbine[]): Turbine[] {
+    if (!sortKey) return rows;
+    const dir = sortDir === "desc" ? -1 : 1;
+    return [...rows].sort((a, b) => {
+      const av = sortValue(a, sortKey);
+      const bv = sortValue(b, sortKey);
+      if (av === undefined && bv === undefined) return 0;
+      if (av === undefined) return 1;
+      if (bv === undefined) return -1;
+      return (av - bv) * dir;
+    });
+  }
+
+  function toggleSort(key: SortKey) {
+    if (sortKey !== key) {
+      setSortKey(key);
+      setSortDir("desc");
+    } else if (sortDir === "desc") {
+      setSortDir("asc");
+    } else {
+      setSortKey(null);
+    }
+  }
+
+  const displayedSelected = sortRows(selected);
+  const displayedReserve = sortRows(reserve);
+
+  async function copyTableTsv() {
+    const header = [
+      "编号",
+      "X(m)",
+      "Y(m)",
+      "轮毂(m)",
+      "机型系列",
+      "平均风速(m/s)",
+      "尾流后风速(m/s)",
+      "尾流后电量(MWh/y)",
+      "年上网电量(MWh/y)",
+      ...(limited ? [`限电${percent}%后的年上网电量(MWh/y)`] : []),
+      limited ? "限电后等效小时数(h)" : "年等效小时数(h)",
+      "尾流(%)",
+      "分组",
+    ];
+    const rowToCells = (row: Turbine, tag: string) => {
+      const model = size(row);
+      const energy = final(row);
+      const hours =
+        model.capacity && energy !== undefined
+          ? energy / model.capacity
+          : undefined;
+      return [
+        row.id,
+        row.x,
+        row.y,
+        row.hub.replace(/\.0+$/, ""),
+        modelName(row.index, model),
+        number(row.wind),
+        number(row.wake_wind),
+        number(row.energy),
+        number(net(row)),
+        ...(limited ? [number(energy)] : []),
+        number(hours),
+        number(row.wake),
+        tag,
+      ];
+    };
+    const avgCells = [
+      "平均值",
+      ...Array(limited ? 9 : 8).fill(""),
+      number(avgHours),
+      number(avgWake),
+      `正选 ${selected.length} 台`,
+    ];
+    const sumCells = [
+      "求和",
+      ...Array(6).fill(""),
+      number(totalEnergy),
+      number(totalNet),
+      ...(limited ? [number(totalFinal)] : []),
+      "",
+      "",
+      reserve.length > 0 ? `备选 ${reserve.length} 台` : "",
+    ];
+    const lines = [
+      header,
+      ...displayedSelected.map((r) => rowToCells(r, "正选")),
+      avgCells,
+      sumCells,
+      ...displayedReserve.map((r) => rowToCells(r, "备选")),
+    ].map((cells) => cells.join("\t"));
+    const tsv = lines.join("\n");
+    try {
+      await navigator.clipboard.writeText(tsv);
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = tsv;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand("copy");
+      area.remove();
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  }
+
   const coordinateTag =
     file?.coordinate_system === "CGCS2000_3deg"
       ? `CGCS2000 3°带 · 第 ${file.coordinate_zone} 带`
@@ -258,29 +386,33 @@ export default function EnergyResultTable({
       key: "wind",
       label: "平均风速",
       unit: "(m/s)",
-      title: "平均风速 (m/s)",
+      title: "点击按平均风速排序",
       align: "right",
+      sortKey: "wind",
     },
     {
       key: "wake_wind",
       label: "尾流后风速",
       unit: "(m/s)",
-      title: "尾流后风速 (m/s)",
+      title: "点击按尾流后风速排序",
       align: "right",
+      sortKey: "wake_wind",
     },
     {
       key: "energy",
       label: "尾流后电量",
       unit: "(MWh/y)",
-      title: "尾流后电量 (MWh/y)",
+      title: "点击按尾流后电量排序",
       align: "right",
+      sortKey: "energy",
     },
     {
       key: "net",
       label: "年上网电量",
       unit: "(MWh/y)",
-      title: "年上网电量 (MWh/y)",
+      title: "点击按年上网电量排序",
       align: "right",
+      sortKey: "net",
     },
     ...(limited
       ? [
@@ -289,8 +421,9 @@ export default function EnergyResultTable({
             label: `限电${percent}%后的年上网电量`,
             lines: [`限电${percent}%后的`, "年上网电量"],
             unit: "(MWh/y)",
-            title: `限电${percent}%后的年上网电量 (MWh/y)`,
+            title: `点击按限电${percent}%后的年上网电量排序`,
             align: "right" as const,
+            sortKey: "curtailed" as const,
           },
         ]
       : []),
@@ -299,15 +432,17 @@ export default function EnergyResultTable({
       label: limited ? "限电后等效小时数" : "年等效小时数",
       lines: limited ? ["限电后等效", "小时数"] : ["年等效", "小时数"],
       unit: "(h)",
-      title: limited ? "限电后等效小时数 (h)" : "年等效小时数 (h)",
+      title: limited ? "点击按限电后等效小时数排序" : "点击按年等效小时数排序",
       align: "right",
+      sortKey: "hours",
     },
     {
       key: "wake",
       label: "尾流",
       unit: "(%)",
-      title: "尾流 (%)",
+      title: "点击按尾流排序",
       align: "right",
+      sortKey: "wake",
     },
     {
       key: "remark",
@@ -555,6 +690,14 @@ export default function EnergyResultTable({
                   综合修正系数 <strong>{number(factor)}%</strong>
                 </span>
               )}
+              <button
+                type="button"
+                className="ww-button ww-energy-copy-btn"
+                title="复制为制表符格式，可直接粘贴到 Excel"
+                onClick={() => void copyTableTsv()}
+              >
+                {copied ? "已复制" : "复制表格"}
+              </button>
             </div>
           </div>
 
@@ -626,37 +769,70 @@ export default function EnergyResultTable({
             <table className="ww-result-table ww-energy-table">
               <thead>
                 <tr>
-                  {columns.map((col) => (
-                    <th
-                      key={col.key}
-                      scope="col"
-                      title={col.title}
-                      className={
-                        col.align === "right"
-                          ? "is-num"
-                          : col.align === "center"
-                            ? "is-center"
-                            : undefined
-                      }
-                    >
-                      {col.lines ? (
-                        col.lines.map((line) => (
-                          <span key={line} className="ww-energy-head-line">
-                            {line}
+                  {columns.map((col) => {
+                    const activeSort = col.sortKey && sortKey === col.sortKey;
+                    const ariaSort = activeSort
+                      ? sortDir === "desc"
+                        ? "descending"
+                        : "ascending"
+                      : col.sortKey
+                        ? "none"
+                        : undefined;
+                    const content = (
+                      <>
+                        {col.lines ? (
+                          col.lines.map((line) => (
+                            <span key={line} className="ww-energy-head-line">
+                              {line}
+                            </span>
+                          ))
+                        ) : (
+                          <span>{col.label}</span>
+                        )}
+                        {col.unit && (
+                          <span className="ww-energy-unit">
+                            {col.unit}
+                            {activeSort
+                              ? sortDir === "desc"
+                                ? " ↓"
+                                : " ↑"
+                              : ""}
                           </span>
-                        ))
-                      ) : (
-                        <span>{col.label}</span>
-                      )}
-                      {col.unit && (
-                        <span className="ww-energy-unit">{col.unit}</span>
-                      )}
-                    </th>
-                  ))}
+                        )}
+                      </>
+                    );
+                    return (
+                      <th
+                        key={col.key}
+                        scope="col"
+                        title={col.title}
+                        aria-sort={ariaSort}
+                        className={
+                          col.align === "right"
+                            ? "is-num"
+                            : col.align === "center"
+                              ? "is-center"
+                              : undefined
+                        }
+                      >
+                        {col.sortKey ? (
+                          <button
+                            type="button"
+                            className={`ww-energy-sort-btn${activeSort ? " is-sorted" : ""}`}
+                            onClick={() => toggleSort(col.sortKey!)}
+                          >
+                            {content}
+                          </button>
+                        ) : (
+                          content
+                        )}
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody>
-                {selected.map((row) => detail(row, false))}
+                {displayedSelected.map((row) => detail(row, false))}
                 <tr className="ww-energy-summary ww-energy-summary-first">
                   <th scope="row">平均值</th>
                   <td colSpan={limited ? 9 : 8} />
@@ -683,7 +859,7 @@ export default function EnergyResultTable({
                     )}
                   </td>
                 </tr>
-                {reserve.map((row) => detail(row, true))}
+                {displayedReserve.map((row) => detail(row, true))}
               </tbody>
             </table>
           </div>

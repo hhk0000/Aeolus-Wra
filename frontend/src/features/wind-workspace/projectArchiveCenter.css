@@ -385,7 +385,10 @@
 }
 
 .pac-table.is-archived .pac-col-region {
-  width: 88px;
+  width: 112px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pac-table.is-archived .pac-col-date {
@@ -405,7 +408,10 @@
 }
 
 .pac-table.is-history .pac-col-region {
-  width: 78px;
+  width: 96px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pac-cell-name {

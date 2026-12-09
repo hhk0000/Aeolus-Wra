@@ -61,7 +61,58 @@ export default function AssessmentChartPreview({
     : undefined;
   const chart = alternate ?? defaultChart;
   const method = alternate ? preferredMethod : "mle";
-  const statistics = active ? result?.tables?.[active] : undefined;
+  const fmtPct = (value: unknown) =>
+    typeof value === "number" && Number.isFinite(value)
+      ? `${value.toFixed(2)}%`
+      : "—";
+  const fmtDiff = (fitted: unknown, observed: unknown) => {
+    if (
+      typeof fitted !== "number" ||
+      !Number.isFinite(fitted) ||
+      typeof observed !== "number" ||
+      !Number.isFinite(observed)
+    ) {
+      return "—";
+    }
+    const diff = fitted - observed;
+    return `${diff >= 0 ? "+" : ""}${diff.toFixed(2)}%`;
+  };
+  const weibullTable =
+    isWeibull && chart?.rows?.length
+      ? {
+          headers: [
+            "风速区间 (m/s)",
+            "实测风速频率",
+            "Weibull 拟合频率",
+            "拟合偏差",
+          ],
+          rows: [
+            ...chart.rows.map((row) => [
+              String(row.bin ?? "—"),
+              fmtPct(row.frequency),
+              fmtPct(row.fitted_frequency),
+              fmtDiff(row.fitted_frequency, row.frequency),
+            ]),
+            ...(typeof chart.fit?.k === "number" &&
+            typeof chart.fit?.c === "number"
+              ? [
+                  [
+                    "拟合参数",
+                    `k = ${chart.fit.k.toFixed(3)}`,
+                    `A = ${chart.fit.c.toFixed(3)} m/s`,
+                    method === "mle" ? "MLE" : weibullMethods[method],
+                  ],
+                ]
+              : []),
+          ],
+          summary_rows:
+            typeof chart.fit?.k === "number" && typeof chart.fit?.c === "number"
+              ? 1
+              : 0,
+        }
+      : undefined;
+  const statistics =
+    (active ? result?.tables?.[active] : undefined) ?? weibullTable;
   return (
     <div className="ww-results ww-assessment">
       {viewHistory && (runOutdated || visibleRunId !== state.runId) && (

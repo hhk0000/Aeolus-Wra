@@ -14,6 +14,19 @@ from wind_platform.core.ingestion import parse_timestamp
 from wind_platform.core.power_classes import power_class
 from wind_platform.core.standards import ENGINE_VERSION
 from wind_platform.services.store import LocalStore
+from wind_platform.services.timeseries import (
+    aggregate as aggregate,
+)
+from wind_platform.services.timeseries import (
+    aggregate_complete_hours,
+    epochs,
+    local_month_hour,
+    read_series,
+    slice_epoch_period,
+)
+from wind_platform.services.timeseries import (
+    boundary as boundary,
+)
 
 RESULT_WIND_OUTPUTS = {
     "monthly",
@@ -53,14 +66,15 @@ class AnalysisOptions(BaseModel):
     direction_channel: str | None = None
 
 
-def boundary(text, timezone):
-    value = datetime.fromisoformat(text.replace("/", "-"))
-    if value.tzinfo is None:
-        return parse_timestamp(text, timezone, "auto")
-    return value.astimezone(UTC)
-
-
 def period(data, start=None, end=None) -> tuple[datetime, datetime, np.ndarray]:
+    if "epoch_seconds" in data:
+        axis = data["epoch_seconds"]
+        a, b, selection = slice_epoch_period(data, axis, start, end)
+        if isinstance(selection, slice):
+            mask = np.zeros(len(axis), dtype=bool)
+            mask[selection] = True
+            return a, b, mask
+        return a, b, selection
     zone = data["options"]["timezone"]
     a = boundary(start, zone) if start else datetime.fromisoformat(data["start"])
     b = boundary(end, zone) if end else datetime.fromisoformat(data["end_exclusive"])
@@ -93,6 +107,8 @@ def selected_channel(data, id_, quantity):
 
 def times(data, mask) -> list[datetime]:
     zone = ZoneInfo(data["options"]["timezone"])
+    if "epoch_seconds" in data:
+        return [datetime.fromtimestamp(int(t), zone) for t in data["epoch_seconds"][mask]]
     return [
         datetime.fromisoformat(t).astimezone(zone)
         for t, include in zip(data["timestamps"], mask, strict=True)
@@ -102,31 +118,6 @@ def times(data, mask) -> list[datetime]:
 
 def values(c, mask):
     return calc.numbers(c["values"])[mask]
-
-
-def aggregate(stamps, arrays, interval, directions=None):
-    """Complete local clock hours only. Never clone hourly values to ten minutes."""
-    if interval > 60 or 60 % interval:
-        raise calc.CalculationError("小时聚合需要能够整除60分钟的原始步长。")
-    groups = defaultdict(list)
-    for i, stamp in enumerate(stamps):
-        groups[stamp.replace(minute=0, second=0, microsecond=0)].append(i)
-    keys, outputs = [], [[] for _ in arrays]
-    for key, ids in groups.items():
-        keys.append(key)
-        complete = (
-            len(ids) == 60 // interval and len({stamps[i].minute for i in ids}) == 60 // interval
-        )
-        for index, (out, arr) in enumerate(zip(outputs, arrays, strict=True)):
-            selected = arr[ids]
-            if not complete or not np.isfinite(selected).all():
-                out.append(np.nan)
-            elif directions and index in directions:
-                result = calc.circular_mean(selected)
-                out.append(np.nan if result is None else result)
-            else:
-                out.append(float(selected.mean()))
-    return keys, [np.array(v) for v in outputs]
 
 
 def expected_count(a, b, interval):
@@ -158,7 +149,7 @@ def run_analysis(store: LocalStore, config: AnalysisOptions) -> dict:
     sources, warnings, outputs = {}, [], {}
     for stage, id_ in [("raw", config.raw_id), ("qc", config.qc_id), ("result", config.result_id)]:
         if id_:
-            data = store.get("datasets", id_)
+            data = read_series(store, id_)
             if data["stage"] != stage:
                 raise calc.CalculationError(f"{stage}分析不允许引用{data['stage']}阶段数据。")
             sources[stage] = data
@@ -221,7 +212,8 @@ def run_analysis(store: LocalStore, config: AnalysisOptions) -> dict:
             expected = expected_count(a, b, raw["options"]["interval_minutes"])
             if expected == 0:
                 raise calc.CalculationError("没有应测时间格。")
-            raw_times = {t for t, keep in zip(raw["timestamps"], raw_mask, strict=True) if keep}
+            raw_times = set(epochs(raw)[raw_mask])
+            qc_times = epochs(qc)[qc_mask]
             rows = []
             for c in qc["channels"]:
                 matches = [
@@ -240,12 +232,8 @@ def run_analysis(store: LocalStore, config: AnalysisOptions) -> dict:
                     continue
                 r = matches[0]
                 raw_count = int(raw_mask.sum())
-                valid = [
-                    (t, v)
-                    for t, v, keep in zip(qc["timestamps"], c["values"], qc_mask, strict=True)
-                    if keep and v is not None
-                ]
-                extra = sum(t not in raw_times for t, _ in valid)
+                valid = qc_times[np.isfinite(values(c, qc_mask))]
+                extra = sum(t not in raw_times for t in valid)
                 if extra:
                     raise calc.CalculationError(
                         f"质控通道有{extra}条有效记录在原始文件中不存在，不应混入插补数据。"
@@ -519,14 +507,15 @@ def run_analysis(store: LocalStore, config: AnalysisOptions) -> dict:
                     for row in group_statistics(result_stamps, v, density_, step, key_fn)
                 )
                 if np.isfinite(v).any():
+                    statistics = calc.wind_statistics(v, density_, step)
                     summaries.append(
                         dict(
                             channel=c["name"],
                             height=c["height"],
-                            **calc.wind_statistics(v, density_, step),
+                            **statistics,
                             power_class_reference=power_class(
                                 c["height"],
-                                calc.wind_statistics(v, density_, step)["power_density"],
+                                statistics["power_density"],
                             ),
                         )
                     )
@@ -661,10 +650,12 @@ def run_analysis(store: LocalStore, config: AnalysisOptions) -> dict:
 def _hourly_completeness(data, c, mask, a, b):
     if a.minute or b.minute:
         return None
-    stamps, arrs = aggregate(
-        times(data, mask), [values(c, mask)], data["options"]["interval_minutes"]
+    _, arrs = aggregate_complete_hours(
+        epochs(data)[mask],
+        [values(c, mask)],
+        data["options"]["interval_minutes"],
+        data["options"]["timezone"],
     )
-    del stamps
     expected = (b - a).total_seconds() / 3600
     return float(np.isfinite(arrs[0]).sum() / expected * 100) if expected else None
 
@@ -685,26 +676,30 @@ class CorrelationOptions(BaseModel):
 
 
 def channel_series(data, c, start, end, aggregation):
-    _, _, mask = period(data, start, end)
-    stamps, v = times(data, mask), values(c, mask)
+    axis = epochs(data)
+    _, _, selection = slice_epoch_period(data, axis, start, end)
+    stamps, v = axis[selection], values(c, selection)
     if aggregation == "hourly":
-        stamps, arrays = aggregate(
+        stamps, arrays = aggregate_complete_hours(
             stamps,
             [v],
             data["options"]["interval_minutes"],
+            data["options"]["timezone"],
             {0} if c["quantity"] == "direction" else set(),
         )
         v = arrays[0]
     elif aggregation != "native":
         raise calc.CalculationError("相关性聚合方式无效。")
     return {
-        t.astimezone(UTC): value for t, value in zip(stamps, v, strict=True) if np.isfinite(value)
+        datetime.fromtimestamp(int(t), UTC): value
+        for t, value in zip(stamps, v, strict=True)
+        if np.isfinite(value)
     }
 
 
 def correlation_data(store, config):
-    target = store.get("datasets", config.target_id)
-    reference = store.get("datasets", config.reference_id)
+    target = read_series(store, config.target_id, {config.target_channel})
+    reference = read_series(store, config.reference_id, {config.reference_channel})
     if (
         config.aggregation == "native"
         and target["options"]["interval_minutes"] != reference["options"]["interval_minutes"]
@@ -727,7 +722,7 @@ def correlation_data(store, config):
     if config.sectors > 1:
         if not config.direction_id:
             raise calc.CalculationError("分扇区相关性需明确风向数据源和通道。")
-        direction = store.get("datasets", config.direction_id)
+        direction = read_series(store, config.direction_id, {config.direction_channel})
         d = channel_series(
             direction,
             channel(direction, config.direction_channel, "direction", "mean"),
@@ -737,10 +732,16 @@ def correlation_data(store, config):
         )
         common = sorted(set(common) & d.keys())
     rows = []
+    grouped = defaultdict(list)
+    indices = (
+        calc.sector_indices([d[t] for t in common], config.sectors)
+        if d is not None
+        else np.zeros(len(common), dtype=int)
+    )
+    for t, sector in zip(common, indices, strict=True):
+        grouped[sector].append(t)
     for sector in range(config.sectors):
-        stamps = [
-            t for t in common if d is None or calc.sector_index(d[t], config.sectors) == sector
-        ]
+        stamps = grouped[sector]
         xs, ys = [x[t] for t in stamps], [y[t] for t in stamps]
         row = {
             "sector": sector,
@@ -815,15 +816,7 @@ def shift_year(stamp, year_offset):
 
 
 def monthly_reference_rows(data, speed, direction, mask, timezone):
-    zone = ZoneInfo(timezone)
-    months = np.fromiter(
-        (
-            datetime.fromisoformat(stamp).astimezone(zone).month
-            for stamp, included in zip(data["timestamps"], mask, strict=True)
-            if included
-        ),
-        dtype=int,
-    )
+    _, months, _ = local_month_hour(epochs(data)[mask], timezone)
     wind_speed, wind_direction = values(speed, mask), values(direction, mask)
     rows = []
     for month in range(1, 13):
@@ -837,26 +830,29 @@ def monthly_reference_rows(data, speed, direction, mask, timezone):
 
 
 def reference_monthly_rose(store, id_, window):
-    run = store.get("runs", id_)
+    run = store.get_run_meta(id_)
     output = run.get("outputs", {}).get("reference-rose", {})
     if run["kind"] != "long-term" or not any(
         row["window"] == window for row in output.get("summary", {}).get("windows", [])
     ):
         raise calc.CalculationError("该长期风向窗口没有可用成果。")
     config = LongTermOptions.model_validate(run["config"])
-    data = store.get("datasets", config.reference_id)
+    data = read_series(store, config.reference_id, {config.speed_channel, config.direction_channel})
     zone = ZoneInfo(config.timezone)
     a = parse_timestamp(config.start, config.timezone, "auto").astimezone(zone)
     b = parse_timestamp(config.end, config.timezone, "auto").astimezone(zone)
-    _, _, mask = period(data, shift_year(a, 1 - window).isoformat(), b.isoformat())
+    _, _, mask = slice_epoch_period(
+        data, epochs(data), shift_year(a, 1 - window).isoformat(), b.isoformat()
+    )
     speed = channel(data, config.speed_channel, "speed", "mean")
     direction = channel(data, config.direction_channel, "direction", "mean")
     return monthly_reference_rows(data, speed, direction, mask, config.timezone)
 
 
 def run_long_term(store, config):
-    data = store.get("datasets", config.reference_id)
-    result = store.get("datasets", config.result_id)
+    data = read_series(store, config.reference_id, {config.speed_channel, config.direction_channel})
+    result = store.get_dataset_meta(config.result_id)
+    axis = epochs(data)
     if data["stage"] != "reference" or result["stage"] != "result":
         raise calc.CalculationError("长期分析需要中尺度参考和结果阶段数据。")
     if any(not 1 <= n <= 100 for n in config.windows):
@@ -873,15 +869,16 @@ def run_long_term(store, config):
         datetime.fromisoformat(result["start"]) > a
         or datetime.fromisoformat(result["end_exclusive"]) < b
     ):
-        _, _, result_mask = period(result, a.isoformat(), b.isoformat())
+        _, result_axis, _ = store.get_dataset_arrays(config.result_id, set())
+        _, _, result_mask = slice_epoch_period(result, result_axis, a.isoformat(), b.isoformat())
         required = 365 * 24 * 60 / result["options"]["interval_minutes"]
-        if int(result_mask.sum()) < required:
+        if len(result_axis[result_mask]) < required:
             raise calc.CalculationError("所选结果文件不足365天数据量，请核对。")
     c = channel(data, config.speed_channel, "speed", "mean")
     rows, all_values = [], {}
     for offset in range(1 - max(config.windows), 1):
         lo, hi = shift_year(a, offset), shift_year(a, offset + 1)
-        _, _, mask = period(data, lo.isoformat(), hi.isoformat())
+        _, _, mask = slice_epoch_period(data, axis, lo.isoformat(), hi.isoformat())
         v = values(c, mask)
         valid = v[np.isfinite(v)]
         if (valid < 0).any():
@@ -941,7 +938,7 @@ def run_long_term(store, config):
         )
         for n in periods:
             lo = shift_year(a, 1 - n)
-            _, _, mask = period(data, lo.isoformat(), b.isoformat())
+            _, _, mask = slice_epoch_period(data, axis, lo.isoformat(), b.isoformat())
             try:
                 rose = calc.rose(values(c, mask), values(d, mask))
                 rose_rows.extend(dict(row, window=n) for row in rose["rows"])

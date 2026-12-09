@@ -17,6 +17,7 @@ from wind_platform.services.analysis import (
     shift_year,
     values,
 )
+from wind_platform.services.timeseries import epochs, read_series
 
 
 class ProcessingOptions(BaseModel):
@@ -56,7 +57,7 @@ def process(store, config):
             raise calc.CalculationError("象限订正需要参照文件、风速/风向通道及完整分析年。")
         if not config.reference_suitability_confirmed:
             raise calc.CalculationError("请确认长期站点一致性、气候相似性及参考资料适用性。")
-        reference = store.get("datasets", config.reference_id)
+        reference = read_series(store, config.reference_id, {config.reference_channel})
         if reference["stage"] != "reference":
             raise calc.CalculationError("长期参照需单独作为参考资料导入。")
         rc = channel(reference, config.reference_channel, "speed", "mean")
@@ -124,7 +125,7 @@ def process(store, config):
     elif config.operation == "extrapolation":
         if not config.qc_id or not config.target_height:
             raise calc.CalculationError("外推需要明确质控数据、切变通道和目标高度。")
-        qc = store.get("datasets", config.qc_id)
+        qc = read_series(store, config.qc_id, config.shear_channels)
         if qc["stage"] != "qc" or qc["tower_id"] != source["tower_id"]:
             raise calc.CalculationError("切变必须来自同塔实测质控数据。")
         if (
@@ -156,11 +157,16 @@ def process(store, config):
     elif config.operation in {"gap-fill", "tower-shadow"}:
         if not config.reference_id:
             raise calc.CalculationError("请选择参照数据和通道。")
-        reference = store.get("datasets", config.reference_id)
+        reference = read_series(store, config.reference_id, {config.reference_channel})
         rc = channel(reference, config.reference_channel, "speed", "mean")
         if reference["options"]["interval_minutes"] != source["options"]["interval_minutes"]:
             raise calc.CalculationError("变换要求同一步长；小时中尺度不能直接复制为10min资料。")
-        refs = dict(zip(reference["timestamps"], rc["values"], strict=True))
+        refs = {
+            int(t): float(value)
+            for t, value in zip(epochs(reference), rc["values"], strict=True)
+            if np.isfinite(value)
+        }
+        source_epochs = epochs(source)
         if config.operation == "tower-shadow":
             if (
                 reference["tower_id"] != source["tower_id"]
@@ -174,7 +180,7 @@ def process(store, config):
                     max(y, x) if y is not None and x is not None else np.nan
                     for y, x in [
                         (y, refs.get(t))
-                        for t, y in zip(source["timestamps"], target["values"], strict=True)
+                        for t, y in zip(source_epochs, target["values"], strict=True)
                     ]
                 ]
             )
@@ -191,7 +197,7 @@ def process(store, config):
             if completeness < 0.7:
                 raise calc.CalculationError("插补前有效数据完整率低于70%，不能按本方法进行插补。")
             x, y = [], []
-            for t, value, keep in zip(source["timestamps"], target["values"], mask, strict=True):
+            for t, value, keep in zip(source_epochs, target["values"], mask, strict=True):
                 r = refs.get(t)
                 if keep and value is not None and r is not None:
                     x.append(r)
@@ -214,7 +220,7 @@ def process(store, config):
             filled_times = []
             for t, original in zip(stamps, base["values"], strict=True):
                 stamp = datetime.fromisoformat(t)
-                r = refs.get(t)
+                r = refs.get(int(stamp.timestamp()))
                 if a <= stamp < b and original is None and r is not None:
                     prediction = fit["slope"] * r + fit["intercept"]
                     if prediction < 0:

@@ -17,6 +17,7 @@ from wind_platform.core.calculations import (
 )
 from wind_platform.core.ingestion import parse_timestamp
 from wind_platform.services.analysis import channel, channel_series
+from wind_platform.services.timeseries import read_series
 
 
 class ConcurrentSource(BaseModel):
@@ -43,7 +44,10 @@ class ConcurrentWindow(BaseModel):
 
 def compare_concurrent(store, config: ConcurrentOptions, window: ConcurrentWindow | None = None):
     sources = (config.a, config.b)
-    datasets = [store.get("datasets", source.dataset_id) for source in sources]
+    datasets = [
+        read_series(store, source.dataset_id, {source.speed_channel, source.direction_channel})
+        for source in sources
+    ]
     intervals = {data["options"]["interval_minutes"] for data in datasets}
     if config.aggregation == "native" and len(intervals) != 1:
         raise CalculationError("原始步长不同，请选择完整小时对齐。")

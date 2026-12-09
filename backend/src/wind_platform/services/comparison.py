@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from wind_platform.core.calculations import CalculationError, wind_statistics
 from wind_platform.services.analysis import boundary, channel, channel_series, shift_year
+from wind_platform.services.timeseries import read_series
 
 
 class TowerSelection(BaseModel):
@@ -31,11 +32,11 @@ def compare_towers(store, config: ComparisonOptions):
     sources, series, densities, year_ranges = [], [], [], []
     tower_ids = set()
     for selection in config.towers:
-        run = store.get("runs", selection.run_id)
+        run = store.get_run_meta(selection.run_id)
         options = run["config"]
         if run["kind"] != ("long-term" if annual else "analysis"):
             raise CalculationError("所选运行的数据阶段与对比类型不一致。")
-        result = store.get("datasets", options["result_id"]) if options.get("result_id") else None
+        result = store.get_dataset_meta(options["result_id"]) if options.get("result_id") else None
         if not result or result["stage"] != "result" or not result.get("tower_id"):
             raise CalculationError("所选运行缺少测风塔结果数据。")
         mast = result["tower_id"]
@@ -47,11 +48,10 @@ def compare_towers(store, config: ComparisonOptions):
                 raise CalculationError("各塔的长期运行须均包含所选年数。")
             if selection.channel_id != options["speed_channel"]:
                 raise CalculationError("长期对比须使用该塔长期运行中的风速通道。")
-            del result
-            data = store.get("datasets", options["reference_id"])
+            data = read_series(store, options["reference_id"], {selection.channel_id})
             zone = options["timezone"]
         else:
-            data = result
+            data = read_series(store, result["id"], {selection.channel_id})
             zone = data["options"]["timezone"]
         speed = channel(data, selection.channel_id, "speed", "mean")
         anchor = boundary(options["start"], zone).astimezone(ZoneInfo(zone))

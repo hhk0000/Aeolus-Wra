@@ -181,6 +181,13 @@ def test_disaster_station_region_and_point_elevation_take_precedence():
     site = generate_disaster_paragraphs("示例项目", pressure_station=station, elevation_m=2200)
     assert site.temp_tier == "low"
 
+    for place in ("柳州", "广西柳州"):
+        manual = {"manual": True, "name": "手动填写", "requested_place": place, "pressure": 0.35}
+        resolved = generate_disaster_paragraphs("鱼峰测试", pressure_station=manual)
+        assert resolved.matched
+        assert resolved.display_region == "广西壮族自治区柳州市"
+        assert resolved.hazards == ("thunderstorm", "rainstorm", "low_temp")
+
 
 @pytest.mark.parametrize(
     ("minimum", "elevation", "tier", "icing", "plateau"),

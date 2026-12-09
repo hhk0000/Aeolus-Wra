@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from wind_platform.services.pressure_location import (
     PROVINCE_DEFAULTS,
     compact_place,
+    pressure_lookup,
     project_location,
     province_name,
     station_elevation,
@@ -284,6 +285,17 @@ def resolve_region(project, station):
                 return province, place, elevation
         name = "" if station.get("level") == "province" else compact_place(station_name)
         return province, without_province(name, province), elevation
+    requested_raw = (station.get("requested_place") or "").strip()
+    if requested_raw and requested_raw != "手动填写":
+        matched_station, _ = pressure_lookup(requested_raw)
+        if matched_station and matched_station.get("province") in PROVINCE_CLIMATES:
+            return resolve_region(
+                project,
+                {**matched_station, "requested_place": requested_raw},
+            )
+        location = project_location(requested_raw) or {}
+        if location.get("province") in PROVINCE_CLIMATES:
+            return location["province"], location["name"], location.get("elevation")
     location = project_location(project) or {}
     if location.get("province") in PROVINCE_CLIMATES:
         return location["province"], location["name"], location.get("elevation")

@@ -47,9 +47,7 @@ export default function AnalysisWorkspace(props: Props) {
     <div className="ww-workspace">
       <section className="ww-workflow-banner">
         <div>
-          <span className="ww-overline">FROM DATA TO INSIGHT</span>
-          <h2>让每一份数据，流向正确的分析</h2>
-          <p>拖入资料后自动识别测风塔、通道与时段，按左侧步骤查看分析。</p>
+          <h2>分析资料</h2>
         </div>
         <div className="ww-completion">
           <strong>

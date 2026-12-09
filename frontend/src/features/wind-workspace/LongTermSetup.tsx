@@ -100,7 +100,6 @@ export default function LongTermSetup({
       </div>
       <div className="ww-longterm-layout">
         <section className="ww-panel">
-          <span className="ww-overline">REFERENCE PERIOD</span>
           <h2>长期参考配置</h2>
           <div className="ww-fields ww-fields-two">
             <label className="ww-wide">
@@ -196,7 +195,6 @@ export default function LongTermSetup({
         <section className="ww-panel ww-longterm-preview">
           <div className="ww-section-heading">
             <div>
-              <span className="ww-overline">CHART COMPOSITION</span>
               <h2>长期年际图的组成</h2>
             </div>
             <span className="ww-quiet-tag">布局示意</span>

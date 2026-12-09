@@ -127,7 +127,6 @@ export default function SavedRunPreview({
     >
       <header className="ww-section-heading">
         <div>
-          <span className="ww-overline">AEOLUS · SAVED CALCULATION</span>
           <h1 style={{ fontSize: 26, margin: "0 0 8px" }}>风资源分析结果</h1>
           <p>查看本机保存的计算图表、原始来源与参数。</p>
         </div>
@@ -269,9 +268,6 @@ export default function SavedRunPreview({
                 <>
                   <div className="ww-section-heading">
                     <div>
-                      <span className="ww-overline">
-                        CHART & TABLE COLLECTION
-                      </span>
                       <h2>{current.output.title}</h2>
                     </div>
                   </div>

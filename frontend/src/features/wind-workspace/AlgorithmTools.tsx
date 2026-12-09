@@ -140,23 +140,16 @@ export default function AlgorithmTools({
       <div className="ww-section-heading">
         <div>
           <h2>数据审核与序列处理</h2>
-          <p>
-            每次变换产生独立版本。输入四类外部成果后，也可直接分析，无需重复处理。
-          </p>
         </div>
       </div>
       <section className="ww-panel">
         <div className="ww-callout">
-          <h3>什么时候使用这里？</h3>
           <p>
-            已经在外部完成质控、外推和订正的数据，直接导入后进行风资源分析即可，无需在这里重复处理。
-          </p>
-          <p>
-            需要平台协助处理时：先选择下面的方法，再选数据和通道，最后点击执行。审核只列出疑似问题；插补、外推等处理会生成新文件，原始数据保留。
+            已完成质控、外推和订正的文件可直接导入分析。审核标记疑似异常，插补和外推生成独立文件，原始数据保留。
           </p>
         </div>
         <div className="ww-panel" aria-label="当前方法使用说明">
-          <h3>当前方法怎么用</h3>
+          <h3>方法说明</h3>
           <p>
             {
               (

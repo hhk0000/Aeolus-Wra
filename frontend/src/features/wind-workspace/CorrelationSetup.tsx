@@ -330,7 +330,6 @@ export default function CorrelationSetup({
         <section className="ww-panel">
           <div className="ww-section-heading">
             <div>
-              <span className="ww-overline">DATA & ALIGNMENT</span>
               <h2>数据与时段</h2>
             </div>
           </div>
@@ -478,7 +477,6 @@ export default function CorrelationSetup({
         <section className="ww-panel ww-sector-panel">
           <div className="ww-section-heading">
             <div>
-              <span className="ww-overline">DIRECTIONAL SECTORS</span>
               <h2>分扇区比较</h2>
             </div>
           </div>

@@ -525,7 +525,6 @@ export default function DataSources({
       <section className="ww-panel">
         <div className="ww-section-heading">
           <div>
-            <span className="ww-overline">MAST INFORMATION</span>
             <h2>测风塔基本信息</h2>
             <p>已根据文件自动填写。需要调整时可直接修改；空白项可按需补充。</p>
           </div>

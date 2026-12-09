@@ -119,7 +119,6 @@ export default function CalculationPanel({
     <section className="ww-panel ww-calculation-panel">
       <div className="ww-section-heading">
         <div>
-          <span className="ww-overline">ENGINE · SOURCE & METHOD</span>
           <h2>开始分析</h2>
           <p>已自动使用当前测风塔导入的数据，常规分析无需额外配置。</p>
         </div>
@@ -308,9 +307,7 @@ export default function CalculationPanel({
               </span>
             </label>
           ))}
-          {!means(qc).length && (
-            <p>选择已解析的质控文件后，在这里确认切变层。</p>
-          )}
+          {!means(qc).length && <p>选择质控文件后确认切变层。</p>}
         </fieldset>
       </details>
       {error && (

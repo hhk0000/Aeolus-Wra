@@ -34,7 +34,6 @@ export default function AnalysisSetup({
       <section className="ww-panel ww-analysis-year">
         <div className="ww-section-heading">
           <div>
-            <span className="ww-overline">ANALYSIS YEAR</span>
             <h2>分析时段与轮毂高度</h2>
             <p>
               默认采用结果文件的实际起止时间与最高风速层；有特殊要求可直接修改。
@@ -79,7 +78,7 @@ export default function AnalysisSetup({
             </p>
           )}
         <p className="ww-inline-note">
-          统一采用左闭右开区间，例如2024-07-01至2025-07-01。长期参考沿用这里的分析年，不自动切换自然年。
+          分析年采用左闭右开区间，长期参考沿用该区间。
         </p>
       </section>
       <details className="ww-panel ww-qc-scope">

@@ -391,7 +391,6 @@ export default function ChannelMapper({
     <section className="ww-mapper">
       <div className="ww-section-heading">
         <div>
-          <span className="ww-overline">CHANNEL MAPPING</span>
           <h2>确认通道与时间</h2>
           <p>关键字用于建议，实际计算采用你确认的映射和单位。</p>
         </div>

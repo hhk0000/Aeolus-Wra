@@ -2,7 +2,12 @@ import { useState, type MouseEvent } from "react";
 import "./energyResultTable.css";
 
 import {
+  curtailedEnergy,
   groupStatus,
+  groupTurbines,
+  netEnergy,
+  summarizeEnergy,
+  turbineSize,
   hasCurrentEnergyCoordinates,
   type EnergyFile,
   type EnergySettings,
@@ -144,9 +149,11 @@ export default function EnergyResultTable({
     (a, b) => b.energy - a.energy,
   );
   const status = (row: Turbine) => groupStatus(row.id, settings, kmz, match);
-  const selected = allRows.filter((row) => status(row) === "primary");
-  const reserve = allRows.filter((row) => status(row) === "backup");
-  const excluded = allRows.filter((row) => status(row) === "exclude");
+  const {
+    primary: selected,
+    backup: reserve,
+    exclude: excluded,
+  } = groupTurbines(allRows, settings, kmz, match);
   const unmatched = new Set(match?.unmatched_ids ?? []);
 
   function setStatus(row: Turbine, group: Status) {
@@ -208,39 +215,11 @@ export default function EnergyResultTable({
     });
   }
 
-  function size(row: Turbine) {
-    return {
-      capacity: overrides[row.index]?.capacity ?? row.capacity ?? undefined,
-      diameter: overrides[row.index]?.diameter ?? row.diameter ?? undefined,
-    };
-  }
-
-  function net(row: Turbine) {
-    return factor === undefined ? undefined : row.energy * (factor / 100);
-  }
-
-  function final(row: Turbine) {
-    const value = net(row);
-    return value === undefined
-      ? undefined
-      : value * (limited ? 1 - percent / 100 : 1);
-  }
-
-  const sum = (getter: (r: Turbine) => number | undefined) =>
-    selected.reduce((n, r) => n + (getter(r) ?? 0), 0);
-  const capacity =
-    selected.length > 0 && selected.every((row) => size(row).capacity)
-      ? sum((r) => size(r).capacity)
-      : 0;
-  const wakes = selected.flatMap((r) => (r.wake == null ? [] : [r.wake]));
-  const avgHours =
-    capacity > 0 && factor !== undefined ? sum(final) / capacity : undefined;
-  const avgWake = wakes.length
-    ? wakes.reduce((n, w) => n + w, 0) / wakes.length
-    : undefined;
-  const totalFinal = factor === undefined ? undefined : sum(final);
-  const totalNet = factor === undefined ? undefined : sum(net);
-  const totalEnergy = sum((row) => row.energy);
+  const size = (row: Turbine) => turbineSize(row, overrides);
+  const net = (row: Turbine) => netEnergy(row, factor);
+  const final = (row: Turbine) => curtailedEnergy(row, factor, settings);
+  const { capacity, avgHours, avgWake, totalFinal, totalNet, totalEnergy } =
+    summarizeEnergy(selected, settings, factor);
 
   const coordinateTag =
     file?.coordinate_system === "CGCS2000_3deg"

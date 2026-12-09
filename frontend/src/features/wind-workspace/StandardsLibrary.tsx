@@ -27,7 +27,6 @@ export function StandardsLibrary() {
     <div className="ww-workspace">
       <div className="ww-section-heading">
         <div>
-          <span className="ww-overline">STANDARDS & METHODS</span>
           <h2>规范与算法依据</h2>
           <p>
             国家标准优先，行业规范补充，企业方法单独标识。在线状态核验日期：
@@ -140,7 +139,6 @@ export function ReviewWorkspace({
     <div className="ww-workspace">
       <div className="ww-section-heading">
         <div>
-          <span className="ww-overline">REVIEW & TRACEABILITY</span>
           <h2>计算条件与成果核查</h2>
           <p>展示真实运行中的缺项、警示和版本；不自动替代项目审查结论。</p>
         </div>
@@ -188,9 +186,7 @@ export function ReviewWorkspace({
       {!runs.length && (
         <div className="ww-panel ww-simple-empty">
           <h3>还没有运行记录</h3>
-          <p>
-            在分析配置中解析数据并执行计算后，这里会显示本次运行的核查信息。
-          </p>
+          <p>完成分析计算后可查看核查结果。</p>
         </div>
       )}
       {runs.flatMap((r) =>

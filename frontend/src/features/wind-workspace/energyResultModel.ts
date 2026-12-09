@@ -73,6 +73,83 @@ export function groupStatus(
   return kmz ? "exclude" : "primary";
 }
 
+export function groupTurbines(
+  rows: readonly Turbine[],
+  settings: EnergySettings,
+  kmz?: KMZFile,
+  match?: KMZMatch,
+) {
+  const groups: Record<Status, Turbine[]> = {
+    primary: [],
+    backup: [],
+    exclude: [],
+  };
+  for (const row of rows) {
+    groups[groupStatus(row.id, settings, kmz, match)].push(row);
+  }
+  return groups;
+}
+
+export function turbineSize(
+  row: Turbine,
+  overrides: Record<number, ModelSize>,
+) {
+  return {
+    capacity: overrides[row.index]?.capacity ?? row.capacity ?? undefined,
+    diameter: overrides[row.index]?.diameter ?? row.diameter ?? undefined,
+  };
+}
+
+export function netEnergy(row: Turbine, factor?: number) {
+  return factor === undefined ? undefined : row.energy * (factor / 100);
+}
+
+export function curtailedEnergy(
+  row: Turbine,
+  factor: number | undefined,
+  settings: EnergySettings,
+) {
+  const net = netEnergy(row, factor);
+  const retention = settings.consider_curtailment
+    ? 1 - (settings.curtailment_percent ?? 7) / 100
+    : 1;
+  return net === undefined ? undefined : net * retention;
+}
+
+export function summarizeEnergy(
+  primary: readonly Turbine[],
+  settings: EnergySettings,
+  factor?: number,
+) {
+  const size = (row: Turbine) =>
+    turbineSize(row, settings.model_overrides ?? {});
+  const sum = (get: (row: Turbine) => number | undefined) =>
+    primary.reduce((total, row) => total + (get(row) ?? 0), 0);
+  const capacity = primary.every((row) => size(row).capacity)
+    ? sum((row) => size(row).capacity)
+    : 0;
+  const wakes = primary.flatMap((row) => (row.wake == null ? [] : [row.wake]));
+  const totalNet =
+    factor === undefined ? undefined : sum((row) => netEnergy(row, factor));
+  const totalFinal =
+    factor === undefined
+      ? undefined
+      : sum((row) => curtailedEnergy(row, factor, settings));
+  return {
+    capacity,
+    avgHours:
+      capacity > 0 && totalFinal !== undefined
+        ? totalFinal / capacity
+        : undefined,
+    avgWake: wakes.length
+      ? wakes.reduce((total, wake) => total + wake, 0) / wakes.length
+      : undefined,
+    totalFinal,
+    totalNet,
+    totalEnergy: sum((row) => row.energy),
+  };
+}
+
 export function energyConfig(
   file: EnergyFile,
   settings: EnergySettings,

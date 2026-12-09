@@ -110,9 +110,10 @@ export function createArchivedProject(body: {
   });
 }
 
-export function getArchivedProject(projectId: string) {
+export function getArchivedProject(projectId: string, signal?: AbortSignal) {
   return requestJson<ArchivedProject>(
     "/projects/" + encodeURIComponent(projectId),
+    { signal },
   );
 }
 

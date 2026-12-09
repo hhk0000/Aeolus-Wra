@@ -10,7 +10,7 @@ import {
   type ReportHistoryItem,
 } from "./projectArchiveApi";
 
-export type HomeView = "active" | "archived" | "history";
+import type { HomeView } from "../../app/navigation";
 
 const SLOT_LABELS: Record<string, string> = {
   source: "中尺度测风数据",
@@ -58,6 +58,7 @@ export default function ProjectArchiveCenter({
   selectedId,
   reportHistory,
   reportHistoryTotal,
+  reportCount,
   historyLoading,
   reportTypes,
   onOpenProject,
@@ -79,6 +80,7 @@ export default function ProjectArchiveCenter({
   selectedId: string;
   reportHistory: ReportHistoryItem[];
   reportHistoryTotal: number;
+  reportCount: number;
   historyLoading: boolean;
   reportTypes: readonly string[];
   onOpenProject: (project: ArchivedProject, page: number) => void;
@@ -104,6 +106,7 @@ export default function ProjectArchiveCenter({
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
   const filesDialog = useRef<HTMLDialogElement>(null);
+  const filesRequest = useRef<AbortController | null>(null);
   const [filesTarget, setFilesTarget] = useState<ArchivedProject | null>(null);
   const [filesDetail, setFilesDetail] = useState<ArchivedProject | null>(null);
   const [filesLoading, setFilesLoading] = useState(false);
@@ -183,17 +186,22 @@ export default function ProjectArchiveCenter({
   }, [homeView, historyQuery, historyType, onRefreshHistory]);
 
   async function openFilesModal(project: ArchivedProject) {
+    filesRequest.current?.abort();
+    const request = new AbortController();
+    filesRequest.current = request;
     setFilesTarget(project);
     setFilesDetail(null);
     setFilesLoading(true);
     filesDialog.current?.showModal();
     try {
-      const detail = await getArchivedProject(project.id);
-      setFilesDetail(detail);
+      const detail = await getArchivedProject(project.id, request.signal);
+      if (!request.signal.aborted) setFilesDetail(detail);
     } catch (cause) {
-      onNotice((cause as Error).message || "无法加载项目资料。");
+      if (!request.signal.aborted) {
+        onNotice((cause as Error).message || "无法加载项目资料。");
+      }
     } finally {
-      setFilesLoading(false);
+      if (!request.signal.aborted) setFilesLoading(false);
     }
   }
 
@@ -208,7 +216,7 @@ export default function ProjectArchiveCenter({
         latestReportUrl(projectId),
         fallbackName,
       );
-      if (saved) onNotice(`已下载最新报告：${saved}`);
+      if (saved) onNotice("已下载最新报告。");
     } catch (cause) {
       onNotice((cause as Error).message || "下载报告失败。");
     } finally {
@@ -247,7 +255,6 @@ export default function ProjectArchiveCenter({
         >
           <span className="pac-stat-label">进行中的项目</span>
           <strong className="pac-stat-value">{activeProjects.length}</strong>
-          <span className="pac-stat-hint">按最近活跃排序</span>
         </button>
 
         <button
@@ -256,9 +263,8 @@ export default function ProjectArchiveCenter({
           aria-pressed={homeView === "archived"}
           onClick={() => onChangeHomeView("archived")}
         >
-          <span className="pac-stat-label">历史项目</span>
+          <span className="pac-stat-label">归档项目</span>
           <strong className="pac-stat-value">{archivedProjects.length}</strong>
-          <span className="pac-stat-hint">已归档 · 列表查看 →</span>
         </button>
 
         <button
@@ -268,8 +274,7 @@ export default function ProjectArchiveCenter({
           onClick={() => onChangeHomeView("history")}
         >
           <span className="pac-stat-label">历史记录</span>
-          <strong className="pac-stat-value">{reportHistoryTotal}</strong>
-          <span className="pac-stat-hint">报告生成流水 →</span>
+          <strong className="pac-stat-value">{reportCount}</strong>
         </button>
       </div>
 
@@ -280,15 +285,12 @@ export default function ProjectArchiveCenter({
               <h2>
                 进行中的项目 <span>{visibleActive.length}</span>
               </h2>
-              <span className="pac-section-sub">
-                仅展示当前推进中的活跃项目；完成后可归档至「历史项目」
-              </span>
             </div>
             {activeProjects.length > 6 && (
               <label className="search">
                 <input
                   aria-label="筛选进行中的项目"
-                  placeholder="快速筛选名称或地区"
+                  placeholder="筛选名称或地区"
                   value={activeQuery}
                   onChange={(e) => setActiveQuery(e.target.value)}
                 />
@@ -300,10 +302,8 @@ export default function ProjectArchiveCenter({
             <div className="pac-empty">
               <p>
                 {activeQuery.trim()
-                  ? "未找到匹配的进行中项目。"
-                  : archivedProjects.length > 0
-                    ? "当前没有进行中的项目，所有项目已归档至「历史项目」。"
-                    : "还没有创建项目，点击右上角「新建项目」开始风资源分析。"}
+                  ? "未找到匹配的进行中项目"
+                  : "暂无进行中项目"}
               </p>
               <div className="pac-empty-actions">
                 <button
@@ -319,7 +319,7 @@ export default function ProjectArchiveCenter({
                     className="ww-button"
                     onClick={() => onChangeHomeView("archived")}
                   >
-                    查看历史项目（{archivedProjects.length}）
+                    查看归档项目（{archivedProjects.length}）
                   </button>
                 )}
               </div>
@@ -363,7 +363,7 @@ export default function ProjectArchiveCenter({
                               onArchiveProject(p);
                             }}
                           >
-                            归档至历史项目
+                            归档项目
                           </button>
                           {reportTypes
                             .filter((choice) => choice !== p.type)
@@ -425,25 +425,6 @@ export default function ProjectArchiveCenter({
                       >
                         进入项目
                       </button>
-                      {latest && (
-                        <button
-                          type="button"
-                          className="ww-button"
-                          disabled={downloadingId === `card-${p.id}`}
-                          title={`下载最新归档报告：${latest.filename}`}
-                          onClick={() =>
-                            void handleDownloadLatest(
-                              p.id,
-                              latest.filename,
-                              `card-${p.id}`,
-                            )
-                          }
-                        >
-                          {downloadingId === `card-${p.id}`
-                            ? "下载中…"
-                            : "下载最新报告"}
-                        </button>
-                      )}
                       <button
                         type="button"
                         className="ww-button"
@@ -454,7 +435,7 @@ export default function ProjectArchiveCenter({
                       <button
                         type="button"
                         className="ww-button pac-archive-btn"
-                        title="移入历史项目列表"
+                        title="移入归档项目列表"
                         onClick={() => onArchiveProject(p)}
                       >
                         归档
@@ -469,7 +450,7 @@ export default function ProjectArchiveCenter({
       )}
 
       {homeView === "archived" && (
-        <section className="home-paper pac-paper" aria-label="历史项目列表">
+        <section className="home-paper pac-paper" aria-label="归档项目列表">
           <div className="pac-section-head">
             <div className="pac-section-title">
               <button
@@ -480,7 +461,7 @@ export default function ProjectArchiveCenter({
                 ← 返回进行中
               </button>
               <h2>
-                历史项目 <span>{visibleArchived.length}</span>
+                归档项目 <span>{visibleArchived.length}</span>
               </h2>
             </div>
             <div className="home-controls">
@@ -499,7 +480,7 @@ export default function ProjectArchiveCenter({
               </div>
               <label className="search">
                 <input
-                  aria-label="搜索历史项目"
+                  aria-label="搜索归档项目"
                   placeholder="搜索项目名称或地区"
                   value={archivedQuery}
                   onChange={(e) => setArchivedQuery(e.target.value)}
@@ -512,8 +493,8 @@ export default function ProjectArchiveCenter({
             <div className="pac-empty">
               <p>
                 {archivedQuery.trim() || archivedType !== "全部"
-                  ? "未找到匹配的历史项目。"
-                  : "暂无已归档的历史项目。在「进行中的项目」点击「归档」后，项目会收进这里。"}
+                  ? "未找到匹配的历史项目"
+                  : "暂无历史项目"}
               </p>
             </div>
           ) : (
@@ -555,7 +536,12 @@ export default function ProjectArchiveCenter({
                   </div>
                 </div>
               )}
-              <div className="pac-table-wrap">
+              <div
+                className="pac-table-wrap"
+                role="region"
+                aria-label="归档项目表格"
+                tabIndex={0}
+              >
                 <table className="ww-result-table pac-table is-archived">
                   <thead>
                     <tr>
@@ -563,7 +549,7 @@ export default function ProjectArchiveCenter({
                         <input
                           ref={selectAllRef}
                           type="checkbox"
-                          aria-label="全选当前列表历史项目"
+                          aria-label="全选当前列表归档项目"
                           checked={allVisibleChecked}
                           onChange={toggleAllVisible}
                         />
@@ -595,7 +581,7 @@ export default function ProjectArchiveCenter({
                           <td className="pac-col-check">
                             <input
                               type="checkbox"
-                              aria-label={`选择历史项目 ${p.name}`}
+                              aria-label={`选择归档项目 ${p.name}`}
                               checked={isChecked}
                               onChange={() => toggleOne(p.id)}
                             />
@@ -631,25 +617,6 @@ export default function ProjectArchiveCenter({
                               >
                                 进入
                               </button>
-                              {latest && (
-                                <button
-                                  type="button"
-                                  className="pac-action-btn"
-                                  disabled={downloadingId === `arch-${p.id}`}
-                                  title={latest.filename}
-                                  onClick={() =>
-                                    void handleDownloadLatest(
-                                      p.id,
-                                      latest.filename,
-                                      `arch-${p.id}`,
-                                    )
-                                  }
-                                >
-                                  {downloadingId === `arch-${p.id}`
-                                    ? "下载中"
-                                    : "最新报告"}
-                                </button>
-                              )}
                               <button
                                 type="button"
                                 className="pac-action-btn"
@@ -699,9 +666,6 @@ export default function ProjectArchiveCenter({
               <h2>
                 历史记录 <span>{reportHistoryTotal}</span>
               </h2>
-              <span className="pac-section-sub">
-                记录平台生成过的全部项目报告（归档仅保留各项目最新 1 份文件）
-              </span>
             </div>
             <div className="home-controls">
               <div className="segments">
@@ -736,12 +700,17 @@ export default function ProjectArchiveCenter({
             <div className="pac-empty">
               <p>
                 {historyQuery.trim() || historyType !== "全部"
-                  ? "未找到匹配的报告生成记录。"
-                  : "尚无报告生成记录。在项目中生成 Word 评估报告后，会自动在此留存生成记录。"}
+                  ? "未找到匹配的报告记录"
+                  : "暂无报告记录"}
               </p>
             </div>
           ) : (
-            <div className="pac-table-wrap">
+            <div
+              className="pac-table-wrap"
+              role="region"
+              aria-label="报告历史记录表格"
+              tabIndex={0}
+            >
               <table className="ww-result-table pac-table is-history">
                 <thead>
                   <tr>
@@ -858,6 +827,8 @@ export default function ProjectArchiveCenter({
         className="modal pac-files-dialog"
         aria-labelledby="pac-files-title"
         onClose={() => {
+          if (filesDialog.current?.open) return;
+          filesRequest.current?.abort();
           setFilesTarget(null);
           setFilesDetail(null);
         }}

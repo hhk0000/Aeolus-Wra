@@ -1,0 +1,225 @@
+import { type ArchivedReport, assessmentFiles } from "../assessmentHistory";
+import { type CustomEnergyLoss } from "../energySensitivity";
+import {
+  type EnergyFile,
+  type EnergySettings,
+  type KMZFile,
+  type KMZMatch,
+} from "../energyResultModel";
+import { type WeibullMethod } from "../weibullMethods";
+
+export type Source = {
+  id: string;
+  name: string;
+  height: number;
+  first: string;
+  last: string;
+  coordinates: { lat?: number; lon?: number };
+  coordinates_source?: "metadata" | "filename" | null;
+  coverage_error?: string | null;
+  rolling_window?: boolean;
+  calculation_version?: number;
+  year_periods?: [string, string][];
+  window_start?: string;
+  window_end?: string;
+  start_year?: number;
+  end_year?: number;
+  window_years?: number;
+  year_coverage?: {
+    year: number;
+    valid_count: number;
+    expected_count: number;
+  }[];
+  interval_minutes?: number;
+  density_period?: number | null;
+  year?: number;
+  mean_speed?: number;
+  annual?: number[];
+  deviation?: number;
+  density_by_year?: Record<string, number>;
+  density_constant?: number | null;
+  temperature_by_year?: Record<string, number>;
+  temperature_period?: number | null;
+};
+
+export type Assessment = {
+  source?: Source;
+  energy?: EnergyFile;
+  energySettings?: EnergySettings;
+  energyKMZ?: KMZFile;
+  energyMatch?: KMZMatch;
+  pressure?: { id: string; name: string };
+  pressureStation?: number;
+  place?: string;
+  pressureOverride?: string;
+  thunderstormSource?: Source;
+  thunderstormYear?: number;
+  multiplier: string;
+  manualMultiplier?: boolean;
+  customMultiplier?: boolean;
+  density: string;
+  densityReferenceHeight?: string;
+  windShear?: string;
+  hubHeight?: string;
+  hubDensity?: string;
+  meanTemperature?: string;
+  factor: string;
+  reductions?: Record<string, string>;
+  energyLosses?: Record<string, string>;
+  customEnergyLosses?: CustomEnergyLoss[];
+  lat: string;
+  lon: string;
+  alt: string;
+  runId?: string;
+  lastRunId?: string;
+  runFiles?: ReturnType<typeof assessmentFiles>;
+  reports?: ArchivedReport[];
+  hasAnalyzed?: boolean;
+  weibullMethod?: WeibullMethod;
+  analysisYear?: number;
+};
+
+export type PressureStation = {
+  name: string;
+  province?: string;
+  level?: "county" | "city" | "province";
+  manual?: boolean;
+  pressure: number;
+};
+
+export type PressureLibrary = {
+  id: string;
+  name: string;
+  stations: PressureStation[];
+};
+
+export const pressureLevels = {
+  county: "区县匹配",
+  city: "市级匹配",
+  province: "省级参考站",
+};
+
+export function identifiedDensity(
+  source: Source | undefined,
+  year: number | undefined,
+  combined: boolean,
+) {
+  return (
+    (combined
+      ? source?.density_period
+      : year === undefined
+        ? undefined
+        : source?.density_by_year?.[year]) ??
+    source?.density_period ??
+    source?.density_constant ??
+    undefined
+  );
+}
+
+export type Result = {
+  calculation_version?: number;
+  year: number;
+  height: number;
+  hub_height_m?: number;
+  density_adjustment?: {
+    source_height_m: number;
+    hub_height_m: number;
+    source_density: number;
+    hub_density: number;
+  } | null;
+  power_density_grade?: {
+    grade: string | null;
+    method?: "height_extrapolation";
+    height_m?: number | null;
+    power_density?: number | null;
+    manual_review?: boolean;
+    threshold_heights_m?: number[];
+  };
+  interval_minutes?: number;
+  monthly_roses?: Record<
+    "frequency" | "energy_frequency",
+    Record<string, unknown>[][]
+  >;
+  window_years?: number;
+  analysis_start_year?: number;
+  analysis_start_date?: string;
+  analysis_end_exclusive?: string;
+  analysis_end_year?: number;
+  extreme?: {
+    station: (PressureStation & { library: string }) | null;
+    mean_speed: number;
+    mean_speed_used?: number;
+    density: number;
+    multiplier: number;
+    site_speed: number;
+    multiplier_standard: number;
+    pressure_standard: number | null;
+    pressure_site?: number | null;
+    adopted: number | null;
+    adopted_method?: string | null;
+    thunderstorm?: {
+      year: number;
+      height: number;
+      sample_size: number;
+      site_speed: number;
+      standard_speed: number;
+    } | null;
+  };
+  tables?: Record<
+    string,
+    {
+      headers: string[];
+      rows: string[][];
+      summary_rows?: number;
+    }
+  >;
+  charts: {
+    title: string;
+    image?: string;
+    plot?: string;
+    rows?: Record<string, unknown>[];
+    fields?: string[];
+    energy?: boolean;
+    fit?: Record<string, unknown>;
+  }[];
+  weibull_charts?: Partial<Record<WeibullMethod, Result["charts"][number]>>;
+};
+
+export type Template = { id: string; version: string; title: string };
+
+export const REQUIRED_CALCULATION_VERSION = 11;
+export const tabs = ["数据资料", "长期分析", "风资源分析", "发电量分析"];
+export const [DATA, LONG_TERM, WIND, ENERGY] = [0, 1, 2, 3];
+export const titles = [
+  "风速和风功率密度月变化图",
+  "风速和风功率密度日变化图",
+  "风速和风能频率图",
+  "风向频率玫瑰图",
+  "风能频率玫瑰图",
+  "威布尔分布图",
+  "五十年极大风速",
+];
+export const shortTitles = Object.fromEntries(
+  titles.map((title, index) => [
+    title,
+    [
+      "风速与功率密度月变化",
+      "风速与功率密度日变化",
+      "风速与风能频率",
+      "风向频率玫瑰图",
+      "风能频率玫瑰图",
+      "威布尔分布",
+      "五十年极大风速",
+    ][index],
+  ]),
+);
+
+export const initial: Assessment = {
+  density: "",
+  windShear: "",
+  multiplier: "5",
+  factor: "75.00",
+  lat: "",
+  lon: "",
+  alt: "",
+};

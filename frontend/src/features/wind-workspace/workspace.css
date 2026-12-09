@@ -104,13 +104,6 @@
   margin-bottom: 20px;
   min-width: 0;
 }
-.ww-overline {
-  display: block;
-  color: var(--ui-muted-soft);
-  font-size: 9px;
-  letter-spacing: 1.8px;
-  margin-bottom: 10px;
-}
 .ww-section-heading {
   display: flex;
   align-items: center;

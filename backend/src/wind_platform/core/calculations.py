@@ -11,6 +11,8 @@ class CalculationError(ValueError):
 
 
 def numbers(values) -> np.ndarray:
+    if isinstance(values, np.ndarray) and np.issubdtype(values.dtype, np.number):
+        return values.astype(np.float64, copy=False)
     return np.array([np.nan if x is None else float(x) for x in values], dtype=float)
 
 
@@ -130,6 +132,14 @@ def sector_index(degrees: float, sectors: int = 16) -> int:
     return int(math.floor(((degrees % 360) + width / 2) / width)) % sectors
 
 
+def sector_indices(degrees, sectors: int = 16) -> np.ndarray:
+    values = numbers(degrees)
+    if sectors < 1 or not (np.isfinite(values) & (values >= 0) & (values <= 360)).all():
+        raise CalculationError("风向需在0至360度内，扇区数须为正。")
+    width = 360 / sectors
+    return np.floor((np.mod(values, 360.0) + width / 2) / width).astype(int) % sectors
+
+
 def circular_mean(degrees) -> float | None:
     arr = numbers(degrees)
     arr = arr[np.isfinite(arr)]
@@ -158,19 +168,23 @@ def rose(speed, direction, sectors=16, calm_threshold=0.5) -> dict:
     if not n:
         raise CalculationError("没有同期有效风速风向。")
     calm = v < calm_threshold
-    indices = np.array([sector_index(x, sectors) for x in d])
-    energy = float(np.sum(v**3))
+    indices = sector_indices(d, sectors)
+    power = v**3
+    energy = float(np.sum(power))
+    active = indices[~calm]
+    counts = np.bincount(active, minlength=sectors)
+    # Sum in each sector using the original pairwise reduction to bound rounding drift.
+    energy_by_sector = [power[~calm & (indices == j)].sum() for j in range(sectors)]
     rows = []
     for j in range(sectors):
-        mask = (indices == j) & ~calm
         rows.append(
             {
                 "sector": j,
                 "label": COMPASS[j] if sectors == 16 else f"{j * 360 / sectors:g}°",
                 "degrees": j * 360 / sectors,
-                "count": int(mask.sum()),
-                "frequency": float(mask.sum() / n * 100),
-                "energy_frequency": float(np.sum(v[mask] ** 3) / energy * 100) if energy else None,
+                "count": int(counts[j]),
+                "frequency": float(counts[j] / n * 100),
+                "energy_frequency": float(energy_by_sector[j] / energy * 100) if energy else None,
             }
         )
     return {
@@ -178,7 +192,7 @@ def rose(speed, direction, sectors=16, calm_threshold=0.5) -> dict:
         "paired_count": n,
         "unpaired_count": len(valid) - n,
         "calm_frequency": float(calm.sum() / n * 100),
-        "calm_energy_frequency": float(np.sum(v[calm] ** 3) / energy * 100) if energy else None,
+        "calm_energy_frequency": float(np.sum(power[calm]) / energy * 100) if energy else None,
         "calm_threshold": calm_threshold,
         "note": "扇区频率加静风频率为100%；风向平均使用圆周均值。",
     }
@@ -232,20 +246,25 @@ def conditional_sector_offsets(
         raise CalculationError("象限订正输入必须同期，风速组距须为正。")
     valid = np.isfinite(y) & np.isfinite(x) & np.isfinite(d)
     y, x, d = y[valid], x[valid], d[valid]
-    sectors = np.array([sector_index(v) for v in d])
+    sectors = sector_indices(d)
+    counts = np.bincount(sectors, minlength=len(COMPASS))
     rows = []
-    for sector in sorted(set(sectors)):
+    for sector in np.flatnonzero(counts):
         mask = sectors == sector
         xx, yy = x[mask], y[mask]
-        if len(xx) < minimum_samples:
+        if counts[sector] < minimum_samples:
             raise CalculationError(
                 f"{COMPASS[sector]}扇区同期样本不足{minimum_samples}对，不能自动确定订正曲线。"
             )
         groups = np.floor(yy / resolution + 0.5).astype(int)
         # Each point: conditional mean of reference x for a mast-speed group, actual mast y mean.
+        order = np.argsort(groups, kind="stable")
+        boundaries = np.flatnonzero(np.diff(groups[order])) + 1
         points = sorted(
-            (float(xx[groups == group].mean()), float(yy[groups == group].mean()))
-            for group in set(groups)
+            (float(group_x.mean()), float(group_y.mean()))
+            for group_x, group_y in zip(
+                np.split(xx[order], boundaries), np.split(yy[order], boundaries), strict=True
+            )
         )
         if len(points) < 3 or any(
             b[0] - a[0] <= 1e-10 for a, b in zip(points, points[1:], strict=False)

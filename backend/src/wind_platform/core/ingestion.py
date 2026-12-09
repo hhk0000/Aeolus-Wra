@@ -104,6 +104,8 @@ def split_line(line: str, delimiter: str) -> list[str]:
     sep = {"tab": "\t", "comma": ",", "semicolon": ";"}.get(delimiter)
     if sep is None:
         raise CalculationError("不支持的分隔符。")
+    if line and '"' not in line and "\n" not in line and "\r" not in line:
+        return line.split(sep)
     return next(csv.reader([line], delimiter=sep))
 
 
@@ -407,7 +409,9 @@ def preview(
     }
 
 
-def parse_timestamp(text: str, timezone: str, format_: str) -> datetime:
+def parse_timestamp(
+    text: str, timezone: str, format_: str, zone: ZoneInfo | None = None
+) -> datetime:
     if timezone not in {"UTC", "Asia/Shanghai", "Etc/GMT-8"}:
         raise CalculationError("首版支持UTC、北京时间历史时区或固定UTC+8，请先转换其他时间基准。")
     if format_ != "auto":
@@ -419,9 +423,10 @@ def parse_timestamp(text: str, timezone: str, format_: str) -> datetime:
             raise CalculationError(
                 "时间格式未识别；请填写Python strptime时间格式，不猜测月/日顺序。"
             ) from exc
+    zone = zone if zone is not None else ZoneInfo(timezone)
     if value.tzinfo is None:
-        value = value.replace(tzinfo=ZoneInfo(timezone))
-    elif value.utcoffset() != value.astimezone(ZoneInfo(timezone)).utcoffset():
+        value = value.replace(tzinfo=zone)
+    elif value.utcoffset() != value.astimezone(zone).utcoffset():
         raise CalculationError("文件时间戳的UTC偏移与所选时间基准不一致。")
     return value.astimezone(UTC)
 
@@ -454,6 +459,11 @@ def parse_dataset(content: bytes, options: ParseOptions) -> dict:
     timestamps, values = [], [[] for _ in options.channels]
     missing = {x.casefold().strip() for x in options.missing_values}
     interval = timedelta(minutes=options.interval_minutes)
+    zone = (
+        ZoneInfo(options.timezone)
+        if options.timezone in {"UTC", "Asia/Shanghai", "Etc/GMT-8"}
+        else None
+    )
     previous = None
     for row_no, line in enumerate(lines[options.data_line - 1 :], options.data_line):
         if not line.strip():
@@ -467,7 +477,7 @@ def parse_dataset(content: bytes, options: ParseOptions) -> dict:
         if options.time_column is not None:
             stamp_text += " " + cells[options.time_column].strip()
         try:
-            stamp = parse_timestamp(stamp_text, options.timezone, options.timestamp_format)
+            stamp = parse_timestamp(stamp_text, options.timezone, options.timestamp_format, zone)
         except ValueError as exc:
             raise CalculationError(f"第{row_no}行时间错误：{exc}") from exc
         if options.timestamp_position == "end":

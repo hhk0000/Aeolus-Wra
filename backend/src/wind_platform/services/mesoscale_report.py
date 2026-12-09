@@ -1099,7 +1099,7 @@ def build(
     elif window_years == 1:
         selection_note = "仅有一个达标自然年，直接采用"
     elif analysis_year is not None:
-        selection_note = f"手动选择分析年，系统推荐年份为{recommended_year}年"
+        selection_note = "经综合比选确定"
     elif abs(deviation) <= 0.02 + 1e-12:
         selection_note = "平风年中偏差最小"
     else:
@@ -1529,11 +1529,14 @@ def build(
     fields["上传表，现有数据为版式示例"] = ""
     fields.update(location or {})
     reviewed_marks = {}
-    now = datetime.now()
+    now = exported_at or datetime.now()
     review_required = window_years >= 5 and now.year - recommended_year >= 5
+    if report_summary is not None:
+        report_summary["representative_year_needs_review"] = (
+            analysis_year is None and review_required
+        )
     if updated_template_layout:
-        publication_date = exported_at or now
-        fields["出版日期"] = f"{publication_date.year}年{publication_date.month}月"
+        fields["出版日期"] = f"{now.year}年{now.month}月"
     if reviewed_layout:
         metadata, _ = source_coordinates(preamble, source_name)
         automatic_location = {"lat", "lon"} <= metadata.keys()
@@ -1576,7 +1579,7 @@ def build(
         )
         reviewed_marks["轮毂高度"] = hub_height_m is not None
         if not short_window:
-            reviewed_marks["代表年份"] = analysis_year is not None or review_required
+            reviewed_marks["代表年份"] = not updated_template_layout and analysis_year is not None
     if figure_review_layout:
         reviewed_marks["风切变指数"] = False
         if wind_shear_exponent is not None:
@@ -1609,7 +1612,7 @@ def build(
         f"{'平均风速' if combined else '年平均风速'}保留两位小数后为 "
         f"{extreme['mean_speed_used']:.2f} m/s，乘以 {extreme_multiplier:g}，"
         f"场址密度下估算风速为 {extreme['site_speed']:.2f} m/s。"
-        f"分析配置采用空气密度 {rho:.3f} kg/m³，折算至标准空气密度后为 "
+        f"场址空气密度取 {rho:.3f} kg/m³，折算至标准空气密度后为 "
         f"{extreme['multiplier_standard']:.2f} m/s。"
     )
     methods = ["平均风速倍数法"]
@@ -1743,6 +1746,15 @@ def build(
     def replace(para):
         runs = para.runs
         txt = "".join(r.text for r in runs)
+        if not updated_template_layout:
+            for old, wording in (
+                ("本次分析配置采用的空气密度", "场址空气密度"),
+                ("分析配置空气密度", "场址空气密度"),
+                ("采用手填空气密度", "空气密度为"),
+            ):
+                if old in txt:
+                    approved_assessment_template.replace_wording(para._p, old, wording)
+                    txt = para.text
         if (
             updated_template_layout
             and txt.startswith(("（2）五日雷暴法", "（3）五日雷暴法"))
@@ -1803,7 +1815,6 @@ def build(
                 para,
                 year == recommended_year,
                 review_required,
-                analysis_year is None and review_required,
                 abs(deviation) <= 0.02 + 1e-12,
                 selected_newer=year > recommended_year,
             )
@@ -2034,7 +2045,6 @@ def build(
                     not updated_template_layout
                     or value == m[0]
                     or m[1] in {"中尺度纬度", "中尺度经度", "中尺度点位海拔", "风压地区"}
-                    or (m[1] == "代表年份" and analysis_year is None and review_required)
                 )
             ):
                 bound.font.color.rgb = RGBColor.from_string("000000")
@@ -2063,16 +2073,6 @@ def build(
 
     for para in doc.paragraphs:
         replace(para)
-    if updated_template_layout and analysis_year is None and review_required:
-        paragraphs = doc.paragraphs
-        if not any("代表年待人工复核" in para.text for para in paragraphs):
-            target = next(
-                (para for para in paragraphs if para.text.startswith("分析期为")),
-                None,
-            )
-            if target is not None:
-                note = target.add_run("自动推荐代表年距报告编制年份已满 5 年，代表年待人工复核。")
-                note.font.highlight_color = WD_COLOR_INDEX.YELLOW
     for section in doc.sections:
         for para in section.header.paragraphs:
             replace(para)

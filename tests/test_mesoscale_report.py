@@ -36,6 +36,19 @@ from wind_platform.services.pressure_location import match_pressure
 from wind_platform.services.report_catalog import RENDERERS, release
 
 
+def assert_clean_assessment_wording(doc):
+    paragraphs = doc.element.body.xpath(".//w:p")
+    for paragraph in paragraphs:
+        wording = "".join(paragraph.xpath(".//w:t/text()"))
+        assert (
+            search(
+                r"人工|待人工|手填|手动|自动推荐|系统推荐|自动识别|自动生成|分析配置",
+                wording,
+            )
+            is None
+        ), wording
+
+
 @pytest.mark.parametrize(
     ("peak", "step"),
     [(0, 10), (85, 10), (100, 10), (100.01, 20), (300, 30), (1000, 100), (1001, 110)],
@@ -106,6 +119,7 @@ def test_assessment_library_exposes_only_updated_template(tmp_path):
     current = client.get(f"{base}/mesoscale/1.3.7/source")
     assert current.status_code == 200
     doc = Document(BytesIO(current.content))
+    assert_clean_assessment_wording(doc)
     certificate = next(
         shape for shape in doc.inline_shapes if shape._inline.docPr.name == "编制单位资信证书"
     )
@@ -169,6 +183,26 @@ def test_assessment_template_body_captions_recommendations_and_page_alignment():
     assert sum(c.width.twips for c in energy.columns) == 14286
     title = next(p for p in paragraphs if p.text.startswith("表2.3-1 各风机年发电量估算表"))
     assert title.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    summary = next(
+        p for p in paragraphs if p.text.startswith("在上述尾流后理论年发电量的基础上")
+    )
+    assert summary._p.getnext() is title._p
+    assert summary._p.pPr.sectPr is doc.sections[5]._sectPr
+    separator = energy._tbl.getnext()
+    assert separator.xpath("./w:pPr/w:sectPr") == [landscape._sectPr]
+    assert not separator.xpath(".//w:t | .//w:highlight")
+    assert separator.xpath("./w:pPr/w:rPr/w:sz/@w:val") == ["2"]
+    assert separator.xpath("./w:pPr/w:rPr/w:szCs/@w:val") == ["2"]
+    (spacing,) = separator.xpath("./w:pPr/w:spacing")
+    assert [
+        spacing.get(qn(f"w:{attribute}"))
+        for attribute in ("before", "after", "line", "lineRule")
+    ] == [
+        "0",
+        "0",
+        "20",
+        "exact",
+    ]
     sensitivity = doc.tables[-1]
     assert sensitivity._tbl.xpath("./w:tblPr/w:tblW/@w:w | ./w:tblPr/w:tblW/@w:type") == [
         "5000",
@@ -205,21 +239,28 @@ def test_assessment_template_uses_reviewed_project_heading_and_sample_wording():
         assert wording in "".join(
             r.text for r in p.runs if r.font.highlight_color == WD_COLOR_INDEX.YELLOW
         )
-    layout = next(p for p in paragraphs if p.text.startswith("根据第1.8.1节风资源分析结论"))
-    yellow = "".join(r.text for r in layout.runs if r.font.highlight_color == WD_COLOR_INDEX.YELLOW)
-    assert yellow == (
-        "【本阶段风机布置原则上沿主风能方向间距不小于5倍风轮直径，"
+    layout = next(
+        p for p in paragraphs if p.text.startswith("根据第1.8.1节风资源分析结论")
+    )
+    rule = next(r for r in layout.runs if r.text.startswith("本阶段风机布置原则上"))
+    assert rule.text == (
+        "本阶段风机布置原则上沿主风能方向间距不小于5倍风轮直径，"
         "沿垂直于主风能方向间距不小于3倍风轮直径，"
-        "结合场址地形与建设条件尽量加大机组间距、控制尾流影响】"
+        "结合场址地形与建设条件尽量加大机组间距、控制尾流影响。"
     )
     note = next(r for r in layout.runs if r.text.startswith("【注：若项目受机场限高"))
     assert note.text == (
         "【注：若项目受机场限高、生态红线、居民点等特殊限制条件影响，请结合实际核实并补充说明】"
     )
-    assert layout.text.endswith(yellow + note.text + "。")
-    assert str(note.font.color.rgb) == "FF0000" and note.font.highlight_color is None
-    assert note.font.name == "Times New Roman" and note.font.size.pt == 12 and not note.bold
-    assert note._r.xpath("./w:rPr/w:rFonts/@w:eastAsia") == ["宋体"]
+    assert layout.text.endswith(rule.text + note.text)
+    for run, color in ((rule, "000000"), (note, "FF0000")):
+        assert str(run.font.color.rgb) == color and run.font.highlight_color is None
+        assert (
+            run.font.name == "Times New Roman"
+            and run.font.size.pt == 12
+            and not run.bold
+        )
+        assert run._r.xpath("./w:rPr/w:rFonts/@w:eastAsia") == ["宋体"]
     assert layout.style.name == "内容"
 
 
@@ -1385,7 +1426,8 @@ def test_selected_natural_year_is_shared_by_results_and_word(tmp_path):
     assert word.status_code == 200
     report = Document(BytesIO(word.content))
     assert report.tables[1].rows[1].cells[1].text == "8.00"
-    assert "手动选择分析年，系统推荐年份为2003年" in "".join(p.text for p in report.paragraphs)
+    assert "经综合比选确定" in "".join(p.text for p in report.paragraphs)
+    assert_clean_assessment_wording(report)
     assert (
         client.post(export_url, data={**export_options, "run_id": run.json()["id"]}).status_code
         == 422
@@ -1907,11 +1949,12 @@ def test_export_review_reflects_report_marks(tmp_path):
     assert response.status_code == 200
     review = loads(b64decode(response.headers["X-Assessment-Review"]))
     assert len(review["red"]) == 1 and "风功率密度等级" in review["red"][0]
+    assert review["representative_year_needs_review"] is True
     assert any("已满 5 年" in entry for entry in review["yellow"])
     assert not any("经纬度或海拔" in entry for entry in review["yellow"])
     doc = Document(BytesIO(response.content))
     assert any(run.font.highlight_color == 6 for p in doc.paragraphs for run in p.runs)
-    assert any("代表年待人工复核" in p.text for p in doc.paragraphs)
+    assert_clean_assessment_wording(doc)
     stale = client.post(
         "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
         data={**options, "run_id": run.json()["id"], "analysis_year": 2009},
@@ -1930,6 +1973,58 @@ def assessment_word_source(year_speeds, height=100):
             )
         )
     return "\n".join(rows).encode()
+
+
+@pytest.mark.usefixtures("sparse_report_fixture")
+@pytest.mark.parametrize(
+    ("years", "confirmed", "with_energy"),
+    [(20, False, False), (20, False, True), (20, True, True), (3, False, False)],
+    ids=["old-year", "old-year-with-energy", "confirmed-year", "combined-window"],
+)
+def test_assessment_export_keeps_review_workflow_out_of_word(
+    tmp_path, years, confirmed, with_energy
+):
+    client = TestClient(create_app(tmp_path))
+    current_year = datetime.now().year
+    recommendation = current_year - 5
+    start = current_year - years
+    raw = assessment_word_source(
+        (year, 7 if year == recommendation else 6 + 2 * (year % 2))
+        for year in range(start, current_year)
+    )
+    if years == 20:
+        assert assessment_source(raw)["year"] == recommendation
+    files = {"data": ("wind.txt", raw)}
+    form = {"density": "1.2"}
+    if confirmed:
+        form["analysis_year"] = str(recommendation)
+    if with_energy:
+        files["energy"] = (
+            "energy.csv",
+            (
+                "序号,尾流后理论年发电量(MWh),单机容量(MW),机型,叶轮直径(m)\n"
+                "1,10000,5,A,220\n"
+            ).encode(),
+        )
+    response = client.post(
+        "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
+        files=files,
+        data=form,
+    )
+    assert response.status_code == 200, response.text[:400]
+    review = loads(b64decode(response.headers["X-Assessment-Review"]))
+    needs_review = years == 20 and not confirmed
+    assert review["representative_year_needs_review"] is needs_review
+    assert any("已满 5 年" in entry for entry in review["yellow"]) is needs_review
+    doc = Document(BytesIO(response.content))
+    assert_clean_assessment_wording(doc)
+    assert (
+        any(table.cell(0, 0).text == "风机编号" for table in doc.tables) is with_energy
+    )
+    if years == 3:
+        assert any(
+            f"{start}年1月—{current_year - 1}年12月" in p.text for p in doc.paragraphs
+        )
 
 
 def test_assessment_template_orders_station_before_observations():
@@ -2161,7 +2256,7 @@ def test_assessment_extreme_conclusions_use_safety_class(speed, safety_class):
 @pytest.mark.parametrize(
     ("recommendation_age", "selected_offset", "wording"),
     [
-        (8, None, "代表年待人工复核。当前暂选取"),
+        (8, None, "因此选取"),
         (8, 0, "因此选取"),
         (1, -1, "经综合比选，"),
         (8, 1, "综合考虑年平均风速偏差和资料时效性，"),
@@ -2184,14 +2279,11 @@ def test_assessment_representative_year_report_wording(
     report = Document(BytesIO(render(template, raw, 1.2, "", analysis_year=selected)))
     paragraph = next(p for p in report.paragraphs if "风资源分析的代表年" in p.text)
     assert wording in paragraph.text
-    assert "经人工" not in paragraph.text
-    if selected_offset is None:
-        assert any(
-            run.text == str(recommendation) and run.font.highlight_color == WD_COLOR_INDEX.YELLOW
-            for run in paragraph.runs
+    if selected_offset in (None, 0):
+        year_run = next(
+            run for run in paragraph.runs if run.text == str(recommendation)
         )
-    else:
-        assert "代表年待人工复核" not in paragraph.text
+        assert is_green(year_run._r) and year_run.font.highlight_color is None
     if selected_offset == -1:
         assert "综合考虑各年风速代表性，" in paragraph.text
         assert "资料时效性" not in paragraph.text

@@ -5,9 +5,11 @@ from zipfile import ZipFile
 
 import pytest
 from docx import Document
+from docx.enum.section import WD_ORIENT
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
+from docx.shared import Cm
 from fastapi.testclient import TestClient
 from lxml import etree
 from wind_platform.main import create_app
@@ -184,6 +186,12 @@ def test_word_energy_report_uses_selected_points_and_repeating_headers(
     summary = next(
         p for p in doc.paragraphs if p.text.startswith("在上述尾流后理论年发电量的基础上")
     )
+    assert summary._p.getnext() is caption._p
+    assert summary._p.pPr.sectPr is doc.sections[5]._sectPr
+    landscape = doc.sections[6]
+    assert landscape.orientation == WD_ORIENT.LANDSCAPE
+    assert landscape.left_margin.twips == landscape.right_margin.twips == Cm(2.25).twips
+    assert table._tbl.getnext().xpath("./w:pPr/w:sectPr") == [landscape._sectPr]
     correction = f"，并考虑{percent}%限电损失后" if limited else ""
     hours = float(expected_total) / 11.25
     hours_label = "年等效满负荷利用小时数" if limited else "年装机满发利用小时"

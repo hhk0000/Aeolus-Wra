@@ -1,4 +1,4 @@
-"""List marked items from the exact DOCX offered for download."""
+"""Build the export review from document marks and analysis flags."""
 
 from io import BytesIO
 from zipfile import ZipFile
@@ -8,7 +8,6 @@ from lxml import etree
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 LABELS = {
     "数据点位坐标": "中尺度选点的经纬度或海拔需核对",
-    "代表年待人工复核": "自动推荐代表年距报告编制年份已满 5 年，需复核",
     "查询到【地区】": "风压法所采用的基本风压地区需补填",
     "风功率密度等级": "风功率密度等级缺少适用高度层或有效数据，需人工补全",
     "各风机年发电量估算表": "机组发电量样例表需替换为实际数据",
@@ -36,7 +35,7 @@ def marked_colors(block):
                     yield "red"
 
 
-def export_review(data):
+def export_review(data, *, representative_year_needs_review=False):
     groups = {"red": {}, "yellow": {}}
     with ZipFile(BytesIO(data)) as package:
         document = etree.fromstring(package.read("word/document.xml"))
@@ -62,4 +61,6 @@ def export_review(data):
         display = display or label.split("【", 1)[0].strip(" ：。") or label or "正文待补字段"
         for color in marked_colors(block):
             groups[color][display[:85]] = None
+    if representative_year_needs_review:
+        groups["yellow"]["自动推荐代表年距报告编制年份已满 5 年，需复核"] = None
     return {color: list(labels) for color, labels in groups.items()}

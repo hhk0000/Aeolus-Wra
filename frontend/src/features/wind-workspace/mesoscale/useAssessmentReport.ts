@@ -5,6 +5,19 @@ import type { energySensitivity } from "../energySensitivity";
 import { chooseSaveFile } from "../fileSave";
 import type { Assessment, Source } from "./assessmentModel";
 
+function representativeYearNeedsReview(header: string | null) {
+  if (!header) return false;
+  try {
+    const bytes = Uint8Array.from(atob(header), (char) => char.charCodeAt(0));
+    return (
+      JSON.parse(new TextDecoder().decode(bytes))
+        ?.representative_year_needs_review === true
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function useAssessmentReport({
   templateUrl,
   source,
@@ -138,7 +151,7 @@ export function useAssessmentReport({
       if (latText.trim()) form.set("lat", latText.trim());
       if (lonText.trim()) form.set("lon", lonText.trim());
       if (state.alt.trim()) form.set("alt", state.alt.trim());
-      const response = await fetch(templateUrl + "/export", {
+      const response = await fetch(templateUrl + "/export?review=1", {
         method: "POST",
         body: form,
       });
@@ -157,6 +170,11 @@ export function useAssessmentReport({
       const filename =
         fileHandle?.name ??
         (encodedName ? decodeURIComponent(encodedName) : defaultName);
+      const reviewNotice = representativeYearNeedsReview(
+        response.headers.get("X-Assessment-Review"),
+      )
+        ? "。推荐代表年距报告编制年份已满 5 年，请复核代表年选取。"
+        : "";
       const reportId = response.headers.get("X-Assessment-Report-Id");
       if (reportId) {
         setState((current) => ({
@@ -171,7 +189,7 @@ export function useAssessmentReport({
         const writable = await fileHandle.createWritable();
         await writable.write(file);
         await writable.close();
-        setSavedNotice(`已保存：${fileHandle.name}`);
+        setSavedNotice(`已保存：${fileHandle.name}${reviewNotice}`);
       } else {
         const href = URL.createObjectURL(file);
         const anchor = document.createElement("a");
@@ -179,7 +197,7 @@ export function useAssessmentReport({
         anchor.download = filename;
         anchor.click();
         setTimeout(() => URL.revokeObjectURL(href), 30000);
-        setSavedNotice(`已导出：${filename}`);
+        setSavedNotice(`已导出：${filename}${reviewNotice}`);
       }
     } catch (cause) {
       setError((cause as Error).message);

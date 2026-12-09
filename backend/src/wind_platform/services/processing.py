@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -21,7 +22,7 @@ from wind_platform.services.timeseries import epochs, read_series
 
 
 class ProcessingOptions(BaseModel):
-    operation: str
+    operation: Literal["representative-c1", "extrapolation", "gap-fill", "tower-shadow"]
     dataset_id: str
     channel_id: str
     reference_id: str | None = None

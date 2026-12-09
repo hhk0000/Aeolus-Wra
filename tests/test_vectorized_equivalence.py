@@ -34,9 +34,7 @@ def test_long_series_matches_scalar_bins():
     energy = sum(expected_speed**3)
     rows = calc.frequencies(speed)
     for row in rows:
-        binned = np.asarray(
-            [v for v in expected_speed if calc.speed_bin(v) == row["bin"]]
-        )
+        binned = np.asarray([v for v in expected_speed if calc.speed_bin(v) == row["bin"]])
         assert row["count"] == len(binned)
         assert row["frequency"] == pytest.approx(
             len(binned) / len(expected_speed) * 100, rel=0, abs=1e-12
@@ -50,9 +48,7 @@ def test_long_series_matches_scalar_bins():
     rose = calc.rose(speed, direction)
     assert rose["paired_count"] == len(v)
     assert rose["unpaired_count"] == len(source) - len(v)
-    assert rose["calm_frequency"] == pytest.approx(
-        (v < 0.5).mean() * 100, rel=0, abs=1e-12
-    )
+    assert rose["calm_frequency"] == pytest.approx((v < 0.5).mean() * 100, rel=0, abs=1e-12)
     for row in rose["rows"]:
         mask = (v >= 0.5) & (bins == row["sector"])
         assert row["count"] == mask.sum()
@@ -94,6 +90,9 @@ def test_csv_fast_path_preserves_quoting_and_empty_tail_rules():
         "today",
         "5",
     ]
-    assert normalize_record(
-        split_line("today,5,,extra", "comma"), len(headers), tail
-    ) == ["today", "5", "", "extra"]
+    assert normalize_record(split_line("today,5,,extra", "comma"), len(headers), tail) == [
+        "today",
+        "5",
+        "",
+        "extra",
+    ]

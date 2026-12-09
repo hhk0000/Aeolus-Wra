@@ -1,5 +1,6 @@
 """Time axes, half-open selections and complete local-clock hours."""
 
+import calendar
 import re
 from collections import defaultdict
 from datetime import UTC, datetime
@@ -162,3 +163,82 @@ def local_month_hour(epoch_seconds, timezone_name):
     dates = local.astype("datetime64[s]")
     months = dates.astype("datetime64[M]").astype(int)
     return months // 12 + 1970, months % 12 + 1, local // 3600 % 24
+
+
+def period(data, start=None, end=None) -> tuple[datetime, datetime, np.ndarray]:
+    if "epoch_seconds" in data:
+        axis = data["epoch_seconds"]
+        a, b, selection = slice_epoch_period(data, axis, start, end)
+        if isinstance(selection, slice):
+            mask = np.zeros(len(axis), dtype=bool)
+            mask[selection] = True
+            return a, b, mask
+        return a, b, selection
+    zone = data["options"]["timezone"]
+    a = boundary(start, zone) if start else datetime.fromisoformat(data["start"])
+    b = boundary(end, zone) if end else datetime.fromisoformat(data["end_exclusive"])
+    if a >= b:
+        raise calc.CalculationError("统计时段终点须晚于起点；采用左闭右开区间。")
+    stamps = [datetime.fromisoformat(v) for v in data["timestamps"]]
+    mask = np.array([a <= stamp < b for stamp in stamps], dtype=bool)
+    return a, b, mask
+
+
+def channel(data, id_: str | None, quantity=None, statistic=None) -> dict:
+    found = [c for c in data["channels"] if c["id"] == id_]
+    if not found:
+        raise calc.CalculationError("请明确选择所需通道。")
+    c = found[0]
+    if quantity and c["quantity"] != quantity or statistic and c["statistic"] != statistic:
+        raise calc.CalculationError("所选通道的要素或统计类型不适用。")
+    return c
+
+
+def speed_channels(data) -> list[dict]:
+    return [c for c in data["channels"] if c["quantity"] == "speed" and c["statistic"] == "mean"]
+
+
+def selected_channel(data, id_, quantity):
+    if not id_:
+        raise calc.CalculationError(f"请确认{quantity}通道。")
+    return channel(data, id_, quantity, "mean")
+
+
+def times(data, mask) -> list[datetime]:
+    zone = ZoneInfo(data["options"]["timezone"])
+    if "epoch_seconds" in data:
+        return [datetime.fromtimestamp(int(t), zone) for t in data["epoch_seconds"][mask]]
+    return [
+        datetime.fromisoformat(t).astimezone(zone)
+        for t, include in zip(data["timestamps"], mask, strict=True)
+        if include
+    ]
+
+
+def values(c, mask):
+    return calc.numbers(c["values"])[mask]
+
+
+def expected_count(a, b, interval):
+    value = (b - a).total_seconds() / (interval * 60)
+    if not value.is_integer():
+        raise calc.CalculationError("统计边界与时间步长不一致。")
+    return int(value)
+
+
+def group_statistics(stamps, v, rho, step, key_fn):
+    grouped = defaultdict(list)
+    for i, stamp in enumerate(stamps):
+        grouped[key_fn(stamp)].append(i)
+    rows = []
+    for key in sorted(grouped):
+        selected = v[grouped[key]]
+        if np.isfinite(selected).any():
+            rows.append({"period": str(key), **calc.wind_statistics(selected, rho, step)})
+    return rows
+
+
+def shift_year(stamp, year_offset):
+    year = stamp.year + year_offset
+    day = min(stamp.day, calendar.monthrange(year, stamp.month)[1])
+    return stamp.replace(year=year, day=day)

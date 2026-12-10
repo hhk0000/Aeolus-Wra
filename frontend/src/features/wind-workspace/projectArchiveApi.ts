@@ -14,6 +14,7 @@ export type ArchivedReportSummary = {
   primary_count?: number | null;
   capacity_mw?: number | null;
   net_energy_mwh?: number | null;
+  equivalent_hours?: number | null;
 };
 
 export type ArchivedReportMeta = {

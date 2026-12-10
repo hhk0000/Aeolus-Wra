@@ -195,7 +195,9 @@ def test_real_exports_keep_one_project_report_and_log_all_generations(client, tm
         "primary_count": 2,
         "capacity_mw": 11.25,
         "net_energy_mwh": pytest.approx(15345),
+        "equivalent_hours": pytest.approx(1364),
     }
+    assert detail["latest_report"]["summary"] == record["summary"]
     assert record["sha256"] == hashlib.sha256(latest.content).hexdigest()
     assert record["size_bytes"] == len(latest.content)
     assert detail["last_active_at"] == detail["updated_at"] == record["generated_at"]
@@ -225,7 +227,9 @@ def test_real_exports_keep_one_project_report_and_log_all_generations(client, tm
     assert client.get(HISTORY, params={"limit": 201}).status_code == 422
     lines = (tmp_path / "report_history.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(lines) == 5
-    assert all("project_exists" not in json.loads(line) for line in lines)
+    stored = [json.loads(line) for line in lines]
+    assert all("project_exists" not in entry for entry in stored)
+    assert stored[2]["summary"]["equivalent_hours"] == pytest.approx(1364)
 
 
 def record_sample(archive, project_id, content=b"example"):

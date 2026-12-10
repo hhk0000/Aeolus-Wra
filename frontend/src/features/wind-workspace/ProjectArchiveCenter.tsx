@@ -45,8 +45,14 @@ function formatSummaryTags(summary?: ArchivedReportSummary): string[] {
   if (summary.consider_curtailment) {
     tags.push(`限电 ${summary.curtailment_percent ?? 0}%`);
   }
-  if (summary.net_energy_mwh != null) {
-    tags.push(`${Number(summary.net_energy_mwh).toFixed(2)} MWh/y`);
+  const { capacity_mw: capacity, net_energy_mwh: netEnergy } = summary;
+  const hours =
+    summary.equivalent_hours ??
+    (netEnergy != null && capacity != null && capacity > 0
+      ? netEnergy / capacity
+      : undefined);
+  if (hours != null && Number.isFinite(hours)) {
+    tags.push(`${hours.toFixed(2)} h`);
   }
   return tags;
 }

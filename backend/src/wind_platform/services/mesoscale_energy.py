@@ -56,7 +56,9 @@ def energy_table(table, raw, factor, fill, *, report_summary=None):
     net = base * factor / 100
     mw = sum(r[2] for r in rows)
     if report_summary is not None:
-        report_summary.update(primary_count=len(rows), capacity_mw=mw, net_energy_mwh=net)
+        report_summary.update(
+            primary_count=len(rows), capacity_mw=mw, net_energy_mwh=net, equivalent_hours=net / mw
+        )
     return {
         "理论电量合计": f"{base:.2f}",
         "单机理论电量均值": f"{base / len(rows):.2f}",

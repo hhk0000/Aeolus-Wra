@@ -1511,6 +1511,7 @@ def build(
             primary_count=0,
             capacity_mw=None,
             net_energy_mwh=None,
+            equivalent_hours=None,
         )
     write_energy_details = bool(energy_file) and (
         updated_template_layout or energy_config is not None
@@ -1528,6 +1529,7 @@ def build(
                 primary_count=len(energy_output["primary"]),
                 capacity_mw=energy_output["capacity"],
                 net_energy_mwh=energy_output["final"],
+                equivalent_hours=energy_output["hours"],
             )
         write_body(doc, energy_output, config, factor)
         write_table(doc, energy_output, config)

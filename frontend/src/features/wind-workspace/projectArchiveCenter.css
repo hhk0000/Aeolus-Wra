@@ -400,11 +400,14 @@
 }
 
 .pac-table.is-history .pac-col-name {
-  width: 22%;
+  width: 17%;
+  min-width: 8rem;
 }
 
-.pac-table.is-history .pac-col-type {
-  width: 108px;
+.pac-table-wrap .ww-result-table.pac-table.is-history :is(th, td).pac-col-type {
+  width: 100px;
+  padding-inline: 10px;
+  text-align: left;
 }
 
 .pac-table.is-history .pac-col-region {

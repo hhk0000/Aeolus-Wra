@@ -1,6 +1,6 @@
 # Aeolus-Wra 开发接续入口
 
-更新于 2026-12-09，记录风资源评估工作流、技术规则和校审意见。
+更新于 2026-12-09，记录项目管理、风资源评估工作流、技术规则和校审意见。
 
 收到“在 DSH 的基础上继续开发”“在 GPT 的基础上继续开发”或“继续开发”，先读本文件和 [协作检索规则](docs/COLLABORATION.md)，自行查找交接和提取需求。
 
@@ -12,9 +12,21 @@
 
 - 从 `5a978f1` 创建 `codex/backend-optimization-20261209`。Phase 1 完成存储、预览、时序和服务拆分，提交 `ec24eb3`，全量检查 235 项后端测试通过。Phase 2 增加固定偏移时区和同塔数据集拼接，提交 `7423afc`，全量检查 249 项后端测试通过，前端检查及构建通过。见[实施规范](docs/BACKEND_OPTIMIZATION_PLAN.md)和[项目修订台账](docs/REVISION_LOG.md)。
 
+## 2026-12-09 项目管理中心界面批注
+
+- 「历史项目」更名为「归档项目」，项目卡片和归档列表从资料窗口下载最新报告，修复历史记录表格裁切。见[界面交接](docs/PROJECT_ARCHIVE_UI_HANDOFF_20261209.md)。
+
 ## 2026-12-08 中尺度报告模板修订验收
 
-- 用户验收通过。每轮意见、整改、验证与验收结论统一更新到[校审意见台账](docs/template-reviews/MESOSCALE_TEMPLATE_REVIEW_LOG.md)。
+- 用户验收通过。历次意见、整改、验证与验收结论见[中尺度报告校审记录](docs/template-reviews/MESOSCALE_TEMPLATE_REVIEW_LOG.md)。
+
+## 2026-12-08 项目归档后端
+
+- 资料按项目归档，每个项目保留一份最新报告，全局保留报告生成记录。按后续规格移除服务端删除密码校验。见[后端交接](docs/PROJECT_ARCHIVE_BACKEND_HANDOFF_20261208.md)。
+
+## 2026-12-02 Windows 同事测试包
+
+- 从本地 `8601a96` 构建 Windows x64 免安装包，含模板 `mesoscale/1.3.7`。打包方式、数据位置与验收记录见[本轮交接](docs/WINDOWS_PREVIEW_HANDOFF_20261202.md)。
 
 ## 2026-12-02 界面批注与历史项目
 

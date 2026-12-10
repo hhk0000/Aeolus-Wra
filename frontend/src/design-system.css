@@ -61,6 +61,11 @@
   --ui-focus: #18181b;
   --ui-focus-ring: rgb(24 24 27 / 12%);
   --ui-toast-bg: #18181b;
+  --ui-banner-gradient: #fafafa;
+  --ui-active-tab-gradient: #f4f4f5;
+  --ui-brand-gradient: #18181b;
+  --ui-landscape-gradient: #fafafa;
+  --ui-illustration-tint: #e4e4e7;
   --theme-accent: #18181b;
   --ds-row-line: #f4f4f5;
   --ds-table-head-bg: #fafafa;
@@ -93,6 +98,11 @@
   --ui-focus: #2563eb;
   --ui-focus-ring: rgb(37 99 235 / 14%);
   --ui-toast-bg: #0f172a;
+  --ui-banner-gradient: #f8fafc;
+  --ui-active-tab-gradient: #eff6ff;
+  --ui-brand-gradient: #2563eb;
+  --ui-landscape-gradient: #f8fafc;
+  --ui-illustration-tint: #dbeafe;
   --theme-accent: #2563eb;
   --ds-row-line: #f1f5f9;
   --ds-table-head-bg: #f8fafc;
@@ -125,6 +135,11 @@
   --ui-focus: #0f766e;
   --ui-focus-ring: rgb(15 118 110 / 14%);
   --ui-toast-bg: #134e4a;
+  --ui-banner-gradient: #f7fafa;
+  --ui-active-tab-gradient: #f0fdfa;
+  --ui-brand-gradient: #0f766e;
+  --ui-landscape-gradient: #f7fafa;
+  --ui-illustration-tint: #ccfbf1;
   --theme-accent: #0f766e;
   --ds-row-line: #eff4f4;
   --ds-table-head-bg: #f8fafa;
@@ -412,6 +427,13 @@
   border-radius: var(--ds-radius-lg);
   background: var(--ui-paper);
   box-shadow: var(--ui-shadow-card);
+}
+:root .ww-workflow-banner {
+  background: var(--ui-banner-gradient);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ds-radius-lg);
+  padding: 20px 24px;
+  box-shadow: none;
 }
 :root .pac-stat-cell.is-active {
   background: var(--ui-soft);

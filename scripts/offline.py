@@ -13,7 +13,8 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
 
-ROOT = Path(__file__).resolve().parents[1]
+FROZEN = getattr(sys, "frozen", False)
+ROOT = Path(sys._MEIPASS) if FROZEN else Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend" / "dist"
 HOST = "127.0.0.1"
 
@@ -41,7 +42,7 @@ def open_when_ready(url: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=5173)
+    parser.add_argument("--port", type=int, default=18763 if FROZEN else 5173)
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
@@ -70,7 +71,11 @@ def main() -> int:
             )
             return 1
 
-        os.chdir(ROOT)
+        if FROZEN:
+            app_data = Path(os.environ.get("LOCALAPPDATA") or Path.home())
+            os.environ.setdefault("AEOLUS_DATA_DIR", str(app_data / "Aeolus-Wra" / "data"))
+        else:
+            os.chdir(ROOT)
         try:
             import uvicorn
             from fastapi.staticfiles import StaticFiles

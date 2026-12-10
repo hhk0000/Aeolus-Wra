@@ -19,10 +19,6 @@
         "renderer": "mesoscale-approved",
         "sha256": "f6321215c50d02ed2deb4777459f1ec927365fed7ae277ec419fcb201b72da72"
       },
-      "1.3.1": {
-        "renderer": "mesoscale-reviewed",
-        "sha256": "b451565724c5ce860b0b0922b332f5590c8235209d569d05783da17a2079b5aa"
-      },
       "1.3.2": {
         "renderer": "mesoscale-figure-review",
         "sha256": "24dd8485436354c96214ae0921affd1453d7367f7272b015a69633a5a75cb229"
@@ -30,15 +26,6 @@
       "1.3.3": {
         "renderer": "mesoscale-conclusion-review",
         "sha256": "7f5bffa599c940fc7ff10ab875d53e315f7d749e56e8e002cb37427f6d890cab"
-      },
-      "1.3.4": {
-        "renderer": "mesoscale-updated-template",
-        "sha256": "4fd9094ed4f24b026c3c99ea6fb990bda3084505264564866766e3946f8305c0"
-      },
-      "1.3.5": {
-        "renderer": "mesoscale-updated-template",
-        "sha256": "90f9357a58f55f65f3d341d2d541b8af9c8031f21b8b514ad0279780e43daa65",
-        "download_include_thunderstorm": true
       }
     }
   }

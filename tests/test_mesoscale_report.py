@@ -183,9 +183,7 @@ def test_assessment_template_body_captions_recommendations_and_page_alignment():
     assert sum(c.width.twips for c in energy.columns) == 14286
     title = next(p for p in paragraphs if p.text.startswith("表2.3-1 各风机年发电量估算表"))
     assert title.alignment == WD_ALIGN_PARAGRAPH.CENTER
-    summary = next(
-        p for p in paragraphs if p.text.startswith("在上述尾流后理论年发电量的基础上")
-    )
+    summary = next(p for p in paragraphs if p.text.startswith("在上述尾流后理论年发电量的基础上"))
     assert summary._p.getnext() is title._p
     assert summary._p.pPr.sectPr is doc.sections[5]._sectPr
     separator = energy._tbl.getnext()
@@ -195,8 +193,7 @@ def test_assessment_template_body_captions_recommendations_and_page_alignment():
     assert separator.xpath("./w:pPr/w:rPr/w:szCs/@w:val") == ["2"]
     (spacing,) = separator.xpath("./w:pPr/w:spacing")
     assert [
-        spacing.get(qn(f"w:{attribute}"))
-        for attribute in ("before", "after", "line", "lineRule")
+        spacing.get(qn(f"w:{attribute}")) for attribute in ("before", "after", "line", "lineRule")
     ] == [
         "0",
         "0",
@@ -239,9 +236,7 @@ def test_assessment_template_uses_reviewed_project_heading_and_sample_wording():
         assert wording in "".join(
             r.text for r in p.runs if r.font.highlight_color == WD_COLOR_INDEX.YELLOW
         )
-    layout = next(
-        p for p in paragraphs if p.text.startswith("根据第1.8.1节风资源分析结论")
-    )
+    layout = next(p for p in paragraphs if p.text.startswith("根据第1.8.1节风资源分析结论"))
     rule = next(r for r in layout.runs if r.text.startswith("本阶段风机布置原则上"))
     assert rule.text == (
         "本阶段风机布置原则上沿主风能方向间距不小于5倍风轮直径，"
@@ -255,11 +250,7 @@ def test_assessment_template_uses_reviewed_project_heading_and_sample_wording():
     assert layout.text.endswith(rule.text + note.text)
     for run, color in ((rule, "000000"), (note, "FF0000")):
         assert str(run.font.color.rgb) == color and run.font.highlight_color is None
-        assert (
-            run.font.name == "Times New Roman"
-            and run.font.size.pt == 12
-            and not run.bold
-        )
+        assert run.font.name == "Times New Roman" and run.font.size.pt == 12 and not run.bold
         assert run._r.xpath("./w:rPr/w:rFonts/@w:eastAsia") == ["宋体"]
     assert layout.style.name == "内容"
 
@@ -2002,8 +1993,7 @@ def test_assessment_export_keeps_review_workflow_out_of_word(
         files["energy"] = (
             "energy.csv",
             (
-                "序号,尾流后理论年发电量(MWh),单机容量(MW),机型,叶轮直径(m)\n"
-                "1,10000,5,A,220\n"
+                "序号,尾流后理论年发电量(MWh),单机容量(MW),机型,叶轮直径(m)\n1,10000,5,A,220\n"
             ).encode(),
         )
     response = client.post(
@@ -2018,13 +2008,9 @@ def test_assessment_export_keeps_review_workflow_out_of_word(
     assert any("已满 5 年" in entry for entry in review["yellow"]) is needs_review
     doc = Document(BytesIO(response.content))
     assert_clean_assessment_wording(doc)
-    assert (
-        any(table.cell(0, 0).text == "风机编号" for table in doc.tables) is with_energy
-    )
+    assert any(table.cell(0, 0).text == "风机编号" for table in doc.tables) is with_energy
     if years == 3:
-        assert any(
-            f"{start}年1月—{current_year - 1}年12月" in p.text for p in doc.paragraphs
-        )
+        assert any(f"{start}年1月—{current_year - 1}年12月" in p.text for p in doc.paragraphs)
 
 
 def test_assessment_template_orders_station_before_observations():
@@ -2280,9 +2266,7 @@ def test_assessment_representative_year_report_wording(
     paragraph = next(p for p in report.paragraphs if "风资源分析的代表年" in p.text)
     assert wording in paragraph.text
     if selected_offset in (None, 0):
-        year_run = next(
-            run for run in paragraph.runs if run.text == str(recommendation)
-        )
+        year_run = next(run for run in paragraph.runs if run.text == str(recommendation))
         assert is_green(year_run._r) and year_run.font.highlight_color is None
     if selected_offset == -1:
         assert "综合考虑各年风速代表性，" in paragraph.text

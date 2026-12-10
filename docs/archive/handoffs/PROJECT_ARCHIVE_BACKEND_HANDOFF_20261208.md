@@ -6,7 +6,7 @@ Aeolus-Wra 的 `codex/assessment-review-annual-20261129` 分支包含交付提�
 
 ## 开发前置条件
 
-按归档规格 v2 保存项目资料、最新报告和生成记录。随后按删除密码移除规格更新项目删除行为，涉及密码的规则以较新的规格为准。 [归档 v2](BACKEND_PROJECT_ARCHIVE_SPEC_20261208.md) · [移除删除密码](BACKEND_REMOVE_DELETE_PASSWORD_SPEC_20261208.md)
+按归档规格 v2 保存项目资料、最新报告和生成记录。随后按删除密码移除规格更新项目删除行为，涉及密码的规则以较新的规格为准。 [归档 v2](../specs/BACKEND_PROJECT_ARCHIVE_SPEC_20261208.md) · [移除删除密码](../specs/BACKEND_REMOVE_DELETE_PASSWORD_SPEC_20261208.md)
 
 ## 已实施与已验证
 

@@ -14,7 +14,7 @@ Aeolus-Wra 的 `codex/assessment-review-annual-20261129` 分支，基线提交 `
 
 ## 已实施与已验证
 
-- 下载入口和列表布局位于 [ProjectArchiveCenter.tsx](../frontend/src/features/wind-workspace/ProjectArchiveCenter.tsx) 和 [projectArchiveCenter.css](../frontend/src/features/wind-workspace/projectArchiveCenter.css)。本轮涉及项目管理前端。
+- 下载入口和列表布局位于 [ProjectArchiveCenter.tsx](../../../frontend/src/features/wind-workspace/ProjectArchiveCenter.tsx) 和 [projectArchiveCenter.css](../../../frontend/src/features/wind-workspace/projectArchiveCenter.css)。本轮涉及项目管理前端。
 - ESLint、Prettier、TypeScript 类型检查和 Vite 构建通过。使用隔离测试项目检查了两处资料弹窗的「另存为」入口，并在 1400、816、700、390 像素宽度下检查表格布局。
 
 ## 待确认与接续

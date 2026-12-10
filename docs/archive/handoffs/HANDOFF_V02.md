@@ -2,7 +2,7 @@
 
 日期：2026-11-13。接续T0及现有React界面，工作区分支`codex/wind-resource-engine`。
 本轮面向构想需求V1和提供的风资源标准，方法覆盖和限制见
-[WIND_RESOURCE_METHODS.md](WIND_RESOURCE_METHODS.md)。
+[WIND_RESOURCE_METHODS.md](../../WIND_RESOURCE_METHODS.md)。
 
 ## 已验证
 

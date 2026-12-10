@@ -1,7 +1,7 @@
 # Aeolus-Wra 后端架构与性能优化实施规范（供 GPT 执行）
 
 > **给执行端（GPT / Codex）的接手说明**：
-> 开始修改前，请先按 [HANDOFF.md](../HANDOFF.md) 与 [docs/COLLABORATION.md](COLLABORATION.md) 核对当前 Git 分支与工作区状态，从当前核实基线切出独立工作分支（例如 `codex/backend-optimization-YYYYMMDD`），按本文档的任务顺序（TDD：先写测试 -> 验证失败/基准 -> 实现 -> 跑通全量检查 -> 分步提交）推进。
+> 开始修改前，请先按 [HANDOFF.md](../handoffs/HANDOFF_HISTORY_THROUGH_20261210.md) 与 [docs/COLLABORATION.md](../../COLLABORATION.md) 核对当前 Git 分支与工作区状态，从当前核实基线切出独立工作分支（例如 `codex/backend-optimization-YYYYMMDD`），按本文档的任务顺序（TDD：先写测试 -> 验证失败/基准 -> 实现 -> 跑通全量检查 -> 分步提交）推进。
 
 **目标（Goal）**：在不改变任何风资源工程计算结果、不破坏前端现有 API 契约、不丢失本机已存历史数据的前提下，解决后端 JSON 全量时序存储膨胀、长序列百万级重复时间解析、预览全盘重算哈希、`@lru_cache` 实例泄漏及千行单文件耦合问题，并补齐固定偏移时区与同塔多文件拼接能力。
 
@@ -13,11 +13,11 @@
 **技术栈约束（Tech Stack）**：Python `>=3.12`、FastAPI、Pydantic v2、NumPy `>=2,<3`、SciPy `>=1.14,<2`、标准库 `zoneinfo` / `csv` / `hashlib`（**严禁新增重型第三方依赖**）。
 
 **关联规范（Specs）**：
-- [HANDOFF.md](../HANDOFF.md)
-- [docs/ARCHITECTURE.md](ARCHITECTURE.md)
-- [docs/COLLABORATION.md](COLLABORATION.md)
-- [docs/WIND_RESOURCE_METHODS.md](WIND_RESOURCE_METHODS.md)
-- [docs/DATA_DICTIONARY.md](DATA_DICTIONARY.md)
+- [HANDOFF.md](../handoffs/HANDOFF_HISTORY_THROUGH_20261210.md)
+- [docs/ARCHITECTURE.md](../../ARCHITECTURE.md)
+- [docs/COLLABORATION.md](../../COLLABORATION.md)
+- [docs/WIND_RESOURCE_METHODS.md](../../WIND_RESOURCE_METHODS.md)
+- [docs/DATA_DICTIONARY.md](../../DATA_DICTIONARY.md)
 
 ---
 
@@ -26,7 +26,7 @@
 以下约束适用于本文档所有任务，任何一步均不得违反：
 
 1. **工程算法与数学结果 100% 等价**：严禁更改任何国标/行标公式、常数（如干空气密度 `273`、`287`）、风速中心分箱边界（`[0, 0.5)`、`[j-0.5, j+0.5)`、`>=25.5`）、风向扇区边界与 `360°` 归北规则、静风阈值、完整小时聚合口径（小时内缺任一应测槽或含非有限值则整小时置 `NaN`，禁止将小时值复制填充为 10min）、湍流样本标准差 `ddof=1`、极值 I 型表列系数等。新旧实现同输入浮点误差须满足 `abs_tol <= 1e-12`。
-2. **零新增第三方运行依赖**：仅允许使用 [backend/pyproject.toml](../backend/pyproject.toml) 中已声明的依赖及 Python 3.12 标准库。不得引入 `pandas`、`polars`、`pyarrow`、`sqlalchemy`、`redis` 等包，确保 [Start-Aeolus-Offline.cmd](../Start-Aeolus-Offline.cmd) 与现有 `.venv` 离线直接运行。
+2. **零新增第三方运行依赖**：仅允许使用 [backend/pyproject.toml](../../../backend/pyproject.toml) 中已声明的依赖及 Python 3.12 标准库。不得引入 `pandas`、`polars`、`pyarrow`、`sqlalchemy`、`redis` 等包，确保 [Start-Aeolus-Offline.cmd](../../../Start-Aeolus-Offline.cmd) 与现有 `.venv` 离线直接运行。
 3. **Phase 1 前端零改动与 HTTP 契约兼容**：现有全部 `/api/v1/*` 路由路径、请求参数结构、响应 JSON 字段名与嵌套层级、错误码（业务适用条件失败返回 HTTP `422` 且 `{"detail": "..."}`，体积超限返回 `413`）必须保持 100% 兼容。
 4. **历史数据免迁移向后兼容**：本机 `data/engine/` 下已存在的旧版 `originals/*.bin`、`files/*.json`、`datasets/*.json`（内联 `timestamps` 与 `values`）、`runs/*.json`、`concurrent/*.json` 必须无需任何手工脚本即可正常读取、分析、对比与导出报告。
 5. **既有测试导入路径完全保留**：现有 `tests/*.py` 中的全部导入语句（如 `from wind_platform.services.analysis import LongTermOptions, run_long_term, aggregate`、`LocalStore.put` / `LocalStore.get` 的返回字典结构）必须原样可用，不得删改既有黄金测试断言来迁就新代码。
@@ -294,7 +294,7 @@
 
 以下两项涉及前后端交互联动或外部模板核对，保持独立专项，**不在本轮修改中混入**：
 1. **SQLite 接管前端 `localStorage` 项目与测风塔列表**：需前后端同步改造项目 CRUD 与首次打开自动迁移脚本，单独作为“工程持久化专项”推进。
-2. **Word 报告原生 OpenXML 可编辑图表与 `.xla` / `.crtx` 1:1 模板还原**：按 [HANDOFF.md](../HANDOFF.md) 待办第 2、3 项独立验收。
+2. **Word 报告原生 OpenXML 可编辑图表与 `.xla` / `.crtx` 1:1 模板还原**：按 [HANDOFF.md](../handoffs/HANDOFF_HISTORY_THROUGH_20261210.md) 待办第 2、3 项独立验收。
 
 ---
 
@@ -309,6 +309,6 @@
    确认 `ruff check`、`ruff format --check`、`pytest`（原有 78 项 + 本轮新增测试全部 passed）、前端 `lint`、`format:check`、`build` 全部退出码为 `0`。
 2. **离线包同步构建（若前端有任何构建产物更新）**：
    确保 `frontend/dist` 与当前代码一致，离线入口 `scripts/offline.py` 可正常响应 `/api/v1/health` 与 `/api/v1/standards`。
-3. **交接文档更新（遵循 [docs/COLLABORATION.md](COLLABORATION.md)）**：
-   - 更新根目录 [HANDOFF.md](../HANDOFF.md) 的最新分支、提交哈希、验证结果与完成摘要；
+3. **交接文档更新（遵循 [docs/COLLABORATION.md](../../COLLABORATION.md)）**：
+   - 更新根目录 [HANDOFF.md](../handoffs/HANDOFF_HISTORY_THROUGH_20261210.md) 的最新分支、提交哈希、验证结果与完成摘要；
    - 在 `.local/handoffs/YYYY-MM-DD/GPT接续记录.md` 写入详细改动文件清单、测试命令输出、长序列性能对比实测数据及未改动边界说明。

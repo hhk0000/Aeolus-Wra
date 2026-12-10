@@ -16,6 +16,7 @@ from wind_platform.services.approved_assessment_template import (
     fit_table_to_window,
     replace_wording,
 )
+from wind_platform.services.energy_results import format_turbine_display_id
 
 BASE_HEADERS = (
     "风机编号",
@@ -72,7 +73,7 @@ def write_cell(cell, value, *, bold=False, green=True):
 def turbine_lines(result, limited):
     def detail(r, group):
         values = [
-            r["id"],
+            format_turbine_display_id(r["id"]),
             r["x"],
             r["y"],
             clean_height(r["hub"]),

@@ -1,5 +1,6 @@
 export type Turbine = {
   id: string;
+  default_status?: "primary" | "backup";
   x: string;
   y: string;
   hub: string;
@@ -60,17 +61,33 @@ export type EnergySettings = {
   model_overrides?: Record<number, ModelSize>;
 };
 
+const backupLabels = /备选|备用|候选/u;
+const groupLabels = /备选|备用|候选|正选|拟选|主选|推荐/gu;
+
+export function formatTurbineDisplayId(rawId: string) {
+  const clean = rawId
+    .normalize("NFKC")
+    .replace(groupLabels, "")
+    .replace(/^[\s\-_()[\]]+|[\s\-_()[\]]+$/gu, "");
+  const numeric = /^[#号]*([0-9]+)(?:\.0+)?[#号]*$/u.exec(clean);
+  if (numeric) return "F" + numeric[1];
+  return /^f[0-9]+$/u.test(clean) ? "F" + clean.slice(1) : clean;
+}
+
 export function groupStatus(
-  id: string,
+  row: Pick<Turbine, "id" | "default_status">,
   settings: EnergySettings,
   kmz?: KMZFile,
   match?: KMZMatch,
 ): Status {
+  const { id } = row;
   if (settings.groups && Object.hasOwn(settings.groups, id)) {
     return settings.groups[id];
   }
   if (match && Object.hasOwn(match.statuses, id)) return match.statuses[id];
-  return kmz ? "exclude" : "primary";
+  if (kmz) return "exclude";
+  // Older browser caches predate default_status but retain the original ID.
+  return row.default_status ?? (backupLabels.test(id) ? "backup" : "primary");
 }
 
 export function groupTurbines(
@@ -85,7 +102,7 @@ export function groupTurbines(
     exclude: [],
   };
   for (const row of rows) {
-    groups[groupStatus(row.id, settings, kmz, match)].push(row);
+    groups[groupStatus(row, settings, kmz, match)].push(row);
   }
   return groups;
 }
@@ -156,14 +173,10 @@ export function energyConfig(
   kmz?: KMZFile,
   match?: KMZMatch,
 ) {
-  const status = (row: Turbine) => groupStatus(row.id, settings, kmz, match);
-  const list = (group: Status) =>
-    (file.turbines ?? [])
-      .filter((row) => status(row) === group)
-      .map((row) => row.id);
+  const groups = groupTurbines(file.turbines ?? [], settings, kmz, match);
   return {
-    primary_ids: list("primary"),
-    excluded_ids: list("exclude"),
+    primary_ids: groups.primary.map((row) => row.id),
+    excluded_ids: groups.exclude.map((row) => row.id),
     consider_curtailment: settings.consider_curtailment ?? false,
     curtailment_percent: settings.curtailment_percent ?? 7,
     model_overrides: settings.model_overrides ?? {},

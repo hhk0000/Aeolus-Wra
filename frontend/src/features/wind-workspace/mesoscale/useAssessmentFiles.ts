@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import {
   hasCurrentEnergyCoordinates,
@@ -6,6 +6,7 @@ import {
   type KMZFile,
   type KMZMatch,
 } from "../energyResultModel";
+import { updateArchivedProject } from "../projectArchiveApi";
 import type { Assessment, Source } from "./assessmentModel";
 
 export function useAssessmentFiles({
@@ -30,6 +31,7 @@ export function useAssessmentFiles({
   clearResult: (clearError?: boolean) => void;
 }) {
   const removeDialog = useRef<HTMLDialogElement>(null);
+  const [uploadingKMZ, setUploadingKMZ] = useState(false);
 
   const energySettings = state.energySettings ?? {};
   const legacyEnergyId = hasCurrentEnergyCoordinates(state.energy)
@@ -58,6 +60,7 @@ export function useAssessmentFiles({
   async function uploadEnergyKMZ(file?: File) {
     if (!file || busy) return;
     setBusy(true);
+    setUploadingKMZ(true);
     setError("");
     try {
       const form = new FormData();
@@ -72,6 +75,28 @@ export function useAssessmentFiles({
       change({
         energyKMZ: { id, name, points },
         energyMatch: "statuses" in response ? response : undefined,
+        energySettings: { ...energySettings, groups: undefined },
+      });
+      onProjectChanged?.();
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setUploadingKMZ(false);
+      setBusy(false);
+    }
+  }
+
+  async function removeKMZ() {
+    if (!state.energyKMZ || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (projectId) {
+        await updateArchivedProject(projectId, { files: { kmz: null } });
+      }
+      change({
+        energyKMZ: undefined,
+        energyMatch: undefined,
         energySettings: { ...energySettings, groups: undefined },
       });
       onProjectChanged?.();
@@ -185,8 +210,10 @@ export function useAssessmentFiles({
     energySettings,
     legacyEnergyId,
     removeDialog,
+    removeKMZ,
     removeSource,
     upload,
     uploadEnergyKMZ,
+    uploadingKMZ,
   };
 }

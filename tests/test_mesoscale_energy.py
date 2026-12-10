@@ -13,10 +13,12 @@ from docx.shared import Cm
 from fastapi.testclient import TestClient
 from lxml import etree
 from wind_platform.main import create_app
+from wind_platform.services.energy_kmz import match_points, read_points
 from wind_platform.services.energy_results import (
     ENERGY_PARSE_VERSION,
     EnergyConfig,
     energy_result,
+    format_turbine_display_id,
     parse_energy,
 )
 
@@ -43,6 +45,87 @@ RAW = (
     b"2023-01-01 00:00\t5\t90\n2023-01-01 01:00\t6\t90\n2023-12-31 23:00\t8\t90\n"
 )
 BASE = "/api/v1/reports"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("16", "F16"),
+        ("１６．０", "F16"),
+        ("16#", "F16"),
+        ("#16", "F16"),
+        ("16号", "F16"),
+        ("22-备选", "F22"),
+        ("22备选", "F22"),
+        ("22（备选）", "F22"),
+        ("05", "F05"),
+        ("1", "F1"),
+        ("A12", "A12"),
+        ("F12", "F12"),
+        ("f12", "F12"),
+        ("t22-备选", "t22"),
+        ("t22备选", "t22"),
+        ("t22（备选）", "t22"),
+        ("T22_备用", "T22"),
+        ("22候选", "F22"),
+        ("t22(正选)", "t22"),
+        ("WTG16", "WTG16"),
+        ("1-1", "1-1"),
+        ("北区1", "北区1"),
+    ],
+)
+def test_turbine_display_id(raw, expected):
+    assert format_turbine_display_id(raw) == expected
+
+
+@pytest.mark.parametrize("name", ["t22-备选", "t22备选", "t22（备选）"])
+def test_backup_labels_in_workbook_and_kml(name):
+    raw = (
+        f"{HEADER}\n16,12000,5,A,220,109.5,24.1,5\n{name},10000,5,A,220,109.51,24.1,5\n"
+    ).encode()
+    parsed = parse_energy(raw)
+    primary, backup = parsed["turbines"]
+    assert (primary["default_status"], backup["default_status"]) == ("primary", "backup")
+    assert backup["id"] == name
+    result = energy_result(parsed, 100, EnergyConfig())
+    assert [row["id"] for row in result["primary"]] == ["16"]
+    assert [row["id"] for row in result["backup"]] == [name]
+    override = energy_result(parsed, 100, EnergyConfig(primary_ids=[name]))
+    assert [row["id"] for row in override["primary"]] == [name]
+
+    kml = (
+        '<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark>'
+        f"<name>{name}</name><Point><coordinates>0,0</coordinates></Point>"
+        "</Placemark></kml>"
+    ).encode()
+    points = read_points(kml)
+    assert points[0]["status"] == "backup"
+    assert match_points(points, [{**backup, "id": "22"}])["statuses"] == {"22": "backup"}
+
+
+def test_word_export_uses_detected_groups_and_display_ids_without_explicit_config(tmp_path):
+    turbine_ids = ["16", "A12", "F12", "22-备选", "t22-备选", "t22备选", "t22（备选）"]
+    energy = xlsx(
+        "Energy",
+        [
+            {"A": "序号", "B": "尾流后理论年发电量(MWh)", "C": "单机容量(MW)"},
+            *[
+                {"A": name, "B": str(12000 - index * 100), "C": "5"}
+                for index, name in enumerate(turbine_ids)
+            ],
+        ],
+    )
+    client = TestClient(create_app(tmp_path))
+    response = client.post(
+        f"{BASE}/templates/mesoscale/1.3.7/export",
+        files={"data": ("wind.txt", RAW), "energy": ("energy.xlsx", energy)},
+        data={"density": "1.2"},
+    )
+    assert response.status_code == 200, response.text[:500]
+    doc = Document(BytesIO(response.content))
+    table = next(t for t in doc.tables if t.rows[0].cells[0].text == "风机编号")
+    ids = [row.cells[0].text.replace("\u200b", "") for row in table.rows]
+    assert ids == ["风机编号", "F16", "A12", "F12", "平均值", "求和", "F22", "t22", "t22", "t22"]
 
 
 def test_energy_model_names_and_capacity_weighting():
@@ -120,7 +203,7 @@ def test_word_energy_report_uses_selected_points_and_repeating_headers(
     assert caption.alignment == WD_ALIGN_PARAGRAPH.CENTER
     assert all(r.font.size.pt == 10.5 and r.bold for r in caption.runs if r.text)
     assert len(table.columns) == (13 if limited else 12)
-    assert [r.cells[0].text for r in table.rows] == ["风机编号", "2", "1", "平均值", "求和", "3"]
+    assert [r.cells[0].text for r in table.rows] == ["风机编号", "F2", "F1", "平均值", "求和", "F3"]
     assert table.rows[0]._tr.trPr.find(qn("w:tblHeader")) is not None
     assert all(r._tr.trPr.find(qn("w:cantSplit")) is not None for r in table.rows[1:])
     assert table.rows[0].cells[-2].text == "尾流 (%)"

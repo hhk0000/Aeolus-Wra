@@ -18,11 +18,15 @@ def group(name):
     return next((kind for kind, words in KEYWORDS.items() if any(w in name for w in words)), None)
 
 
-def match_key(name):
-    key = unicodedata.normalize("NFKC", name).casefold()
+def without_group_labels(name):
     for labels in KEYWORDS.values():
         for label in labels:
-            key = key.replace(label, "")
+            name = name.replace(label, "")
+    return name
+
+
+def match_key(name):
+    key = without_group_labels(unicodedata.normalize("NFKC", name).casefold())
     key = re.sub(r"\s+", "", key).strip("-_()[]")
     key = re.sub(r"^(?:wtg|f|t|#)+(?=\d)", "", key)
     return re.sub(r"(?<=\d)\.0+$", "", key)

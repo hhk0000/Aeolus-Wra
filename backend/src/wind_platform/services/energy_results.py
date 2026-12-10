@@ -11,6 +11,7 @@ from statistics import mean
 from pydantic import BaseModel, Field
 
 from wind_platform.core.calculations import CalculationError
+from wind_platform.services.energy_kmz import group, without_group_labels
 from wind_platform.services.energy_workbook import workbook_sheets
 
 ENERGY_PARSE_VERSION = 2
@@ -108,6 +109,15 @@ def positive(value):
 def turbine_id(value):
     value = value.strip()
     return re.sub(r"(?<=\d)\.0+$", "", value) if re.fullmatch(r"\d+(?:\.0+)?", value) else value
+
+
+def format_turbine_display_id(raw_id):
+    clean = without_group_labels(unicodedata.normalize("NFKC", raw_id))
+    clean = re.sub(r"^[\s\-_()\[\]]+|[\s\-_()\[\]]+$", "", clean)
+    numeric = re.fullmatch(r"[#号]*([0-9]+)(?:\.0+)?[#号]*", clean)
+    if numeric:
+        return "F" + numeric[1]
+    return "F" + clean[1:] if re.fullmatch(r"f[0-9]+", clean) else clean
 
 
 def find_table(rows, required):
@@ -316,6 +326,7 @@ def parse_energy(raw):
             {
                 **values,
                 "id": name,
+                "default_status": group(name) or "primary",
                 "index": index,
                 "capacity": capacity,
                 "diameter": diameter,
@@ -343,13 +354,23 @@ def parse_energy(raw):
 
 
 def energy_result(parsed, factor, config):
-    ids = {row["id"] for row in parsed["turbines"]}
+    turbines = parsed["turbines"]
+    ids = {row["id"] for row in turbines}
     excluded = set(config.excluded_ids)
-    selected = set(config.primary_ids) if config.primary_ids is not None else ids - excluded
+    selected = (
+        set(config.primary_ids)
+        if config.primary_ids is not None
+        else {
+            row["id"]
+            for row in turbines
+            if (row.get("default_status") or group(row["id"])) != "backup"
+        }
+        - excluded
+    )
     if not selected <= ids or not excluded <= ids or selected & excluded:
         raise CalculationError("机位分组与当前发电量表不一致，请重新确认分组。")
     rows = []
-    for original in sorted(parsed["turbines"], key=lambda r: -r["energy"]):
+    for original in sorted(turbines, key=lambda r: -r["energy"]):
         if original["id"] in excluded:
             continue
         row = original.copy()

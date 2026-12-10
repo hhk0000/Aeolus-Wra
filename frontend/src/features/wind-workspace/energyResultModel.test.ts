@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   energyConfig,
+  formatTurbineDisplayId,
+  groupStatus,
   groupTurbines,
   summarizeEnergy,
   type EnergySettings,
@@ -35,6 +37,64 @@ describe("energy results", () => {
   const second = turbine("A2", 2, 12_000, 4, null);
   const third = turbine("A3", 1, 30_000, 5, 8);
   const rows = [first, second, third];
+
+  it.each([
+    ["16", "F16"],
+    ["１６．０", "F16"],
+    ["16#", "F16"],
+    ["#16", "F16"],
+    ["16号", "F16"],
+    ["22-备选", "F22"],
+    ["22备选", "F22"],
+    ["22（备选）", "F22"],
+    ["05", "F05"],
+    ["1", "F1"],
+    ["A12", "A12"],
+    ["F12", "F12"],
+    ["f12", "F12"],
+    ["t22-备选", "t22"],
+    ["t22备选", "t22"],
+    ["t22（备选）", "t22"],
+    ["T22_备用", "T22"],
+    ["22候选", "F22"],
+    ["t22(正选)", "t22"],
+    ["WTG16", "WTG16"],
+    ["1-1", "1-1"],
+    ["北区1", "北区1"],
+  ])("formats turbine ID %s as %s", (id, expected) => {
+    expect(formatTurbineDisplayId(id)).toBe(expected);
+  });
+
+  it.each(["t22-备选", "t22备选", "t22（备选）"])(
+    "groups saved ID %s as backup and keeps the raw key for overrides",
+    (id) => {
+      const row = { ...second, id };
+      expect(groupStatus(row, {})).toBe("backup");
+      const file = { id: "test", name: "energy.csv", turbines: [row, first] };
+      expect(energyConfig(file, {}).primary_ids).toEqual(["A1"]);
+      expect(
+        energyConfig(file, { groups: { [id]: "primary" } }).primary_ids,
+      ).toEqual([id, "A1"]);
+    },
+  );
+
+  it("prioritizes manual overrides, then KMZ, then the Excel default", () => {
+    const row = { ...second, default_status: "backup" as const };
+    const match: KMZMatch = {
+      id: "kmz",
+      name: "groups.kml",
+      points: [],
+      statuses: { A2: "primary" },
+      unmatched_ids: ["A1"],
+      missing_points: [],
+    };
+    expect(groupStatus(row, {})).toBe("backup");
+    expect(groupStatus(row, {}, match, match)).toBe("primary");
+    expect(groupStatus(row, { groups: { A2: "exclude" } }, match, match)).toBe(
+      "exclude",
+    );
+    expect(groupStatus(first, {}, match, match)).toBe("exclude");
+  });
 
   it("groups overrides before KMZ matches and excludes unmatched turbines", () => {
     const match: KMZMatch = {

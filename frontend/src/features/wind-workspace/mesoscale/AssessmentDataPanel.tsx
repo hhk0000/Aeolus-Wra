@@ -11,7 +11,6 @@ type Props = Pick<
   | "source"
   | "state"
   | "upload"
-  | "uploadEnergyKMZ"
 >;
 export default function AssessmentDataPanel({
   busy,
@@ -23,7 +22,6 @@ export default function AssessmentDataPanel({
   source,
   state,
   upload,
-  uploadEnergyKMZ,
 }: Props) {
   return (
     <div className="ww-assessment-upload-section">
@@ -75,11 +73,11 @@ export default function AssessmentDataPanel({
               <span className="ww-dropzone-hint">点击上方区域可替换文件</span>
               <button
                 type="button"
-                className="ww-button project-delete-confirm"
+                className="ww-button"
                 disabled={busy}
                 onClick={() => removeDialog.current?.showModal()}
               >
-                删除
+                移除
               </button>
             </div>
           )}
@@ -172,97 +170,6 @@ export default function AssessmentDataPanel({
             </div>
           )}
         </div>
-        <div
-          className={`ww-dropzone ${state.energyKMZ ? "is-loaded" : ""}`}
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => {
-            event.preventDefault();
-            const file = event.dataTransfer.files?.[0];
-            void uploadEnergyKMZ(file);
-          }}
-        >
-          <label className="ww-dropzone-trigger">
-            <input
-              type="file"
-              accept=".kmz,.kml"
-              disabled={busy}
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0];
-                event.currentTarget.value = "";
-                void uploadEnergyKMZ(file);
-              }}
-            />
-            {state.energyKMZ ? (
-              <div className="ww-upload-card-meta">
-                <div>
-                  <strong>{state.energyKMZ.name}</strong>
-                  <div className="ww-file-tags">
-                    {state.energyMatch ? (
-                      <>
-                        <span className="ww-file-tag">
-                          正选{" "}
-                          {
-                            Object.values(state.energyMatch.statuses).filter(
-                              (s) => s === "primary",
-                            ).length
-                          }{" "}
-                          · 备选{" "}
-                          {
-                            Object.values(state.energyMatch.statuses).filter(
-                              (s) => s === "backup",
-                            ).length
-                          }
-                        </span>
-                        {(state.energyMatch.unmatched_ids.length > 0 ||
-                          state.energyMatch.missing_points.length > 0) && (
-                          <span className="ww-file-tag is-warn">
-                            待核对{" "}
-                            {state.energyMatch.unmatched_ids.length +
-                              state.energyMatch.missing_points.length}{" "}
-                            项
-                          </span>
-                        )}
-                      </>
-                    ) : (
-                      <span className="ww-file-tag">
-                        已读取 {state.energyKMZ.points.length} 个点位 ·
-                        补传发电量表后自动匹配
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="ww-dropzone-empty">
-                <span className="ww-dropzone-badge">机位正备选（选填）</span>
-                <strong>拖拽或点击上传 KMZ / KML</strong>
-                <small>自动识别正选、备选分组并与发电量表匹配</small>
-              </div>
-            )}
-          </label>
-          {state.energyKMZ && (
-            <div className="ww-dropzone-actions">
-              <span className="ww-dropzone-hint">点击上方区域可替换文件</span>
-              <button
-                type="button"
-                className="ww-button"
-                disabled={busy}
-                onClick={() =>
-                  change({
-                    energyKMZ: undefined,
-                    energyMatch: undefined,
-                    energySettings: {
-                      ...energySettings,
-                      groups: undefined,
-                    },
-                  })
-                }
-              >
-                移除
-              </button>
-            </div>
-          )}
-        </div>
       </div>
 
       {busy && (
@@ -271,7 +178,7 @@ export default function AssessmentDataPanel({
         </p>
       )}
 
-      {(source?.year || state.energy || state.energyKMZ) && (
+      {(source?.year || state.energy) && (
         <div className="ww-report-actions">
           {source?.year && (
             <button
@@ -282,7 +189,7 @@ export default function AssessmentDataPanel({
               进入长期分析
             </button>
           )}
-          {(state.energy || state.energyKMZ) && (
+          {state.energy && (
             <button
               className="ww-button"
               type="button"

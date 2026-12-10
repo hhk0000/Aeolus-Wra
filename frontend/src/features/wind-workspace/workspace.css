@@ -3196,7 +3196,7 @@
 }
 .ww-assessment-upload-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   align-items: stretch;
 }
@@ -3468,11 +3468,6 @@
 .ww-assessment-export-meta strong {
   font-size: 14px;
   overflow-wrap: anywhere;
-}
-@media (max-width: 1120px) {
-  .ww-assessment-upload-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 @media (max-width: 820px) {
   .ww-assessment-upload-grid,

@@ -1,8 +1,9 @@
-import { useState, type MouseEvent } from "react";
+import { useRef, useState, type MouseEvent } from "react";
 import "./energyResultTable.css";
 
 import {
   curtailedEnergy,
+  formatTurbineDisplayId,
   groupStatus,
   groupTurbines,
   netEnergy,
@@ -131,6 +132,10 @@ export default function EnergyResultTable({
   match,
   settings,
   factor,
+  busy,
+  uploadingKMZ,
+  onUploadKMZ,
+  onRemoveKMZ,
   onManageFiles,
   onSettings,
 }: {
@@ -139,10 +144,15 @@ export default function EnergyResultTable({
   match?: KMZMatch;
   settings: EnergySettings;
   factor?: number;
+  busy: boolean;
+  uploadingKMZ: boolean;
+  onUploadKMZ: (file: File) => Promise<void>;
+  onRemoveKMZ: () => Promise<void>;
   onManageFiles: () => void;
   onSettings: (value: EnergySettings) => void;
 }) {
   const limited = settings.consider_curtailment ?? false;
+  const kmzInput = useRef<HTMLInputElement>(null);
   const percent = settings.curtailment_percent ?? 7;
   const [curtailmentDraft, setCurtailmentDraft] = useState<string | null>(null);
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
@@ -155,7 +165,7 @@ export default function EnergyResultTable({
   const allRows = [...(coordinatesReady ? (file?.turbines ?? []) : [])].sort(
     (a, b) => b.energy - a.energy,
   );
-  const status = (row: Turbine) => groupStatus(row.id, settings, kmz, match);
+  const status = (row: Turbine) => groupStatus(row, settings, kmz, match);
   const {
     primary: selected,
     backup: reserve,
@@ -293,7 +303,7 @@ export default function EnergyResultTable({
           ? energy / model.capacity
           : undefined;
       return [
-        row.id,
+        formatTurbineDisplayId(row.id),
         row.x,
         row.y,
         row.hub.replace(/\.0+$/, ""),
@@ -461,7 +471,7 @@ export default function EnergyResultTable({
         key={row.id}
         className={isBackup ? "ww-energy-backup-row" : undefined}
       >
-        <th scope="row">{row.id}</th>
+        <th scope="row">{formatTurbineDisplayId(row.id)}</th>
         <td className="is-num">{row.x}</td>
         <td className="is-num">{row.y}</td>
         <td className="is-center">{row.hub.replace(/\.0+$/, "")}</td>
@@ -483,7 +493,7 @@ export default function EnergyResultTable({
           <div
             className="ww-energy-seg"
             role="group"
-            aria-label={"机位 " + row.id + " 分组"}
+            aria-label={"机位 " + formatTurbineDisplayId(row.id) + " 分组"}
           >
             {groupChoices.map(({ value, label, ariaLabel, title }) => (
               <button
@@ -504,11 +514,61 @@ export default function EnergyResultTable({
     );
   }
 
+  const kmzControls = (
+    <div className="ww-energy-kmz-controls">
+      <button
+        type="button"
+        className="ww-energy-file-chip"
+        disabled={busy}
+        title={
+          kmz ? `${kmz.name}（点击替换 KMZ/KML 分组）` : "导入 KMZ 或 KML 分组"
+        }
+        onClick={() => kmzInput.current?.click()}
+      >
+        {uploadingKMZ ? (
+          "导入中…"
+        ) : kmz ? (
+          <>
+            <span>KMZ ·</span>
+            <strong>{kmz.name}</strong>
+          </>
+        ) : (
+          "导入 KMZ 分组"
+        )}
+      </button>
+      {kmz && (
+        <button
+          type="button"
+          className="ww-energy-file-chip"
+          aria-label="移除 KMZ 分组"
+          disabled={busy}
+          onClick={() => void onRemoveKMZ()}
+        >
+          移除
+        </button>
+      )}
+    </div>
+  );
+  const showTable = !!file?.turbines && coordinatesReady;
+
   return (
     <section
       className="ww-assessment-rows ww-energy-section"
       aria-label="发电量结果表"
     >
+      <input
+        ref={kmzInput}
+        type="file"
+        accept=".kmz,.kml"
+        hidden
+        disabled={busy}
+        aria-label="选择 KMZ 或 KML 分组文件"
+        onChange={(event) => {
+          const selectedFile = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (selectedFile) void onUploadKMZ(selectedFile);
+        }}
+      />
       <div className="ww-energy-header">
         <div className="ww-energy-heading">
           <h3>发电量结果表</h3>
@@ -521,35 +581,24 @@ export default function EnergyResultTable({
             </span>
           )}
         </div>
-        {(file || kmz) && (
-          <div className="ww-energy-source-bar">
-            {file && (
-              <button
-                type="button"
-                className="ww-energy-file-chip"
-                title={file.name + "（点击前往「1. 数据资料」管理或更换文件）"}
-                onClick={onManageFiles}
-              >
-                <strong>{file.name}</strong>
-                {coordinatesReady && file.source && (
-                  <span>
-                    {sourceLabels[file.source]} · {allRows.length} 台
-                  </span>
-                )}
-              </button>
-            )}
-            {kmz && (
-              <button
-                type="button"
-                className="ww-energy-file-chip"
-                title={kmz.name + "（点击前往「1. 数据资料」管理或更换文件）"}
-                onClick={onManageFiles}
-              >
-                KMZ · {kmz.name}
-              </button>
-            )}
-          </div>
-        )}
+        <div className="ww-energy-source-bar">
+          {file && (
+            <button
+              type="button"
+              className="ww-energy-file-chip"
+              title={file.name + "（点击前往「1. 数据资料」管理或更换文件）"}
+              onClick={onManageFiles}
+            >
+              <strong>{file.name}</strong>
+              {coordinatesReady && file.source && (
+                <span>
+                  {sourceLabels[file.source]} · {allRows.length} 台
+                </span>
+              )}
+            </button>
+          )}
+          {!showTable && kmzControls}
+        </div>
       </div>
 
       {!file && (
@@ -557,7 +606,7 @@ export default function EnergyResultTable({
           <p>
             {kmz
               ? `已保存机位分组「${kmz.name}」（${kmz.points.length} 个点位），请前往「1. 数据资料」补传 WT、格林威治或兼容格式发电量表，上传后自动匹配。`
-              : "尚未上传发电量计算表。请在「1. 数据资料」中上传逐台发电量表（可选同步上传 KMZ/KML 正备选分组），上传后自动生成机位明细与 Word 表 2.3-1。"}
+              : "尚未上传发电量计算表。请在「1. 数据资料」中上传逐台发电量表。"}
           </p>
           <button
             className="ww-button primary"
@@ -586,6 +635,19 @@ export default function EnergyResultTable({
               <strong className="ww-energy-metric-value">
                 {selected.length} 台
                 {capacity > 0 && ` · ${cleanCapacity(capacity)} MW`}
+              </strong>
+            </div>
+            <div className="ww-energy-metric">
+              <span className="ww-energy-metric-label">综合修正系数</span>
+              <strong
+                className={`ww-energy-metric-value${factor === undefined ? " ww-inline-warn" : ""}`}
+                title={
+                  factor === undefined
+                    ? "请先补齐上方敏感性分析的平均损失"
+                    : undefined
+                }
+              >
+                {factor !== undefined ? `${number(factor)}%` : "待补齐"}
               </strong>
             </div>
             <div className="ww-energy-metric">
@@ -681,15 +743,7 @@ export default function EnergyResultTable({
               </span>
             )}
             <div className="ww-energy-factor-note">
-              {factor === undefined ? (
-                <span className="ww-inline-warn">
-                  请先补齐上方敏感性分析的平均损失
-                </span>
-              ) : (
-                <span>
-                  综合修正系数 <strong>{number(factor)}%</strong>
-                </span>
-              )}
+              {kmzControls}
               <button
                 type="button"
                 className="ww-button ww-energy-copy-btn"
@@ -891,7 +945,8 @@ export default function EnergyResultTable({
                 {excluded.map((row) => (
                   <li key={row.id}>
                     <span>
-                      <strong>{row.id}</strong> · {number(row.energy)} MWh/y
+                      <strong>{formatTurbineDisplayId(row.id)}</strong> ·{" "}
+                      {number(row.energy)} MWh/y
                     </span>
                     <span className="ww-energy-excluded-actions">
                       {groupChoices
@@ -902,7 +957,9 @@ export default function EnergyResultTable({
                             className={"ww-energy-pill is-" + value}
                             type="button"
                             title={title}
-                            aria-label={row.id + " " + ariaLabel}
+                            aria-label={
+                              formatTurbineDisplayId(row.id) + " " + ariaLabel
+                            }
                             onClick={() => setStatus(row, value)}
                           >
                             {label}
@@ -929,7 +986,8 @@ export default function EnergyResultTable({
                       .map((row) => (
                         <li key={row.id}>
                           <span className="ww-energy-exception-label">
-                            <strong>{row.id}</strong> · {labels[status(row)]}
+                            <strong>{formatTurbineDisplayId(row.id)}</strong> ·{" "}
+                            {labels[status(row)]}
                           </span>
                           <span className="ww-energy-exception-actions">
                             <button
@@ -972,7 +1030,8 @@ export default function EnergyResultTable({
                     {match.missing_points.map((point, index) => (
                       <li key={index}>
                         <span className="ww-energy-exception-label">
-                          <strong>{point.name}</strong> · {labels[point.status]}
+                          <strong>{formatTurbineDisplayId(point.name)}</strong>{" "}
+                          · {labels[point.status]}
                         </span>
                         <span className="ww-energy-exception-coords">
                           {point.lon}, {point.lat}

@@ -44,6 +44,27 @@
   gap: 8px;
 }
 
+.ww-energy-kmz-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ww-energy-kmz-controls > :nth-child(2) {
+  flex-shrink: 0;
+}
+
+.ww-energy-kmz-controls .ww-energy-file-chip {
+  min-width: 0;
+}
+
+.ww-energy-kmz-controls .ww-energy-file-chip:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+
 .ww-energy-file-chip {
   display: inline-flex;
   align-items: center;
@@ -97,10 +118,10 @@ button.ww-energy-file-chip:hover {
   max-width: 68ch;
 }
 
-/* Compact 4-item engineering readout strip */
+/* Compact 5-item engineering readout strip */
 .ww-energy-metrics {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   border: 1px solid var(--ui-line);
   border-radius: 10px;
   background: var(--ui-subtle);
@@ -699,6 +720,7 @@ button.ww-energy-file-chip:hover {
 
 .ww-energy-factor-note {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }

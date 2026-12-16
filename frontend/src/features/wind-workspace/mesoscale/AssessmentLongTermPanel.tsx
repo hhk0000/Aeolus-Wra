@@ -23,7 +23,7 @@ type Props = Pick<
   | "yearLabel"
 >;
 
-const QUICK_YEAR_SPANS = [10, 15, 20] as const;
+const YEAR_SPANS = Array.from({ length: 20 }, (_, index) => index + 1);
 
 export default function AssessmentLongTermPanel({
   analysisYear,
@@ -47,24 +47,49 @@ export default function AssessmentLongTermPanel({
     key: string;
     start: string;
     end: string;
+    years: number;
   }>({
     key: syncKey,
     start: defaultStart,
     end: defaultEnd,
+    years: windowYears,
   });
 
-  const startValue = draft.key === syncKey ? draft.start : defaultStart;
-  const endValue = draft.key === syncKey ? draft.end : defaultEnd;
+  const current =
+    draft.key === syncKey
+      ? draft
+      : {
+          key: syncKey,
+          start: defaultStart,
+          end: defaultEnd,
+          years: windowYears,
+        };
+  const { start: startValue, end: endValue } = current;
   const minDate = source?.first?.slice(0, 10);
   const maxDate = sourceExclusiveEndDate(source);
   const hasCustomActive = Boolean(state.periodStart && state.periodEnd);
-  const isDirty =
-    startValue !== (state.periodStart ?? defaultStart) ||
-    endValue !== (state.periodEnd ?? defaultEnd);
+  const isDirty = startValue !== defaultStart || endValue !== defaultEnd;
   const validation = validateCustomPeriodDraft(startValue, endValue, source);
+  const draftYears = validateCustomPeriodDraft(startValue, endValue).years;
 
-  const updateDraft = (nextStart: string, nextEnd: string) => {
-    setDraft({ key: syncKey, start: nextStart, end: nextEnd });
+  const updateDraft = (
+    nextStart: string,
+    nextEnd: string,
+    years = validateCustomPeriodDraft(nextStart, nextEnd).years ??
+      current.years,
+  ) => {
+    if (busy) return;
+    setDraft({ key: syncKey, start: nextStart, end: nextEnd, years });
+    if (
+      validateCustomPeriodDraft(nextStart, nextEnd, source).valid &&
+      (nextStart !== defaultStart || nextEnd !== defaultEnd)
+    ) {
+      void updateLongTermPeriod(nextStart, nextEnd);
+    }
+  };
+
+  const changeSpan = (start: string, years: number) => {
+    updateDraft(start, shiftAnniversaryDate(start, years) ?? "", years);
   };
 
   return (
@@ -90,7 +115,7 @@ export default function AssessmentLongTermPanel({
                   disabled={busy}
                   value={startValue}
                   onChange={(event) =>
-                    updateDraft(event.target.value, endValue)
+                    changeSpan(event.target.value, current.years)
                   }
                 />
               </label>
@@ -107,78 +132,61 @@ export default function AssessmentLongTermPanel({
                   }
                 />
               </label>
-              {startValue && (
-                <div
-                  className="ww-longterm-quick-spans"
-                  aria-label="按起点快捷对齐整周年"
+              <label>
+                <span>统计跨度</span>
+                <select
+                  value={draftYears ?? ""}
+                  disabled={busy || !startValue}
+                  onChange={(event) =>
+                    changeSpan(startValue, Number(event.target.value))
+                  }
                 >
-                  <span>快捷跨度</span>
-                  <div className="ww-longterm-quick-buttons">
-                    {QUICK_YEAR_SPANS.map((span) => {
-                      const candidateEnd = shiftAnniversaryDate(
-                        startValue,
-                        span,
-                      );
-                      const outOfBounds = Boolean(
-                        !candidateEnd || (maxDate && candidateEnd > maxDate),
-                      );
-                      return (
-                        <button
-                          key={span}
-                          type="button"
-                          className={`ww-button ww-chip-button ${endValue === candidateEnd ? "is-selected" : ""}`}
-                          disabled={busy || outOfBounds}
-                          title={
-                            outOfBounds
-                              ? `超出资料截止日期 ${maxDate ?? ""}`
-                              : `将终点设为 ${candidateEnd}`
-                          }
-                          onClick={() => {
-                            if (candidateEnd) {
-                              updateDraft(startValue, candidateEnd);
-                            }
-                          }}
-                        >
-                          {span} 年
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+                  <option value="" disabled>
+                    请选择年数
+                  </option>
+                  {YEAR_SPANS.map((years) => {
+                    const candidateEnd = shiftAnniversaryDate(
+                      startValue,
+                      years,
+                    );
+                    return (
+                      <option
+                        key={years}
+                        value={years}
+                        disabled={
+                          !candidateEnd ||
+                          Boolean(maxDate && candidateEnd > maxDate)
+                        }
+                      >
+                        {years} 年
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+              <button
+                type="button"
+                className="ww-button"
+                disabled={busy || (!hasCustomActive && !isDirty)}
+                onClick={() => {
+                  setDraft({
+                    key: syncKey,
+                    start: defaultStart,
+                    end: defaultEnd,
+                    years: windowYears,
+                  });
+                  if (hasCustomActive) {
+                    void updateLongTermPeriod(undefined, undefined);
+                  }
+                }}
+              >
+                恢复默认
+              </button>
               <div className="ww-longterm-period-actions">
                 <button
                   type="button"
-                  className="ww-button primary"
-                  disabled={
-                    busy || !validation.valid || (!isDirty && hasCustomActive)
-                  }
-                  onClick={() =>
-                    void updateLongTermPeriod(startValue, endValue)
-                  }
-                >
-                  {busy ? "正在计算…" : "应用时期"}
-                </button>
-                {(hasCustomActive || isDirty) && (
-                  <button
-                    type="button"
-                    className="ww-button"
-                    disabled={busy}
-                    onClick={() => {
-                      if (hasCustomActive) {
-                        void updateLongTermPeriod(undefined, undefined);
-                      } else {
-                        updateDraft(defaultStart, defaultEnd);
-                      }
-                    }}
-                  >
-                    恢复默认资料期
-                  </button>
-                )}
-                <button
-                  type="button"
                   className="ww-button"
-                  disabled={busy}
+                  disabled={busy || isDirty}
                   onClick={() => openWindTab("representative")}
                 >
                   进入代表年分析 →
@@ -190,12 +198,24 @@ export default function AssessmentLongTermPanel({
                 可用资料范围：{minDate ?? "—"} 至 {maxDate ?? "—"}
                 （按截取起点划滚动周年，终点当天不纳入统计）
               </span>
-              {hasCustomActive && (
-                <span className="ww-file-tag">
-                  当前已应用自定义时期（{windowYears} 年）
-                </span>
-              )}
+              {busy ? (
+                <span role="status">正在计算…</span>
+              ) : isDirty ? (
+                <span role="status">下方仍显示上次计算结果</span>
+              ) : null}
             </div>
+            {!busy && isDirty && validation.valid && (
+              <div className="ww-longterm-period-hint" role="alert">
+                <span>当前时期计算未完成。</span>
+                <button
+                  type="button"
+                  className="ww-button"
+                  onClick={() => updateDraft(startValue, endValue)}
+                >
+                  重试
+                </button>
+              </div>
+            )}
             {validation.error && (
               <div className="ww-longterm-period-hint" role="alert">
                 <span>{validation.error}</span>

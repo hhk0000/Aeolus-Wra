@@ -15,6 +15,26 @@ import AssessmentEnergyPanel from "./mesoscale/AssessmentEnergyPanel";
 import AssessmentChartPreview from "./mesoscale/AssessmentChartPreview";
 import AssessmentReportPanel from "./mesoscale/AssessmentReportPanel";
 
+const statusLabels = {
+  done: "已完成",
+  warn: "资料或参数待补充",
+  idle: "尚未开始",
+  ready: "参数已就绪，待运行分析",
+  outdated: "结果已过期，需重新分析",
+};
+
+function StatusDot({ status }: { status: keyof typeof statusLabels }) {
+  const label = statusLabels[status];
+  return (
+    <i
+      className={`ww-step-dot ww-step-dot-${status}`}
+      role="img"
+      aria-label={label}
+      title={label}
+    />
+  );
+}
+
 export default function MesoscaleWorkspace({
   project,
   region,
@@ -49,8 +69,22 @@ export default function MesoscaleWorkspace({
     state,
     tab,
     windSubTab,
-    windowYears,
   } = model;
+  const dataStatus = !source ? "idle" : source.year ? "done" : "warn";
+  const representativeStatus = !source?.year
+    ? "idle"
+    : runOutdated
+      ? "outdated"
+      : state.runId
+        ? "done"
+        : canRun
+          ? "ready"
+          : "warn";
+  const energyStatus = !state.energy
+    ? "idle"
+    : combinedFactorNum === undefined
+      ? "warn"
+      : "done";
   const [windExpanded, setWindExpanded] = useState(true);
   const [chosen, setChosen] = useState(titles[0]);
   const [hoveredPoint, setHoveredPoint] = useState<{
@@ -78,32 +112,8 @@ export default function MesoscaleWorkspace({
               aria-label="资源评估配置"
             >
               {tabs.map((title, index) => {
-                const dotState =
-                  index === DATA
-                    ? source?.year
-                      ? "done"
-                      : "warn"
-                    : index === WIND
-                      ? state.runId && !runOutdated
-                        ? "done"
-                        : source?.year && !canRun
-                          ? "warn"
-                          : source?.year
-                            ? "done"
-                            : ""
-                      : combinedFactorNum === undefined
-                        ? "warn"
-                        : state.energy
-                          ? "done"
-                          : "";
                 if (index === WIND) {
                   const isWindActive = tab === WIND;
-                  const repDot =
-                    state.runId && !runOutdated
-                      ? "done"
-                      : source?.year && !canRun
-                        ? "warn"
-                        : "";
                   return (
                     <div key={title} className="ww-assessment-tree-group">
                       <button
@@ -113,7 +123,9 @@ export default function MesoscaleWorkspace({
                         aria-controls="assessment-panel"
                         aria-selected={isWindActive}
                         aria-expanded={windExpanded}
-                        className={isWindActive ? "active" : ""}
+                        className={
+                          isWindActive && !windExpanded ? "active" : ""
+                        }
                         onClick={() => {
                           if (isWindActive) {
                             setWindExpanded((open) => !open);
@@ -125,20 +137,17 @@ export default function MesoscaleWorkspace({
                         }}
                       >
                         <span className="ww-assessment-tree-label">
-                          <i
-                            className="ww-assessment-tree-caret"
-                            aria-hidden="true"
-                          >
-                            {windExpanded ? "▾" : "▸"}
-                          </i>
                           {index + 1}. {title}
                         </span>
-                        {dotState && (
-                          <i
-                            className={`ww-step-dot ww-step-dot-${dotState}`}
-                            aria-hidden="true"
-                          />
-                        )}
+                        <i
+                          className="ww-assessment-tree-caret"
+                          aria-hidden="true"
+                        />
+                        <StatusDot
+                          status={
+                            source?.year ? representativeStatus : dataStatus
+                          }
+                        />
                       </button>
                       {windExpanded && (
                         <div
@@ -161,16 +170,13 @@ export default function MesoscaleWorkspace({
                                 onClick={() => openWindTab(subId)}
                               >
                                 <span>{label}</span>
-                                {subId === "long-term" && source?.year ? (
-                                  <small className="ww-assessment-tree-meta">
-                                    {windowYears} 年
-                                  </small>
-                                ) : subId === "representative" && repDot ? (
-                                  <i
-                                    className={`ww-step-dot ww-step-dot-${repDot}`}
-                                    aria-hidden="true"
-                                  />
-                                ) : null}
+                                <StatusDot
+                                  status={
+                                    subId === "long-term"
+                                      ? dataStatus
+                                      : representativeStatus
+                                  }
+                                />
                               </button>
                             );
                           })}
@@ -193,15 +199,12 @@ export default function MesoscaleWorkspace({
                       setError("");
                     }}
                   >
-                    <span>
+                    <span className="ww-assessment-tree-label">
                       {index + 1}. {title}
                     </span>
-                    {dotState && (
-                      <i
-                        className={`ww-step-dot ww-step-dot-${dotState}`}
-                        aria-hidden="true"
-                      />
-                    )}
+                    <StatusDot
+                      status={index === DATA ? dataStatus : energyStatus}
+                    />
                   </button>
                 );
               })}

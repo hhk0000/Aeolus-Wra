@@ -3409,76 +3409,25 @@
   display: grid;
   gap: 4px;
 }
+
 .ww-assessment-tree-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  font-weight: 600;
 }
 .ww-assessment-tree-caret {
-  font-style: normal;
-  font-size: 11px;
-  color: var(--ui-muted);
-  width: 12px;
-  display: inline-block;
-  text-align: center;
+  width: 7px;
+  height: 7px;
+  margin: 0 3px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+[aria-expanded="true"] > .ww-assessment-tree-caret {
+  transform: rotate(45deg);
 }
 .ww-assessment-tree-children {
-  position: relative;
   display: grid;
-  gap: 4px;
-  padding: 2px 0 4px 22px;
-}
-.ww-assessment-tree-children::before {
-  content: "";
-  position: absolute;
-  left: 11px;
-  top: 2px;
-  bottom: 14px;
-  width: 1.5px;
-  background: var(--ww-line);
-}
-.ww-workspace-board .ww-primary-tabs .ww-assessment-tree-item {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 36px;
-  padding: 7px 10px;
-  border-radius: 7px;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--ui-muted);
-  background: transparent;
-}
-.ww-workspace-board .ww-primary-tabs .ww-assessment-tree-item::before {
-  content: "";
-  position: absolute;
-  left: -11px;
-  top: 50%;
-  width: 9px;
-  height: 1.5px;
-  background: var(--ww-line);
-}
-.ww-workspace-board .ww-primary-tabs .ww-assessment-tree-item:hover {
-  color: var(--ui-ink);
-  background: var(--ui-soft);
-}
-.ww-workspace-board .ww-primary-tabs .ww-assessment-tree-item.active {
-  background: var(--ui-sage-soft);
-  color: var(--ui-on-selected);
-  font-weight: 600;
-  box-shadow: inset 2.5px 0 0 var(--ui-sage);
-}
-.ww-workspace-board .ww-primary-tabs .ww-assessment-tree-item span {
-  font-size: 12.5px;
-  margin-right: 0;
-  color: inherit;
-}
-.ww-assessment-tree-meta {
-  font-size: 11px;
-  color: var(--ui-muted);
-  font-variant-numeric: tabular-nums;
+  gap: 2px;
+  padding-left: 20px;
 }
 .ww-assessment-section-header {
   display: flex;
@@ -3519,25 +3468,12 @@
   font-size: 12.5px;
   color: var(--ui-muted);
 }
-.ww-longterm-quick-spans {
-  display: grid;
-  gap: 4px;
-  font-size: 12.5px;
-  color: var(--ui-muted);
-}
-.ww-longterm-quick-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.ww-longterm-period-inputs select {
+  min-width: 96px;
 }
 .ww-chip-button {
   padding: 6px 10px;
   font-size: 12.5px;
-}
-.ww-chip-button.is-selected {
-  background: var(--ui-sage-soft);
-  color: var(--ui-on-selected);
-  border-color: var(--ui-sage);
 }
 .ww-longterm-period-actions {
   display: flex;
@@ -3684,15 +3620,17 @@
   gap: 8px;
 }
 .ww-step-dot {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
+  background: #a1a1aa;
   border-radius: 50%;
   flex-shrink: 0;
 }
 .ww-step-dot-done {
   background: #16a34a;
 }
-.ww-step-dot-warn {
+.ww-step-dot-warn,
+.ww-step-dot-outdated {
   background: #d97706;
 }
 .ww-dropzone {
@@ -4021,6 +3959,31 @@
   font-size: 13.5px;
   color: inherit;
   margin-right: 0;
+}
+:root .ww-assessment .ww-workspace-board .ww-workspace-toolbar {
+  padding: 8px 0;
+  border: none;
+  background: transparent !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.ww-assessment .ww-primary-tabs button > .ww-assessment-tree-label:first-child {
+  margin-right: auto;
+  color: var(--ui-ink);
+  font-size: 14px;
+}
+.ww-assessment .ww-primary-tabs button.ww-assessment-tree-item {
+  min-height: 34px !important;
+  padding-block: 6px !important;
+}
+.ww-assessment .ww-primary-tabs .ww-assessment-tree-item > span:first-child {
+  font-size: 13px;
+}
+.ww-assessment .ww-primary-tabs button.active {
+  background: var(--ui-sage-soft) !important;
+  border-color: transparent !important;
+  box-shadow: inset 3px 0 var(--ui-sage) !important;
 }
 .ww-assessment .ww-panel {
   display: flex;

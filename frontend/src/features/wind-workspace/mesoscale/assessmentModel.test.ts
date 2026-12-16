@@ -26,8 +26,8 @@ describe("mesoscale assessment navigation and custom period helpers", () => {
     expect(tabs).toEqual(["数据资料", "风资源分析", "发电量分析"]);
     expect([DATA, WIND, ENERGY]).toEqual([0, 1, 2]);
     expect(windSubTabs).toEqual([
-      ["long-term", "1. 长期分析"],
-      ["representative", "2. 代表年分析"],
+      ["long-term", "2.1 长期分析"],
+      ["representative", "2.2 代表年分析"],
     ]);
   });
 

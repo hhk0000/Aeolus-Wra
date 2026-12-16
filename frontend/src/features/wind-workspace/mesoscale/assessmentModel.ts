@@ -195,8 +195,8 @@ export const tabs = ["数据资料", "风资源分析", "发电量分析"];
 export const [DATA, WIND, ENERGY] = [0, 1, 2];
 export type WindSubTab = "long-term" | "representative";
 export const windSubTabs: readonly [WindSubTab, string][] = [
-  ["long-term", "1. 长期分析"],
-  ["representative", "2. 代表年分析"],
+  ["long-term", "2.1 长期分析"],
+  ["representative", "2.2 代表年分析"],
 ];
 
 function isLeapYear(year: number): boolean {

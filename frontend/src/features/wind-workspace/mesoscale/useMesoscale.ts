@@ -19,7 +19,9 @@ import {
   type PressureStation,
   REQUIRED_CALCULATION_VERSION,
   type Source,
+  type WindSubTab,
   DATA,
+  WIND,
 } from "./assessmentModel";
 
 export function useMesoscale({
@@ -53,6 +55,7 @@ export function useMesoscale({
     }
   });
   const [tab, setTab] = useState(DATA);
+  const windSubTab: WindSubTab = state.windSubTab ?? "long-term";
 
   const [pressureLibrary, setPressureLibrary] = useState<PressureLibrary>();
   const [pressureLookup, setPressureLookup] = useState<{
@@ -123,8 +126,13 @@ export function useMesoscale({
   const combinedWindow = windowYears > 1 && windowYears < 5;
   const selectedAnalysisYear = combinedWindow ? undefined : state.analysisYear;
   const analysisYear = selectedAnalysisYear ?? source?.year;
+  const periodQueryKey =
+    state.periodStart && state.periodEnd
+      ? `${state.periodStart}:${state.periodEnd}`
+      : "";
   const multiplierKey =
-    source?.id && `${source.id}:${selectedAnalysisYear ?? ""}`;
+    source?.id &&
+    `${source.id}:${selectedAnalysisYear ?? ""}:${periodQueryKey}`;
   const recommendation =
     multiplierKey && multiplierSuggestion?.key === multiplierKey
       ? multiplierSuggestion
@@ -296,8 +304,14 @@ export function useMesoscale({
   useEffect(() => {
     if (!sourceId || !needsSourceRefresh) return;
     const controller = new AbortController();
+    const params = new URLSearchParams();
+    if (state.periodStart && state.periodEnd) {
+      params.set("period_start", state.periodStart);
+      params.set("period_end", state.periodEnd);
+    }
+    const qs = params.toString();
     void api<Source>(
-      "/reports/assessment/files/source/" + sourceId,
+      "/reports/assessment/files/source/" + sourceId + (qs ? "?" + qs : ""),
       undefined,
       controller.signal,
     )
@@ -325,7 +339,13 @@ export function useMesoscale({
         if (!controller.signal.aborted) setError(cause.message);
       });
     return () => controller.abort();
-  }, [sourceId, needsSourceRefresh, needsAnalysisMetadata]);
+  }, [
+    sourceId,
+    needsSourceRefresh,
+    needsAnalysisMetadata,
+    state.periodStart,
+    state.periodEnd,
+  ]);
 
   useEffect(() => {
     if (!sourceId || !source?.year || !multiplierKey) return;
@@ -333,6 +353,10 @@ export function useMesoscale({
     const params = new URLSearchParams();
     if (selectedAnalysisYear !== undefined)
       params.set("analysis_year", String(selectedAnalysisYear));
+    if (state.periodStart && state.periodEnd) {
+      params.set("period_start", state.periodStart);
+      params.set("period_end", state.periodEnd);
+    }
     void api<{ k: number | null; multiplier: number | null }>(
       "/reports/assessment/multiplier-recommendation/" +
         sourceId +
@@ -355,7 +379,14 @@ export function useMesoscale({
         }
       });
     return () => controller.abort();
-  }, [sourceId, source?.year, selectedAnalysisYear, multiplierKey]);
+  }, [
+    sourceId,
+    source?.year,
+    selectedAnalysisYear,
+    multiplierKey,
+    state.periodStart,
+    state.periodEnd,
+  ]);
 
   const yearMean =
     analysisYear !== undefined && source?.start_year !== undefined
@@ -479,6 +510,12 @@ export function useMesoscale({
         hub_density: hubDensity,
         wind_shear_exponent: windShear,
         analysis_year: selectedAnalysisYear,
+        ...(state.periodStart && state.periodEnd
+          ? {
+              period_start: state.periodStart,
+              period_end: state.periodEnd,
+            }
+          : {}),
         extreme: extremeOptions,
       });
       setResult(undefined);
@@ -504,6 +541,66 @@ export function useMesoscale({
     setResult(undefined);
     setResultError("");
     change({ analysisYear: year, runId: undefined });
+  }
+
+  function openWindTab(subTab: WindSubTab) {
+    setError("");
+    setTab(WIND);
+    change({ windSubTab: subTab });
+  }
+
+  async function updateLongTermPeriod(
+    periodStart?: string,
+    periodEnd?: string,
+  ) {
+    if (!source || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const fresh = await api<Source>(
+        `/reports/assessment/files/source/${source.id}/long-term`,
+        {
+          period_start: periodStart ?? null,
+          period_end: periodEnd ?? null,
+        },
+      );
+      setResult(undefined);
+      setResultError("");
+      setState((current) => {
+        const nextCombined =
+          (fresh.window_years ?? 0) > 1 && (fresh.window_years ?? 0) < 5;
+        const keepAnalysisYear =
+          !nextCombined &&
+          current.analysisYear !== undefined &&
+          fresh.start_year !== undefined &&
+          fresh.end_year !== undefined &&
+          current.analysisYear >= fresh.start_year &&
+          current.analysisYear <= fresh.end_year
+            ? current.analysisYear
+            : undefined;
+        const keepStormYear =
+          current.thunderstormYear !== undefined &&
+          fresh.start_year !== undefined &&
+          fresh.end_year !== undefined &&
+          current.thunderstormYear >= fresh.start_year &&
+          current.thunderstormYear <= fresh.end_year
+            ? current.thunderstormYear
+            : undefined;
+        return {
+          ...current,
+          source: fresh,
+          periodStart: periodStart || undefined,
+          periodEnd: periodEnd || undefined,
+          analysisYear: keepAnalysisYear,
+          thunderstormYear: keepStormYear,
+          runId: undefined,
+        };
+      });
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
 
   const { download, savedNotice } = useAssessmentReport({
@@ -566,6 +663,7 @@ export function useMesoscale({
     multiplierChoice,
     multiplierText,
     needsExtrapolation,
+    openWindTab,
     periodText,
     place,
     pressureNote,
@@ -595,12 +693,14 @@ export function useMesoscale({
     tab,
     template,
     templateUrl,
+    updateLongTermPeriod,
     upload,
     uploadEnergyKMZ,
     uploadingKMZ,
     validDensityHeight,
     visibleRunId,
     windShearText,
+    windSubTab,
     windowYears,
     yearLabel,
   };

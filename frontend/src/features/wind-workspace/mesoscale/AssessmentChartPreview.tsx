@@ -6,7 +6,6 @@ import {
   pressureLevels,
   shortTitles,
   titles,
-  WIND,
   type Result,
 } from "./assessmentModel";
 type Props = Pick<
@@ -15,6 +14,7 @@ type Props = Pick<
   | "chosen"
   | "hoveredPoint"
   | "onNavigate"
+  | "openWindTab"
   | "periodText"
   | "pinnedPoint"
   | "resultError"
@@ -25,7 +25,6 @@ type Props = Pick<
   | "setChosen"
   | "setHoveredPoint"
   | "setPinnedPoint"
-  | "setTab"
   | "state"
   | "viewHistory"
   | "visibleRunId"
@@ -35,6 +34,7 @@ export default function AssessmentChartPreview({
   chosen,
   hoveredPoint,
   onNavigate,
+  openWindTab,
   periodText,
   pinnedPoint,
   resultError,
@@ -45,7 +45,6 @@ export default function AssessmentChartPreview({
   setChosen,
   setHoveredPoint,
   setPinnedPoint,
-  setTab,
   state,
   viewHistory,
   visibleRunId,
@@ -156,7 +155,7 @@ export default function AssessmentChartPreview({
             className="ww-button"
             type="button"
             onClick={() => {
-              setTab(WIND);
+              openWindTab("representative");
               onNavigate(1);
             }}
           >
@@ -248,7 +247,7 @@ export default function AssessmentChartPreview({
                 className="ww-button primary"
                 type="button"
                 onClick={() => {
-                  setTab(WIND);
+                  openWindTab("representative");
                   onNavigate(1);
                 }}
               >
@@ -265,7 +264,7 @@ export default function AssessmentChartPreview({
                 className="ww-button primary"
                 type="button"
                 onClick={() => {
-                  setTab(WIND);
+                  openWindTab("representative");
                   onNavigate(1);
                 }}
               >

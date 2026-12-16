@@ -234,14 +234,28 @@ async def energy_kmz(request: Request):
         return result
 
 
-@router.get("/reports/assessment/files/source/{file_id}")
-def get_assessment_source(file_id: str, request: Request):
-    local = request.app.state.wind_store
+class AssessmentLongTermOptions(BaseModel):
+    period_start: str | None = Field(default=None, max_length=32)
+    period_end: str | None = Field(default=None, max_length=32)
+
+
+def _normalize_period(start: str | None, end: str | None) -> tuple[str | None, str | None]:
+    s = start.strip() if isinstance(start, str) and start.strip() else None
+    e = end.strip() if isinstance(end, str) and end.strip() else None
+    return s, e
+
+
+def _resolve_assessment_source(
+    local, file_id: str, period_start: str | None = None, period_end: str | None = None
+):
     record = local.get("assessment-files", file_id)
     if record["kind"] != "source":
         raise CalculationError("上传文件用途不匹配。")
+    period_start, period_end = _normalize_period(period_start, period_end)
     if (
-        record.get("calculation_version") == mesoscale_report.ASSESSMENT_CALCULATION_VERSION
+        period_start is None
+        and period_end is None
+        and record.get("calculation_version") == mesoscale_report.ASSESSMENT_CALCULATION_VERSION
         and (not record.get("rolling_window") or record.get("year_selection_enabled"))
         and {
             "density_by_year",
@@ -261,8 +275,31 @@ def get_assessment_source(file_id: str, request: Request):
         **mesoscale_report.assessment_source(
             local.read_original(record["sha256"]),
             source_name=record.get("name", ""),
+            period_start_text=period_start,
+            period_end_text=period_end,
         ),
     }
+
+
+@router.get("/reports/assessment/files/source/{file_id}")
+def get_assessment_source(
+    file_id: str,
+    request: Request,
+    period_start: str | None = None,
+    period_end: str | None = None,
+):
+    return _resolve_assessment_source(
+        request.app.state.wind_store, file_id, period_start, period_end
+    )
+
+
+@router.post("/reports/assessment/files/source/{file_id}/long-term")
+def calculate_assessment_long_term(
+    file_id: str, options: AssessmentLongTermOptions, request: Request
+):
+    return _resolve_assessment_source(
+        request.app.state.wind_store, file_id, options.period_start, options.period_end
+    )
 
 
 @router.get("/reports/assessment/files/{file_id}/download")
@@ -302,10 +339,15 @@ def get_multiplier_recommendation(
     source_id: str,
     request: Request,
     analysis_year: int | None = None,
+    period_start: str | None = None,
+    period_end: str | None = None,
 ):
     local = request.app.state.wind_store
     raw = assessment_file(local, source_id, "source")
-    return mesoscale_report.recommend_extreme_multiplier(raw, analysis_year)
+    s, e = _normalize_period(period_start, period_end)
+    return mesoscale_report.recommend_extreme_multiplier(
+        raw, analysis_year, period_start_text=s, period_end_text=e
+    )
 
 
 class ThunderstormOptions(BaseModel):
@@ -383,6 +425,8 @@ class AssessmentOptions(AssessmentHeights):
     source_id: str
     density: float = Field(gt=0, lt=3)
     analysis_year: int | None = None
+    period_start: str | None = Field(default=None, max_length=32)
+    period_end: str | None = Field(default=None, max_length=32)
     extreme: ExtremeOptions = Field(default_factory=ExtremeOptions)
 
 
@@ -390,20 +434,26 @@ class AssessmentOptions(AssessmentHeights):
 def run_assessment(options: AssessmentOptions, request: Request):
     local = request.app.state.wind_store
     raw = assessment_file(local, options.source_id, "source")
+    s, e = _normalize_period(options.period_start, options.period_end)
+    normalized = options.model_copy(update={"period_start": s, "period_end": e})
     results = mesoscale_report.build(
         None,
         raw,
-        options.density,
+        normalized.density,
         "",
-        analysis_year=options.analysis_year,
-        hub_height_m=options.hub_height_m,
-        hub_density=options.hub_density,
-        density_reference_height_m=options.density_reference_height_m,
-        mean_temperature_c=options.mean_temperature_c,
-        wind_shear_exponent=options.wind_shear_exponent,
-        **options.extreme.calculation_options(local),
+        analysis_year=normalized.analysis_year,
+        hub_height_m=normalized.hub_height_m,
+        hub_density=normalized.hub_density,
+        density_reference_height_m=normalized.density_reference_height_m,
+        mean_temperature_c=normalized.mean_temperature_c,
+        wind_shear_exponent=normalized.wind_shear_exponent,
+        period_start_text=s,
+        period_end_text=e,
+        **normalized.extreme.calculation_options(local),
     )
-    saved = local.put("assessment-runs", {**results, "calculation_options": options.model_dump()})
+    saved = local.put(
+        "assessment-runs", {**results, "calculation_options": normalized.model_dump()}
+    )
     return {"id": saved["id"]}
 
 
@@ -441,7 +491,7 @@ class EnergySensitivityOptions(BaseModel):
 @router.post("/reports/templates/{key}/{version}/export")
 async def export_registered(key: str, version: str, request: Request):
     data, render = release(key, version)
-    async with request.form(max_files=2, max_fields=20) as form:
+    async with request.form(max_files=2, max_fields=24) as form:
         linked = await run_in_threadpool(linked_project, form, request)
         upload = form.get("data")
         source_id = form.get("source_id")
@@ -517,6 +567,10 @@ async def export_registered(key: str, version: str, request: Request):
             extreme = ExtremeOptions.model_validate_json(str(form.get("extreme", "{}")))
         except ValidationError as exc:
             raise CalculationError("请检查风速倍数、风压和五日雷暴法选项。") from exc
+        period_start, period_end = _normalize_period(
+            form.get("period_start") if isinstance(form.get("period_start"), str) else None,
+            form.get("period_end") if isinstance(form.get("period_end"), str) else None,
+        )
         run_id = form.get("run_id")
         if isinstance(run_id, str) and run_id and key == "mesoscale":
             saved = local.get("assessment-runs", run_id)
@@ -528,11 +582,15 @@ async def export_registered(key: str, version: str, request: Request):
                 source_id=source_id,
                 density=density,
                 analysis_year=analysis_year,
+                period_start=period_start,
+                period_end=period_end,
                 extreme=extreme,
                 **heights.model_dump(),
             )
             saved_options = {
                 "density_reference_height_m": None,
+                "period_start": None,
+                "period_end": None,
                 **(saved.get("calculation_options") or {}),
             }
             if saved_options != current.model_dump():
@@ -563,6 +621,8 @@ async def export_registered(key: str, version: str, request: Request):
             energy_config=energy_config,
             mean_temperature_c=heights.mean_temperature_c,
             wind_shear_exponent=heights.wind_shear_exponent,
+            period_start_text=period_start,
+            period_end_text=period_end,
             exported_at=exported_at,
             report_summary=summary,
             **extreme.calculation_options(local),

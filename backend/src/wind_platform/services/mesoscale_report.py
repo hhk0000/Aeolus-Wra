@@ -332,13 +332,63 @@ def assessment_window(records, interval, coverage):
     return start, end, boundary
 
 
-def select_year(height, records, interval_minutes=None, coverage=None):
+def custom_assessment_window(records, interval, period_start_text, period_end_text):
+    start_raw = (period_start_text or "").strip()
+    end_raw = (period_end_text or "").strip()
+    if not start_raw or not end_raw:
+        raise CalculationError("请成对填写长期分析的起止日期。")
+    try:
+        lower = datetime.fromisoformat(start_raw)
+        upper = datetime.fromisoformat(end_raw)
+    except ValueError as exc:
+        raise CalculationError("日期格式无效，请使用 YYYY-MM-DD。") from exc
+    if lower.tzinfo is not None or upper.tzinfo is not None:
+        raise CalculationError("日期请使用本地时间格式（YYYY-MM-DD）。")
+    if upper <= lower:
+        raise CalculationError("统计时期终点须晚于起点（采用左闭右开区间，终点当天不纳入统计）。")
+    years = upper.year - lower.year
+    if years < 1 or period_start(lower.year + years, lower) != upper:
+        raise CalculationError(
+            "请选择完整周年（按起点月日对齐；起点含当天、终点不含当天，2月29日在非闰年对齐至2月28日）。"
+        )
+    if years > 20:
+        raise CalculationError(
+            "中尺度评估与报告模板支持 1–20 个完整周年，请选择不超过 20 年的统计时期。"
+        )
+    first_record = min(records)
+    last_exclusive = max(records) + timedelta(minutes=interval)
+    if first_record - lower > MAX_ROLLING_START_GAP or upper > last_exclusive:
+        raise CalculationError(
+            f"所选时期超出资料覆盖范围（可用范围：{first_record:%Y-%m-%d %H:%M} 至 "
+            f"{last_exclusive:%Y-%m-%d %H:%M}，终点不含）。"
+        )
+    is_natural = lower.month == 1 and lower.day == 1 and lower.hour == 0 and lower.minute == 0
+    boundary = None if is_natural else lower
+    return lower.year, lower.year + years - 1, boundary
+
+
+def select_year(
+    height,
+    records,
+    interval_minutes=None,
+    coverage=None,
+    *,
+    custom_period: tuple[str | None, str | None] | None = None,
+):
     interval_minutes = interval_minutes or record_interval(records)
-    if coverage is None:
-        coverage = natural_year_coverage(records, interval_minutes)
-    start, end, boundary = assessment_window(records, interval_minutes, coverage)
+    has_custom = custom_period is not None and any((item or "").strip() for item in custom_period)
+    if has_custom:
+        start, end, boundary = custom_assessment_window(
+            records, interval_minutes, custom_period[0], custom_period[1]
+        )
+    else:
+        if coverage is None:
+            coverage = natural_year_coverage(records, interval_minutes)
+        start, end, boundary = assessment_window(records, interval_minutes, coverage)
     lower, upper = period_start(start, boundary), period_start(end + 1, boundary)
     times = sorted(t for t in records if lower <= t < upper)
+    if not times:
+        raise CalculationError("所选统计时期内没有有效风速记录。")
     v, d = np.array([records[t] for t in times]).T
     years = np.array([period_year(t, boundary) for t in times])
     annual = []
@@ -354,9 +404,16 @@ def select_year(height, records, interval_minutes=None, coverage=None):
     return height, times, v, d, years, start, annual, avg, start + idx, interval_minutes, boundary
 
 
-def recommend_extreme_multiplier(raw, analysis_year=None):
+def recommend_extreme_multiplier(
+    raw,
+    analysis_year=None,
+    *,
+    period_start_text: str | None = None,
+    period_end_text: str | None = None,
+):
     _, _, speed, _, years, start, annual, _, suggested_year, _, _ = select_year(
-        *hourly_records(raw)
+        *hourly_records(raw),
+        custom_period=(period_start_text, period_end_text),
     )
     end = start + len(annual) - 1
     if analysis_year is not None and not start <= analysis_year <= end:
@@ -537,7 +594,14 @@ def source_coordinates(preamble, filename=""):
     return {}, None
 
 
-def assessment_source(raw, speed_only=False, *, source_name=""):
+def assessment_source(
+    raw,
+    speed_only=False,
+    *,
+    source_name="",
+    period_start_text: str | None = None,
+    period_end_text: str | None = None,
+):
     height, records, preamble, densities, temperatures = _read_hourly(
         raw,
         source_details=not speed_only,
@@ -560,12 +624,19 @@ def assessment_source(raw, speed_only=False, *, source_name=""):
         "calculation_version": ASSESSMENT_CALCULATION_VERSION,
     }
     source["year_coverage"] = natural_year_coverage(records, source["interval_minutes"])
+    has_custom = bool((period_start_text or "").strip() or (period_end_text or "").strip())
     coverage_error = None
     try:
         selection = select_year(
-            height, records, source["interval_minutes"], source["year_coverage"]
+            height,
+            records,
+            source["interval_minutes"],
+            source["year_coverage"],
+            custom_period=(period_start_text, period_end_text) if has_custom else None,
         )
     except CalculationError as exc:
+        if has_custom:
+            raise
         coverage_error = str(exc)
         selection = None
     boundary = selection[-1] if selection is not None else None
@@ -925,6 +996,8 @@ def build(
     wind_shear_exponent=None,
     thunderstorm_options=None,
     thunderstorm_raw=None,
+    period_start_text: str | None = None,
+    period_end_text: str | None = None,
     exported_at=None,
     report_summary=None,
 ):
@@ -935,7 +1008,11 @@ def build(
         source_details=hub_height_m is not None or reviewed_layout,
     )
     height, times, v, d, years, start, annual, avg, recommended_year, interval_minutes, boundary = (
-        select_year(source_height, records)
+        select_year(
+            source_height,
+            records,
+            custom_period=(period_start_text, period_end_text),
+        )
     )
     window_years = len(annual)
     end = start + window_years - 1

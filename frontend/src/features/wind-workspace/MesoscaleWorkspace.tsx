@@ -2,8 +2,8 @@ import { useState } from "react";
 import {
   tabs,
   titles,
+  windSubTabs,
   DATA,
-  LONG_TERM,
   WIND,
   ENERGY,
 } from "./mesoscale/assessmentModel";
@@ -41,12 +41,14 @@ export default function MesoscaleWorkspace({
     canRun,
     combinedFactorNum,
     error,
+    openWindTab,
     runOutdated,
     setError,
     setTab,
     source,
     state,
     tab,
+    windSubTab,
   } = model;
   const [chosen, setChosen] = useState(titles[0]);
   const [hoveredPoint, setHoveredPoint] = useState<{
@@ -84,16 +86,14 @@ export default function MesoscaleWorkspace({
                         ? "done"
                         : source?.year && !canRun
                           ? "warn"
-                          : ""
-                      : index === LONG_TERM
-                        ? source?.year
-                          ? "done"
-                          : ""
-                        : combinedFactorNum === undefined
-                          ? "warn"
-                          : state.energy
+                          : source?.year
                             ? "done"
-                            : "";
+                            : ""
+                      : combinedFactorNum === undefined
+                        ? "warn"
+                        : state.energy
+                          ? "done"
+                          : "";
                 return (
                   <button
                     key={title}
@@ -130,9 +130,45 @@ export default function MesoscaleWorkspace({
           >
             {tab === DATA && <AssessmentDataPanel {...model} />}
             {tab === WIND && (
-              <AssessmentWindPanel {...model} onNavigate={onNavigate} />
+              <>
+                <div
+                  className="ww-assessment-subtabs"
+                  role="tablist"
+                  aria-label="风资源分析子板块"
+                >
+                  {windSubTabs.map(([subId, label]) => (
+                    <button
+                      key={subId}
+                      type="button"
+                      role="tab"
+                      id={`assessment-wind-subtab-${subId}`}
+                      aria-controls={`assessment-wind-subpanel-${subId}`}
+                      aria-selected={windSubTab === subId}
+                      className={windSubTab === subId ? "active" : ""}
+                      onClick={() => openWindTab(subId)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div
+                  id="assessment-wind-subpanel-long-term"
+                  role="tabpanel"
+                  aria-labelledby="assessment-wind-subtab-long-term"
+                  hidden={windSubTab !== "long-term"}
+                >
+                  <AssessmentLongTermPanel {...model} />
+                </div>
+                <div
+                  id="assessment-wind-subpanel-representative"
+                  role="tabpanel"
+                  aria-labelledby="assessment-wind-subtab-representative"
+                  hidden={windSubTab !== "representative"}
+                >
+                  <AssessmentWindPanel {...model} onNavigate={onNavigate} />
+                </div>
+              </>
             )}
-            {tab === LONG_TERM && <AssessmentLongTermPanel {...model} />}
             {tab === ENERGY && <AssessmentEnergyPanel {...model} />}
             {errorNotice}
           </section>

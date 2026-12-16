@@ -136,6 +136,10 @@ export function useAssessmentReport({
       if (selectedAnalysisYear !== undefined) {
         form.set("analysis_year", String(selectedAnalysisYear));
       }
+      if (state.periodStart && state.periodEnd) {
+        form.set("period_start", state.periodStart);
+        form.set("period_end", state.periodEnd);
+      }
       form.set("factor", combinedFactorText);
       form.set(
         "energy_sensitivity",

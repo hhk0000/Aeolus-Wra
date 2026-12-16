@@ -3405,6 +3405,106 @@
   font-weight: 700;
   border-bottom: 0;
 }
+.ww-assessment-subtabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 16px;
+  border: 1px solid var(--ww-line);
+  border-radius: 10px;
+  background: var(--ui-soft);
+}
+.ww-assessment-subtabs button {
+  border: 0;
+  border-radius: 7px;
+  padding: 7px 16px;
+  background: transparent;
+  color: var(--ui-muted);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.ww-assessment-subtabs button:hover {
+  color: var(--ui-ink);
+}
+.ww-assessment-subtabs button.active {
+  background: var(--ui-sage-soft);
+  color: var(--ui-on-selected);
+  box-shadow: inset 0 0 0 1px var(--ui-sage);
+}
+.ww-longterm-period-bar {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--ww-line);
+  border-radius: 10px;
+  background: var(--ui-soft);
+}
+.ww-longterm-period-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+}
+.ww-longterm-period-inputs label {
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--ui-muted);
+}
+.ww-longterm-quick-spans {
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--ui-muted);
+}
+.ww-longterm-quick-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ww-chip-button {
+  padding: 6px 10px;
+  font-size: 12.5px;
+}
+.ww-chip-button.is-selected {
+  background: var(--ui-sage-soft);
+  color: var(--ui-on-selected);
+  border-color: var(--ui-sage);
+}
+.ww-longterm-period-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.ww-longterm-period-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+.ww-longterm-period-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ww-line);
+  background: var(--ui-panel, #fff);
+  font-size: 12.5px;
+  color: var(--ww-danger, #b42318);
+}
 .ww-assessment-summary-bar {
   display: flex;
   flex-wrap: wrap;

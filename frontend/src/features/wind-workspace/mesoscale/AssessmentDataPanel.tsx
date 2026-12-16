@@ -1,10 +1,11 @@
 import type { MesoscaleModel } from "./useMesoscale";
-import { ENERGY, LONG_TERM } from "./assessmentModel";
+import { ENERGY } from "./assessmentModel";
 type Props = Pick<
   MesoscaleModel,
   | "busy"
   | "change"
   | "energySettings"
+  | "openWindTab"
   | "removeDialog"
   | "removeSource"
   | "setTab"
@@ -16,6 +17,7 @@ export default function AssessmentDataPanel({
   busy,
   change,
   energySettings,
+  openWindTab,
   removeDialog,
   removeSource,
   setTab,
@@ -184,9 +186,9 @@ export default function AssessmentDataPanel({
             <button
               className="ww-button primary"
               type="button"
-              onClick={() => setTab(LONG_TERM)}
+              onClick={() => openWindTab("long-term")}
             >
-              进入长期分析
+              进入风资源分析
             </button>
           )}
           {state.energy && (

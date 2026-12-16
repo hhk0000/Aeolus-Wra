@@ -2,6 +2,15 @@
 
 每轮修改按日期和主题记录修订意见与实际改动。同一轮的补充意见和验收结论更新到对应条目。 [协作规则](COLLABORATION.md) · [既有交接索引](../HANDOFF.md)
 
+## 2026-12-16 · 中尺度评估板块合并「长期分析」并新增自定义统计时期
+
+- **修订意见**　仅针对风资源中尺度数据评估板块：① 将「长期分析」合并到「风资源分析」，左侧仅保留 3 个板块（`1. 数据资料`、`2. 风资源分析`、`3. 发电量分析`），点开「2. 风资源分析」内设两个子板块（`1. 长期分析` 与 `2. 代表年分析`，后者完整保留原风资源分析参数）；② 长期分析新增接口，支持按具体截取起止日期（滚动周年、左闭右开、严格整周年）自定义统计时期。
+- **实际改动**
+  - 前端：`MesoscaleWorkspace.tsx`、`mesoscale/assessmentModel.ts`、`mesoscale/useMesoscale.ts`、`mesoscale/AssessmentLongTermPanel.tsx`、`mesoscale/AssessmentWindPanel.tsx`、`mesoscale/AssessmentDataPanel.tsx`、`mesoscale/AssessmentChartPreview.tsx`、`mesoscale/AssessmentReportPanel.tsx`、`mesoscale/useAssessmentFiles.ts`、`mesoscale/useAssessmentReport.ts`、`workspace.css`。左侧精简为 3 项，风资源分析内双子板块保留各自表单草稿；长期分析顶部新增起止日期选择、10/15/20 年快捷跨度、非整周年提示与一键对齐建议终点、应用与恢复默认资料期；放宽年际平均风速柱图渲染条件至 `windowYears >= 2`；同步全部内部回跳目标。
+  - 后端：`backend/src/wind_platform/services/mesoscale_report.py`、`backend/src/wind_platform/api/reports.py`。新增 `POST /api/v1/reports/assessment/files/source/{file_id}/long-term`（并支持 `GET .../source/{file_id}` 查询参数）按截取起点划滚动周年（1–20 个完整周年，闰日对齐），并将自定义时期透传至 `multiplier-recommendation`、`POST /reports/assessment/runs` 与 Word 模板导出（同步放宽 `max_fields=24` 并兼容历史无 `period_start/period_end` 的运行快照）。
+  - 测试：新增 `tests/test_mesoscale_custom_period.py`（4 组端到端与边界用例）及 `frontend/src/features/wind-workspace/mesoscale/assessmentModel.test.ts`（4 组前端辅助函数单测）。
+- **验证与状态**　`scripts/check.py` 全通过（Ruff check/format、pytest **308 passed**、ESLint、Prettier、`tsc -b && vite build`）；前端 Vitest **45 passed**；使用合成 20 年中尺度 TXT 在隔离本机服务完成真实浏览器端 `M1`–`M9` 验收（3 主板块、双子板块切换与草稿保留、非整周年拦截与一键对齐、自定义 12 年柱图/12 行表/代表年联动/图表中心回跳、恢复默认 20 年、0 控制台报错）。未触碰测风塔工作台代码。
+
 ## 2026-12-10 平台清理与同事交接整备
 
 - **修订意见**　先保存获批的 12 项工作区改动，再分阶段整理前端、历史夹具和交接文档。原始数据、本机校审材料和生产模板按项目红线保留。

@@ -1,6 +1,5 @@
 import type { MesoscaleModel } from "./useMesoscale";
 import type { ReactNode } from "react";
-import { WIND } from "./assessmentModel";
 type Props = Pick<
   MesoscaleModel,
   | "analysisEnd"
@@ -15,11 +14,11 @@ type Props = Pick<
   | "isArchived"
   | "onArchiveProject"
   | "onNavigate"
+  | "openWindTab"
   | "rollingWindow"
   | "runOutdated"
   | "runVersion"
   | "savedNotice"
-  | "setTab"
   | "source"
   | "state"
   | "template"
@@ -39,11 +38,11 @@ export default function AssessmentReportPanel({
   isArchived,
   onArchiveProject,
   onNavigate,
+  openWindTab,
   rollingWindow,
   runOutdated,
   runVersion,
   savedNotice,
-  setTab,
   source,
   state,
   template,
@@ -157,7 +156,7 @@ export default function AssessmentReportPanel({
           }
           type="button"
           onClick={() => {
-            setTab(WIND);
+            openWindTab("representative");
             onNavigate(1);
           }}
         >

@@ -77,6 +77,9 @@ export type Assessment = {
   hasAnalyzed?: boolean;
   weibullMethod?: WeibullMethod;
   analysisYear?: number;
+  periodStart?: string;
+  periodEnd?: string;
+  windSubTab?: WindSubTab;
 };
 
 export type PressureStation = {
@@ -188,8 +191,113 @@ export type Result = {
 export type Template = { id: string; version: string; title: string };
 
 export const REQUIRED_CALCULATION_VERSION = 11;
-export const tabs = ["数据资料", "长期分析", "风资源分析", "发电量分析"];
-export const [DATA, LONG_TERM, WIND, ENERGY] = [0, 1, 2, 3];
+export const tabs = ["数据资料", "风资源分析", "发电量分析"];
+export const [DATA, WIND, ENERGY] = [0, 1, 2];
+export type WindSubTab = "long-term" | "representative";
+export const windSubTabs: readonly [WindSubTab, string][] = [
+  ["long-term", "1. 长期分析"],
+  ["representative", "2. 代表年分析"],
+];
+
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+export function shiftAnniversaryDate(
+  startDate: string,
+  yearsOffset: number,
+): string | undefined {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(startDate.trim());
+  if (!match || !Number.isInteger(yearsOffset)) return undefined;
+  const targetYear = Number(match[1]) + yearsOffset;
+  if (targetYear < 1 || targetYear > 9999) return undefined;
+  const month = Number(match[2]);
+  let day = Number(match[3]);
+  if (month === 2 && day === 29 && !isLeapYear(targetYear)) {
+    day = 28;
+  }
+  const yyyy = String(targetYear).padStart(4, "0");
+  const mm = String(month).padStart(2, "0");
+  const dd = String(day).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+export function sourceExclusiveEndDate(source?: Source): string | undefined {
+  if (!source?.last) return undefined;
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(
+    source.last,
+  );
+  if (!match) return source.last.slice(0, 10);
+  const stamp = Date.UTC(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]),
+    Number(match[4] ?? "0"),
+    Number(match[5] ?? "0"),
+  );
+  const next = new Date(stamp + (source.interval_minutes ?? 60) * 60_000);
+  return next.toISOString().slice(0, 10);
+}
+
+export function validateCustomPeriodDraft(
+  startDate: string,
+  endDate: string,
+  source?: Source,
+): {
+  valid: boolean;
+  error?: string;
+  suggestedEnd?: string;
+  years?: number;
+} {
+  const s = startDate.trim();
+  const e = endDate.trim();
+  if (!s && !e) return { valid: false };
+  if (!s || !e) {
+    return { valid: false, error: "请成对选择统计时期的起点与终点日期。" };
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}$/.test(e)) {
+    return { valid: false, error: "日期格式无效，请使用 YYYY-MM-DD。" };
+  }
+  if (e <= s) {
+    return {
+      valid: false,
+      error: "终点日期须晚于起点日期（起点含当天、终点不含当天）。",
+      suggestedEnd: shiftAnniversaryDate(s, 1),
+    };
+  }
+  const years = Number(e.slice(0, 4)) - Number(s.slice(0, 4));
+  if (years < 1) {
+    return {
+      valid: false,
+      error: "统计时期至少须满 1 个完整周年（按起点月日对齐）。",
+      suggestedEnd: shiftAnniversaryDate(s, 1),
+    };
+  }
+  const alignedEnd = shiftAnniversaryDate(s, years);
+  if (alignedEnd !== e) {
+    return {
+      valid: false,
+      error: "当前跨度不是完整周年（须按截取起点月日对齐）。",
+      suggestedEnd: alignedEnd,
+    };
+  }
+  if (years > 20) {
+    return {
+      valid: false,
+      error: "评估与报告模板支持 1–20 个完整周年，请将跨度控制在 20 年以内。",
+      suggestedEnd: shiftAnniversaryDate(s, 20),
+    };
+  }
+  const minDate = source?.first?.slice(0, 10);
+  const maxDate = sourceExclusiveEndDate(source);
+  if (minDate && maxDate && (s < minDate || e > maxDate)) {
+    return {
+      valid: false,
+      error: `所选日期超出资料可用范围（${minDate} 至 ${maxDate}，终点不含）。`,
+    };
+  }
+  return { valid: true, years };
+}
 export const titles = [
   "风速和风功率密度月变化图",
   "风速和风功率密度日变化图",

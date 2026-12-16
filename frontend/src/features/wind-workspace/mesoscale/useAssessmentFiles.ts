@@ -116,6 +116,8 @@ export function useAssessmentFiles({
       runId: undefined,
       hasAnalyzed: false,
       analysisYear: undefined,
+      periodStart: undefined,
+      periodEnd: undefined,
       density: "",
       densityReferenceHeight: undefined,
       hubHeight: undefined,
@@ -187,6 +189,8 @@ export function useAssessmentFiles({
           hubDensity: undefined,
           runId: undefined,
           analysisYear: undefined,
+          periodStart: undefined,
+          periodEnd: undefined,
           lat:
             next.coordinates.lat !== undefined
               ? String(next.coordinates.lat)

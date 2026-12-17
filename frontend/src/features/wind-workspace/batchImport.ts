@@ -30,3 +30,22 @@ export function sameFile(
     a.name === b.name && a.size === b.size && a.lastModified === b.lastModified
   );
 }
+
+// Bound memory pressure and retain the original order for default channel selection.
+export async function mapImportQueue<T, R>(
+  entries: readonly T[],
+  task: (entry: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(entries.length);
+  let next = 0;
+  async function worker() {
+    while (next < entries.length) {
+      const index = next++;
+      results[index] = await task(entries[index]);
+    }
+  }
+  await Promise.all(
+    Array.from({ length: Math.min(2, entries.length) }, worker),
+  );
+  return results;
+}

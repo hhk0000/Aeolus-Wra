@@ -1,6 +1,10 @@
 import { projectPath } from "./engineeringFlow";
 import { useRef, useState } from "react";
-import { sameFile, sourceKindFromFilename } from "./batchImport";
+import {
+  mapImportQueue,
+  sameFile,
+  sourceKindFromFilename,
+} from "./batchImport";
 
 import { SOURCE_TYPES, newTower, suggestHeaderMetadata } from "./model";
 import type {
@@ -40,6 +44,9 @@ export default function DataSources({
   const [busy, setBusy] = useState(false);
   const importing = useRef(false);
   const [batch, setBatch] = useState<BatchEntry[]>([]);
+  const [phases, setPhases] = useState<
+    Record<string, { label: string; rows?: number }>
+  >({});
   const [progress, setProgress] = useState<{ done: number; total: number }>();
   const readyCount = batch.filter((entry) => entry.kind).length;
   const [previewId, setPreviewId] = useState("");
@@ -188,76 +195,104 @@ export default function DataSources({
     setBusy(true);
     setError("");
     setProgress({ done: 0, total: entries.length });
-    const additions: SourceFile[] = [];
+    let done = 0;
+    const reserved = [
+      ...state.files.map(({ kind, towerId, file }) => ({
+        kind,
+        towerId,
+        file,
+      })),
+    ];
+    function phase(id: string, label: string, rows?: number) {
+      setPhases((prev) => ({
+        ...prev,
+        [id]: { label, rows: rows ?? prev[id]?.rows },
+      }));
+    }
     const completed = new Set<string>();
     const errors = new Map<string, string>();
     let duplicates = 0;
     try {
-      for (const [
-        index,
-        { file, kind, id, replaceId, target },
-      ] of entries.entries()) {
-        const towerId = kind === "reference" ? null : target;
-        try {
-          if (
-            [...state.files, ...additions].some(
-              (item) =>
-                item.kind === kind &&
-                item.towerId === towerId &&
-                sameFile(item.file, file),
-            )
-          ) {
-            duplicates++;
-            completed.add(id);
-            continue;
-          }
-          const allowed = kind === "raw" ? /\.txt$/i : /\.(txt|csv|dat)$/i;
-          if (!allowed.test(file.name))
-            throw new Error(
-              kind === "raw"
-                ? "原始数据需使用 TXT 文件。"
-                : "请选择 TXT、CSV 或 DAT 文件。",
-            );
-          if (file.size > 32 * 1024 * 1024)
-            throw new Error("文件超过 32 MB，请按时段拆分。");
-          const form = new FormData();
-          form.set("file", file);
-          form.set("stage", kind);
-          form.set("tower_id", towerId ?? "reference");
-          const server = await api<UploadedFile>("/files", form);
-          const source: SourceFile = {
-            id,
-            kind,
-            towerId,
-            file: {
-              name: file.name,
-              size: file.size,
-              lastModified: file.lastModified,
-            },
-            preview: server.text_preview,
-            encoding: server.encoding,
-            warning: "",
-            server,
-          };
+      const results = await mapImportQueue(
+        entries,
+        async ({
+          file,
+          kind,
+          id,
+          replaceId,
+          target,
+        }): Promise<SourceFile | undefined> => {
+          const towerId = kind === "reference" ? null : target;
           try {
-            additions.push(
-              await autoParseSource(
+            if (
+              reserved.some(
+                (item) =>
+                  item.kind === kind &&
+                  item.towerId === towerId &&
+                  sameFile(item.file, file),
+              )
+            ) {
+              duplicates++;
+              completed.add(id);
+              phase(id, "已跳过");
+              return;
+            }
+            const allowed = kind === "raw" ? /\.txt$/i : /\.(txt|csv|dat)$/i;
+            if (!allowed.test(file.name))
+              throw new Error(
+                kind === "raw"
+                  ? "原始数据需使用 TXT 文件。"
+                  : "请选择 TXT、CSV 或 DAT 文件。",
+              );
+            if (file.size > 32 * 1024 * 1024)
+              throw new Error("文件超过 32 MB，请按时段拆分。");
+            reserved.push({ kind, towerId, file });
+            phase(id, "正在识别");
+            const form = new FormData();
+            form.set("file", file);
+            form.set("stage", kind);
+            form.set("tower_id", towerId ?? "reference");
+            const server = await api<UploadedFile>("/files", form);
+            phase(id, "解析中");
+            const source: SourceFile = {
+              id,
+              kind,
+              towerId,
+              file: {
+                name: file.name,
+                size: file.size,
+                lastModified: file.lastModified,
+              },
+              preview: server.text_preview,
+              encoding: server.encoding,
+              warning: "",
+              server,
+            };
+            try {
+              const parsed = await autoParseSource(
                 source,
                 state.towers.find((t) => t.id === towerId)?.timezone ||
                   DEFAULT_TIMEZONE,
-              ),
-            );
+              );
+              phase(id, "已解析", parsed.dataset?.row_count);
+              completed.add(id);
+              return parsed;
+            } catch (cause) {
+              if (replaceId) throw cause;
+              phase(id, "待核对");
+              completed.add(id);
+              return { ...source, warning: (cause as Error).message };
+            }
           } catch (cause) {
-            if (replaceId) throw cause;
-            additions.push({ ...source, warning: (cause as Error).message });
+            phase(id, "需重试");
+            errors.set(id, (cause as Error).message);
+            return undefined;
+          } finally {
+            setProgress({ done: ++done, total: entries.length });
           }
-          completed.add(id);
-        } catch (cause) {
-          errors.set(id, (cause as Error).message);
-        } finally {
-          setProgress({ done: index + 1, total: entries.length });
-        }
-      }
+        },
+      );
+      const additions = results.filter((item): item is SourceFile => !!item);
       if (additions.length) {
         onChange((current) => {
           const fresh = additions.filter(
@@ -309,6 +344,7 @@ export default function DataSources({
     } finally {
       importing.current = false;
       setBusy(false);
+      setPhases({});
       setProgress(undefined);
     }
   }
@@ -562,15 +598,18 @@ export default function DataSources({
                             "—"
                           )}
                         </td>
-                        <td>—</td>
                         <td>
-                          {entry.error
-                            ? "需重试"
-                            : !entry.kind
-                              ? "待分类"
-                              : entry.replaceId
-                                ? "待替换"
-                                : "待导入"}
+                          {phases[entry.id]?.rows?.toLocaleString() ?? "—"}
+                        </td>
+                        <td>
+                          {phases[entry.id]?.label ??
+                            (entry.error
+                              ? "需重试"
+                              : !entry.kind
+                                ? "待分类"
+                                : entry.replaceId
+                                  ? "待替换"
+                                  : "待导入")}
                         </td>
                         <td>
                           <button

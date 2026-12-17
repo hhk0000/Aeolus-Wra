@@ -5,17 +5,19 @@ from datetime import UTC, datetime
 from io import StringIO
 from typing import Annotated
 from urllib.parse import quote
+from zipfile import BadZipFile
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from wind_platform.core.calculations import CalculationError, extreme_gumbel
 from wind_platform.core.ingestion import (
     RULES,
     ParseOptions,
     dataset_summary,
-    parse_dataset,
+    parse_arrays,
     preview,
 )
 from wind_platform.core.standards import ENGINE_VERSION, registry
@@ -70,9 +72,9 @@ async def upload(
     await file.close()
     if len(content) > MAX_FILE_BYTES:
         raise HTTPException(413, "首版单文件限制32MB，请按连续时段拆分。")
-    result = preview(content)
+    result = await run_in_threadpool(preview, content)
     local = store(request)
-    sha = local.original(content)
+    sha = await run_in_threadpool(local.original, content)
     saved = local.put(
         "files",
         {
@@ -127,9 +129,30 @@ def file_preview(id_: str, config: PreviewOptions, request: Request):
 def parse_file(id_: str, config: ParseOptions, request: Request):
     local = store(request)
     meta = local.get("files", id_)
-    data = parse_dataset(local.read_original(meta["sha256"]), config)
-    saved = local.put(
-        "datasets",
+    # Check the original hash even on cache hits. Rebind metadata to this upload.
+    content = local.read_original(meta["sha256"])
+    key = (meta["sha256"], ENGINE_VERSION, config.model_dump_json())
+    cached = local.cached_import(key)
+    data = None
+    if cached:
+        try:
+            prior, epochs, columns = local.get_dataset_arrays(cached)
+            if (
+                prior["sha256"] == meta["sha256"]
+                and prior["options"] == config.model_dump()
+                and prior["engine_version"] == ENGINE_VERSION
+                and len(epochs) == prior["row_count"]
+                and all(len(v) == len(epochs) for v in columns.values())
+            ):
+                if prior["file_id"] == id_:
+                    return prior
+                data = prior
+        except (OSError, ValueError, KeyError, BadZipFile, CalculationError, EOFError):
+            # Missing/invalid cache entries are rebuilt from the verified original.
+            pass
+    if data is None:
+        data, epochs, columns = parse_arrays(content, config)
+    saved = local.put_dataset_arrays(
         {
             **data,
             "file_id": id_,
@@ -140,8 +163,11 @@ def parse_file(id_: str, config: ParseOptions, request: Request):
             "engine_version": ENGINE_VERSION,
             "created_at": datetime.now(UTC).isoformat(),
         },
+        epochs,
+        columns,
     )
-    return dataset_summary(saved)
+    local.remember_import(key, saved["id"])
+    return saved
 
 
 @router.post("/datasets/merge")

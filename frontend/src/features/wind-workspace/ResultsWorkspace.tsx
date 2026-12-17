@@ -603,16 +603,7 @@ export function ResultsWorkspace({
               <>
                 <div className="ww-section-heading">
                   <div>
-                    <span className={`ww-source-chip ${active.kind}`}>
-                      {
-                        SOURCE_TYPES.find((s) => s.id === active.kind)!
-                          .shortLabel
-                      }
-                    </span>
                     <h2>{active.title}</h2>
-                    <p>
-                      {tower.name} · {active.description}
-                    </p>
                   </div>
                 </div>
                 {run?.warnings?.map((warning, i) => (
@@ -940,11 +931,13 @@ export function ReportOutline({
                 </table>
               </div>
             </div>
-            <WorkspaceReportExport
-              key={state.activeTowerId}
-              state={state}
-              projectName={projectName}
-            />
+            <ChartTextScale.Provider value={loadReadingSettings().axis / 100}>
+              <WorkspaceReportExport
+                key={state.activeTowerId}
+                state={state}
+                projectName={projectName}
+              />
+            </ChartTextScale.Provider>
             {(!state.analysisRuns[state.activeTowerId] ||
               state.analysisRuns[state.activeTowerId].config.aggregation ===
                 "hourly") && (

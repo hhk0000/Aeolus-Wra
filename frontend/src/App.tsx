@@ -771,6 +771,7 @@ function WorkspaceApp() {
                 )}
                 {reportType && reportType !== "风资源评估" && page === 4 && (
                   <ReviewWorkspace
+                    onChange={updateWorkspace}
                     state={workspace}
                     onOpenGallery={(target) => go(2, target)}
                     onConfigure={(tab) => {

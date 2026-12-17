@@ -1,7 +1,7 @@
 import { readTables } from "./reportSnapshot";
 import type { ReportSection } from "./reportSnapshot";
 
-function download(blob: Blob, filename: string) {
+export function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -16,42 +16,16 @@ function parse(html: string) {
   return template.content;
 }
 
-export function downloadHtml(title: string, sections: ReportSection[]) {
-  const page = document.implementation.createHTMLDocument(title);
-  page.documentElement.lang = "zh-CN";
-  const charset = page.createElement("meta");
-  charset.setAttribute("charset", "utf-8");
-  const style = page.createElement("style");
-  style.textContent =
-    "body{max-width:1100px;margin:32px auto;padding:0 24px;color:#243e30;font:15px/1.5 'Times New Roman',SimSun,'宋体',serif}figure{margin:1em 0;break-inside:avoid}svg{width:100%;max-height:650px}table{border-collapse:collapse;width:100%;margin:1em 0;font-size:11px}td,th{border:1px solid #ccd7d0;padding:5px}caption,figcaption{text-align:left;font-weight:bold}section+section{break-before:page}small{overflow-wrap:anywhere}";
-  page.head.prepend(charset, style);
-  const heading = page.createElement("h1");
-  heading.textContent = title;
-  page.body.append(heading);
-  for (const section of sections) {
-    const container = page.createElement("section");
-    const h2 = page.createElement("h2");
-    h2.textContent = section.title;
-    const source = page.createElement("small");
-    source.textContent = `运行 ${section.run_id} · ${section.output_id}`;
-    container.append(h2, source, parse(section.html));
-    page.body.append(container);
-  }
-  download(
-    new Blob(["<!doctype html>", page.documentElement.outerHTML], {
-      type: "text/html;charset=utf-8",
-    }),
-    `${title}.html`,
-  );
-}
-
-async function rasterize(svg: SVGSVGElement): Promise<Blob> {
+export async function rasterize(
+  svg: SVGSVGElement,
+  width = 1280,
+): Promise<Blob> {
   const image = new Image();
   const box = svg.viewBox.baseVal;
-  const width = 1280;
+
   const height = Math.round((width * box.height) / box.width);
   if (!Number.isFinite(height) || height < 1 || height > 4096)
-    throw new Error("图像缺少有效尺寸，无法写入 Word。");
+    throw new Error("图像缺少有效尺寸，无法导出图片。");
   svg.setAttribute("width", String(width));
   svg.setAttribute("height", String(height));
   svg.removeAttribute("style");
@@ -146,4 +120,23 @@ export async function downloadWord(
   )
     throw new Error("当前服务尚未提供 Word 导出接口。");
   download(await response.blob(), `${title}.docx`);
+}
+
+export async function downloadFigures(
+  title: string,
+  sections: ReportSection[],
+) {
+  const { figureZip } = await import("./figureZip");
+  const files = [];
+  for (const section of sections) {
+    for (const svg of parse(section.html).querySelectorAll("svg")) {
+      const image = await rasterize(svg);
+      const stem = section.title.replace(/[<>:"/\\|?*]/g, "-").slice(0, 60);
+      files.push({
+        name: String(files.length + 1).padStart(3, "0") + "-" + stem + ".png",
+        bytes: new Uint8Array(await image.arrayBuffer()),
+      });
+    }
+  }
+  download(figureZip(files), title + "-图表.zip");
 }

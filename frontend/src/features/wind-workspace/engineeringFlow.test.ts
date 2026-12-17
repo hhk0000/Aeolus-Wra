@@ -67,13 +67,7 @@ it("routes processed data directly through confirmation and statistics", () => {
   state.files = [
     { ...file("processed", state.activeTowerId, [115]), kind: "result" },
   ];
-  expect(guidedSteps(state)).toEqual([
-    "data",
-    "period",
-    "analysis",
-    "hub",
-    "delivery",
-  ]);
+  expect(guidedSteps(state)).toEqual(["data", "period", "analysis", "hub"]);
   state.files.push(file("era", null, [100]));
   expect(guidedSteps(state)).toContain("long-term");
   state.workflowByTower = { [state.activeTowerId]: "full" };

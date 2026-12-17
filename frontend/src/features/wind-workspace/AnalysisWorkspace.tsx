@@ -8,7 +8,7 @@ import AlgorithmTools from "./AlgorithmTools";
 import LongTermSetup from "./LongTermSetup";
 import type { GalleryTarget } from "./ResultsWorkspace";
 import EngineeringResults from "./EngineeringResults";
-import { configurationSnapshot } from "./model";
+
 import type { WorkspaceTab, WorkspaceViewProps } from "./model";
 import "./workspace.css";
 import "./engineering.css";
@@ -20,7 +20,7 @@ interface Props extends WorkspaceViewProps {
 }
 
 export default function AnalysisWorkspace(props: Props) {
-  const { state, onChange, onNotice, projectName, onOpenGallery } = props;
+  const { state, onChange, onOpenGallery } = props;
   const pathInfo = projectPath(state);
   const groups = engineeringGroups(state);
   const steps = groups.flatMap((g) => g.steps);
@@ -33,7 +33,9 @@ export default function AnalysisWorkspace(props: Props) {
           ? "data"
           : state.activeTab === "review"
             ? "data"
-            : state.activeTab),
+            : state.activeTab === "delivery"
+              ? "hub"
+              : state.activeTab),
     ),
   );
   const current = steps[index];
@@ -45,20 +47,6 @@ export default function AnalysisWorkspace(props: Props) {
   const go = (id: WorkspaceTab) =>
     onChange((prev) => ({ ...prev, activeTab: id }));
   const tower = state.towers.find((t) => t.id === state.activeTowerId)!;
-  function downloadConfiguration() {
-    const data = configurationSnapshot(state, projectName);
-    const blob = new Blob([JSON.stringify(data, null, 2)], {
-      type: "application/json;charset=utf-8",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${projectName.replace(/[\\/:*?"<>|]/g, "_")}_分析配置.json`;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    onNotice("分析配置已导出；数据和完整运行快照可在相应结果中单独导出。");
-  }
-
   return (
     <div className="ww-workspace">
       <div className="ww-workspace-board eng-board">
@@ -141,9 +129,7 @@ export default function AnalysisWorkspace(props: Props) {
           {current.id === "extreme" && (
             <AlgorithmTools key={tower.id + current.id} {...props} />
           )}
-          {(current.id === "delivery" || current.id === "hub") && (
-            <EngineeringResults {...props} go={go} />
-          )}
+          {current.id === "hub" && <EngineeringResults {...props} go={go} />}
           {(current.id === "analysis" || current.id === "period") && (
             <AnalysisSetup key={tower.id + current.id} {...props} />
           )}
@@ -179,11 +165,6 @@ export default function AnalysisWorkspace(props: Props) {
               <LongTermSetup key={tower.id} {...props} />
             ))}
 
-          {current.id === "delivery" && (
-            <button className="ww-text-button" onClick={downloadConfiguration}>
-              导出配置
-            </button>
-          )}
           <div className="eng-line">
             <button
               className="ww-button"

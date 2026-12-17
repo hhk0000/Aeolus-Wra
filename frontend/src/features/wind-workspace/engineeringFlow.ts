@@ -60,7 +60,6 @@ export function engineeringGroups(state: WorkspaceState) {
       title: "轮毂风况",
       steps: [step("hub", "轮毂风况"), step("extreme", "极限风速")],
     },
-    { title: "成果复核", steps: [step("delivery", "第二章复核")] },
   ];
 }
 export function processedMode(state: WorkspaceState) {

@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
+import { ReviewWorkspace } from "./StandardsLibrary";
 import AnalysisWorkspace from "./AnalysisWorkspace";
 import { createWorkspace } from "./model";
 import { analysisKey, engineeringGroups } from "./engineeringFlow";
@@ -33,7 +34,7 @@ it("renders every engineering step without uploaded files and retains gallery de
       activeTab === "data" || activeTab === "tools" || activeTab === "quality",
     );
     expect(html).toContain(
-      activeTab === "delivery" ? "进入报告大纲" : "下一步",
+      ["hub", "extreme"].includes(activeTab) ? "进入报告大纲" : "下一步",
     );
   }
 });
@@ -222,6 +223,17 @@ it("keeps virtual point controls separate and shows station notes", () => {
   state.activeTab = "long-term";
   expect(render()).toContain("站点依据");
   state.activeTab = "delivery";
-  expect(render()).toContain("2.11 虚拟塔轮毂特征");
-  expect(render()).not.toContain("2.4 再分析资料");
+  expect(render()).not.toMatch(/成果复核|第二章复核/);
+  expect(render()).toContain("进入报告大纲");
+  const review = renderToStaticMarkup(
+    <ReviewWorkspace
+      state={state}
+      onChange={() => {}}
+      onConfigure={() => {}}
+      onOpenGallery={() => {}}
+    />,
+  );
+  expect(review).toContain("第二章复核");
+  expect(review).toContain("2.11 虚拟塔轮毂特征");
+  expect(review).not.toContain("2.4 再分析资料");
 });

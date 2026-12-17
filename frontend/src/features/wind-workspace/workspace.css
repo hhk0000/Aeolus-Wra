@@ -2084,18 +2084,36 @@
   margin: 0;
   align-items: end;
 }
-.ww-iec-options,
-.ww-turbulence-threshold {
-  display: flex;
-  align-items: end;
-  flex-wrap: wrap;
-  gap: 8px 12px;
+.ww-chart-controls .ww-turbulence-threshold input {
+  width: 92px;
+  max-width: 100%;
 }
-.ww-turbulence-threshold {
-  grid-column: 1 / -1;
+.ww-plot-legend button {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  border: 0;
+  border-radius: 5px;
+  padding: 5px 3px;
+  cursor: pointer;
 }
-.ww-turbulence-threshold input {
-  width: 130px;
+.ww-plot-legend button:not(:disabled):hover { background: var(--ui-table-head); }
+.ww-plot-legend button[aria-pressed="false"] span {
+  color: var(--ui-ink-secondary) !important;
+  text-decoration: line-through;
+}
+.ww-plot-legend button[aria-pressed="false"] i { opacity: .35; }
+.ww-plot-legend button:disabled { cursor: default; opacity: 1; }
+.ww-tier-chart > h3[hidden] { display: none; }
+.ww-tier-chart .ww-chart-data {
+  margin-top: 12px;
+  border-top: 1px solid var(--ui-line);
+}
+.ww-chart-data summary {
+  padding: 12px 0 2px;
+  cursor: pointer;
+  color: var(--ui-ink-secondary);
+  font-size: 13px;
 }
 .ww-result-table tbody tr.ww-turbulence-reference-row > :is(th, td) {
   font-weight: 700;
@@ -2307,8 +2325,7 @@
   }
 }
 .ww-chart-actions,
-.ww-month-controls,
-.ww-series-options {
+.ww-month-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, downloadJson } from "./api";
+import { api } from "./api";
 import type { Run, RunOutput } from "./api";
 import { useChartTextSize } from "./chartText";
 import {
@@ -950,21 +950,6 @@ export function ScatterPlot({ row }: { row: Record<string, unknown> }) {
   );
 }
 
-function exportSvg(svg: SVGSVGElement, filename: string) {
-  const copy = svg.cloneNode(true) as SVGSVGElement;
-  copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  const url = URL.createObjectURL(
-    new Blob([new XMLSerializer().serializeToString(copy)], {
-      type: "image/svg+xml;charset=utf-8",
-    }),
-  );
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 function ShearPlots({
   rows,
   summary,
@@ -1116,7 +1101,7 @@ export function BaseResultView({
   const [ltLine, setLtLine] = useState(true);
   const [monthScope, setMonthScope] = useState("q1");
   const [monthPage, setMonthPage] = useState(0);
-  const container = useRef<HTMLDivElement>(null);
+
   const allRows = output.rows ?? [];
   const channels = [
     ...new Set(allRows.map((r) => r.channel).filter(Boolean)),
@@ -1278,13 +1263,6 @@ export function BaseResultView({
     0,
     annualDefaultUpper,
   );
-  const exportPlots = () => {
-    container.current
-      ?.querySelectorAll("svg")
-      .forEach((svg, i) =>
-        exportSvg(svg, `${outputId}_${run.id.slice(0, 8)}_${i + 1}.svg`),
-      );
-  };
   return (
     <div className="ww-result-view" key={outputId}>
       <div className="ww-result-toolbar">
@@ -1479,7 +1457,6 @@ export function BaseResultView({
             </div>
           )}
           <div
-            ref={container}
             className={
               isRose
                 ? `ww-rose-pair${outputId === "reference-rose" ? " ww-reference-rose" : ""}`
@@ -1626,20 +1603,6 @@ export function BaseResultView({
             >
               下载完整数据（CSV）
             </a>
-            <details className="ww-details">
-              <summary>更多下载</summary>
-              <div className="ww-chart-actions">
-                <button className="ww-button" onClick={exportPlots}>
-                  下载矢量图（SVG）
-                </button>
-                <button
-                  className="ww-button"
-                  onClick={() => downloadJson(run, `run_${run.id}.json`)}
-                >
-                  备份计算参数与结果（JSON）
-                </button>
-              </div>
-            </details>
           </div>
           {means.map(
             (m) =>

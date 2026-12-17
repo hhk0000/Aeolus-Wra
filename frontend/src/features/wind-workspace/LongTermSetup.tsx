@@ -3,7 +3,8 @@ import {
   nextAnniversary,
   useErrorFocus,
 } from "./autoSetup";
-import { useState } from "react";
+import { referenceKey } from "./engineeringFlow";
+import { useEffect, useEffectEvent, useState } from "react";
 import { filesForTower, longTermErrors } from "./model";
 import type { WorkspaceViewProps } from "./model";
 import type { GalleryTarget } from "./ResultsWorkspace";
@@ -24,22 +25,48 @@ export default function LongTermSetup({
   const [apiError, setApiError] = useState("");
   const tower = state.towers.find((t) => t.id === state.activeTowerId)!;
   const references = filesForTower(state, "reference");
+  const reference = references.find(
+    (f) => f.id === state.longTerm.fileId,
+  )?.dataset;
+  const heights = [...new Set(means(reference).map((c) => c.height))];
+  const directions = means(reference, "direction");
+  const settings = {
+    ...state.longTerm,
+    windows:
+      !state.longTerm.windowEdited &&
+      /^30[,，]\s*20[,，]\s*10$/.test(state.longTerm.windows)
+        ? "20"
+        : state.longTerm.windows,
+    height: heights.length === 1 ? String(heights[0]) : state.longTerm.height,
+    directionChannel:
+      directions.length === 1
+        ? directions[0].id
+        : directions.some((c) => c.id === state.longTerm.directionChannel)
+          ? state.longTerm.directionChannel
+          : "",
+    directionPeriod: "baseline" as const,
+  };
+  function update(p: Partial<typeof settings>) {
+    onChange((prev) => ({
+      ...prev,
+      planSaved: false,
+      longTerm: { ...settings, ...p },
+    }));
+  }
   const years = [
     ...new Set(
-      state.longTerm.windows
+      settings.windows
         .split(/[,，\s]+/)
         .filter(Boolean)
         .map(Number),
     ),
-  ].filter((n) => Number.isInteger(n) && n > 0 && n <= 100);
-  const errors = longTermErrors(state);
+  ];
+  const errors = longTermErrors({ ...state, longTerm: settings });
+  if (years.length > 6) errors.push("最多选择 6 个长期窗口。");
   const errorsRef = useErrorFocus<HTMLUListElement>(
     showErrors && errors.length ? errors.join("；") : "",
   );
   const apiErrorRef = useErrorFocus<HTMLParagraphElement>(apiError);
-  const reference = references.find(
-    (f) => f.id === state.longTerm.fileId,
-  )?.dataset;
   const span =
     new Date(tower.analysisEnd).getTime() -
     new Date(tower.analysisStart).getTime();
@@ -47,6 +74,10 @@ export default function LongTermSetup({
     tower.analysisStart && span >= 365 * 86400000
       ? nextAnniversary(tower.analysisStart)
       : tower.analysisEnd;
+  const expectedKey = referenceKey({ ...state, longTerm: settings });
+  const fresh =
+    state.referenceKeys?.[tower.id] === expectedKey &&
+    state.longTermRuns[tower.id];
   async function run() {
     setShowErrors(true);
     if (errors.length) return;
@@ -59,7 +90,7 @@ export default function LongTermSetup({
       if (!reference || !result)
         throw new Error("请先导入中尺度与结果数据，文件将自动关联。");
       const channels = means(reference).filter(
-        (c) => c.height === Number(state.longTerm.height),
+        (c) => c.height === Number(settings.height),
       );
       if (channels.length !== 1)
         throw new Error("参考高度的风速通道未唯一匹配，请核对映射。");
@@ -68,15 +99,18 @@ export default function LongTermSetup({
         reference_id: reference.id,
         result_id: result.id,
         speed_channel: channels[0].id,
-        direction_channel: state.longTerm.directionChannel || undefined,
+        direction_channel: settings.directionChannel || undefined,
         start: tower.analysisStart,
         end: referenceEnd,
-        timezone: tower.timezone,
+        timezone: tower.timezone || state.longTerm.timezone || undefined,
         windows: years,
-        direction_period: state.longTerm.directionPeriod,
+        direction_period: settings.directionPeriod,
       });
       onChange((current) => ({
         ...current,
+        longTerm:
+          current.longTerm === state.longTerm ? settings : current.longTerm,
+        referenceKeys: { ...current.referenceKeys, [tower.id]: expectedKey },
         longTermRuns: { ...current.longTermRuns, [tower.id]: response },
         planSaved: true,
       }));
@@ -89,166 +123,97 @@ export default function LongTermSetup({
       setBusy(false);
     }
   }
+  const auto = useEffectEvent(() => {
+    if (
+      !fresh &&
+      !busy &&
+      !errors.length &&
+      reference &&
+      state.analysis.resultFileId
+    )
+      void run();
+  });
+  useEffect(() => {
+    const id = window.setTimeout(() => auto(), 0);
+    return () => window.clearTimeout(id);
+  }, []);
   return (
     <div>
-      <div className="ww-section-heading">
-        <div>
-          <h2>用同一分析年，对照长期风况</h2>
-          <p>以结果数据的日期为基准，组织长期窗口和同期对比。</p>
-        </div>
-        <span className="ww-source-chip reference">中尺度数据</span>
-      </div>
-      <div className="ww-longterm-layout">
-        <section className="ww-panel">
-          <h2>长期参考配置</h2>
-          <div className="ww-fields ww-fields-two">
-            <label className="ww-wide">
-              中尺度文件
+      <section className="ww-panel">
+        <div className="ww-fields ww-fields-two">
+          {" "}
+          <label className="ww-wide">
+            中尺度文件
+            <select
+              value={state.longTerm.fileId}
+              onChange={(e) =>
+                onChange((current) => {
+                  const file = current.files.find(
+                    (f) => f.id === e.target.value,
+                  );
+                  return file ? applySourceDefaults(current, file) : current;
+                })
+              }
+            >
+              <option value="">选择已添加的中尺度数据</option>
+              {references.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.file.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {heights.length > 1 && (
+            <label>
+              中尺度风速高度
               <select
-                value={state.longTerm.fileId}
-                onChange={(e) =>
-                  onChange((current) => {
-                    const file = current.files.find(
-                      (f) => f.id === e.target.value,
-                    );
-                    return file ? applySourceDefaults(current, file) : current;
-                  })
-                }
+                value={settings.height}
+                onChange={(e) => update({ height: e.target.value })}
               >
-                <option value="">选择已添加的中尺度数据</option>
-                {references.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.file.name}
+                {heights.map((h) => (
+                  <option key={h} value={h}>
+                    {h} m
                   </option>
                 ))}
               </select>
             </label>
+          )}
+          {directions.length > 1 && (
             <label>
-              中尺度风速高度（m）
-              <input
-                type="number"
-                min="1"
-                value={state.longTerm.height}
-                onChange={(e) =>
-                  onChange((current) => ({
-                    ...current,
-                    longTerm: { ...current.longTerm, height: e.target.value },
-                    planSaved: false,
-                  }))
-                }
-                placeholder="例如 100"
-              />
-            </label>
-            <details className="ww-wide">
-              <summary>时间设置（高级）</summary>
-              <p>
-                已沿用文件导入时的时间设置：
-                {reference?.options.timezone || "导入后自动识别"}
-                。如需更改，在数据资料中展开对应文件的导入设置。
-              </p>
-            </details>
-            <label className="ww-wide">
-              长期统计窗口（年）
-              <input
-                value={state.longTerm.windows}
-                onChange={(e) =>
-                  onChange((current) => ({
-                    ...current,
-                    longTerm: { ...current.longTerm, windows: e.target.value },
-                    planSaved: false,
-                  }))
-                }
-                placeholder="30, 20, 10"
-              />
-              <small>以分析年为基准滑动截取，年数可以修改。</small>
-            </label>
-            <label className="ww-wide">
-              累计风向统计范围
+              参考风向通道
               <select
-                value={state.longTerm.directionPeriod}
-                onChange={(e) =>
-                  onChange((current) => ({
-                    ...current,
-                    longTerm: {
-                      ...current.longTerm,
-                      directionPeriod: e.target.value as
-                        "baseline" | "concurrent",
-                    },
-                    planSaved: false,
-                  }))
-                }
+                value={settings.directionChannel}
+                onChange={(e) => update({ directionChannel: e.target.value })}
               >
-                <option value="baseline">分别统计所选长期窗口</option>
-                <option value="concurrent">与结果数据同期的参考数据</option>
+                <ChannelOptions channels={directions} />
               </select>
             </label>
+          )}
+          <label>
+            长期统计窗口（年）
+            <input
+              value={settings.windows}
+              placeholder="例如 20 或 20, 10"
+              onChange={(e) =>
+                update({ windows: e.target.value, windowEdited: true })
+              }
+            />
+          </label>
+          <div>
+            <small>同期参考时段（终点不含）</small>
+            <p>
+              {tower.analysisStart?.replace("T", " ") || "待确认"} 至{" "}
+              {referenceEnd?.replace("T", " ") || "待确认"}
+            </p>
           </div>
-          <div className="ww-period-anchor">
-            <span>结果数据分析年</span>
-            <strong>
-              {tower.analysisStart || "开始日期待确认"} <span>→</span>{" "}
-              {referenceEnd || "结束日期待确认"}
-            </strong>
-            <small>按结果数据起点逐周年分组；已自动沿用导入的时间设置。</small>
-          </div>
-        </section>
-        <section className="ww-panel ww-longterm-preview">
-          <div className="ww-section-heading">
-            <div>
-              <h2>长期年际图的组成</h2>
-            </div>
-            <span className="ww-quiet-tag">布局示意</span>
-          </div>
-          <div
-            className="ww-annual-skeleton"
-            aria-label="逐年柱图、同期黄柱、中尺度均值线的布局示意，不含计算数据"
-          >
-            <div className="ww-placeholder-bars">
-              {Array.from({ length: 18 }, (_, i) => (
-                <i key={i} />
-              ))}
-              <i className="concurrent" />
-            </div>
-            <div className="ww-mean-lines">
-              {years.slice(0, 4).map((year, i) => (
-                <div key={year} style={{ top: `${25 + i * 16}%` }}>
-                  <span>{year} 年均值</span>
-                </div>
-              ))}
-            </div>
-            <span className="ww-skeleton-label">
-              无分析数值，仅展示图表结构
-            </span>
-          </div>
-          <div className="ww-chart-legend">
-            <span>
-              <i />
-              各完整分析年平均风速
-            </span>
-            <span>
-              <i className="red" />
-              同期中尺度均值（测风年）
-            </span>
-          </div>
-          <div className="ww-window-list">
-            {years.map((year) => (
-              <div key={year}>
-                <strong>
-                  {year}
-                  <small>年窗口</small>
-                </strong>
-                <span>
-                  按结果数据日期向前组织完整分析年
-                  <small>逐周年检查完整度；缺测时不绘制对应长期均值线</small>
-                </span>
-              </div>
-            ))}
-          </div>
-          <p className="ww-inline-note">
-            参考序列不满所选年数时应明确提示，不用较短序列冒充完整窗口。
-          </p>
-        </section>
-      </div>
+        </div>
+        <small>
+          {directions.length
+            ? "累计风向与长期均值使用相同窗口。"
+            : "未识别到风向，仅统计风速。"}{" "}
+          多个年数用逗号分隔。
+        </small>
+      </section>
       {showErrors && errors.length > 0 && (
         <ul
           className="ww-error-list"
@@ -261,36 +226,18 @@ export default function LongTermSetup({
           ))}
         </ul>
       )}
-      <section className="ww-panel">
-        <div className="ww-fields ww-fields-two">
-          <label>
-            参考风向通道（可选）
-            <select
-              value={state.longTerm.directionChannel}
-              onChange={(e) =>
-                onChange((current) => ({
-                  ...current,
-                  longTerm: {
-                    ...current.longTerm,
-                    directionChannel: e.target.value,
-                  },
-                }))
-              }
-            >
-              <ChannelOptions channels={means(reference, "direction")} />
-            </select>
-          </label>
-          <p>
-            时间戳按各自已确认的时区转换，以测风塔分析年周年分组；长期窗口含同期年与之前n−1年。
-          </p>
-        </div>
-      </section>
       {apiError && (
         <p className="ww-error" role="alert" ref={apiErrorRef} tabIndex={-1}>
           {apiError}
         </p>
       )}
-      {state.longTermRuns[tower.id] &&
+      {!busy && !showErrors && errors.length > 0 && (
+        <p role="status">{errors[0]}</p>
+      )}
+      {state.longTermRuns[tower.id] && !fresh && !busy && (
+        <small>长期配置已变化，需要重新计算。</small>
+      )}
+      {fresh &&
         (() => {
           const latest = state.longTermRuns[tower.id];
           const annual = latest.outputs["reference-years"];
@@ -382,39 +329,47 @@ export default function LongTermSetup({
                   <strong>{rows.length} 个分析年</strong>
                 </div>
               </div>
-              {onOpenGallery && (
-                <div
-                  className="ww-inline-pills"
-                  aria-label="快捷打开长期参考图表"
+              <div
+                className="eng-months"
+                aria-label="完整周年平均风速（米每秒）"
+              >
+                {rows.map((r, i) => {
+                  const value =
+                    r.complete && typeof r.mean_speed === "number"
+                      ? r.mean_speed
+                      : undefined;
+                  return (
+                    <div key={i} title={String(r.period)}>
+                      <span>{value?.toFixed(2) ?? "—"}</span>
+                      <i
+                        style={{
+                          height: value
+                            ? (100 * value) /
+                              Math.max(
+                                1,
+                                ...rows.map((x) => Number(x.mean_speed) || 0),
+                              )
+                            : 0,
+                        }}
+                      />
+                      <small>{String(r.period).slice(0, 4)}</small>
+                    </div>
+                  );
+                })}
+              </div>
+              <small>按周年起始年标注，缺测周年不绘柱。</small>
+              {roseReady && onOpenGallery && (
+                <button
+                  className="ww-text-button"
+                  onClick={() =>
+                    onOpenGallery({
+                      filter: "reference",
+                      activeId: "reference-rose",
+                    })
+                  }
                 >
-                  <span>直达图表：</span>
-                  <button
-                    type="button"
-                    className="ww-inline-pill"
-                    onClick={() =>
-                      onOpenGallery({
-                        filter: "reference",
-                        activeId: "reference-years",
-                      })
-                    }
-                  >
-                    长期年际风速变化 ↗
-                  </button>
-                  {roseReady && (
-                    <button
-                      type="button"
-                      className="ww-inline-pill"
-                      onClick={() =>
-                        onOpenGallery({
-                          filter: "reference",
-                          activeId: "reference-rose",
-                        })
-                      }
-                    >
-                      长期累计风向玫瑰 ↗
-                    </button>
-                  )}
-                </div>
+                  查看累计风向 ↗
+                </button>
               )}
             </div>
           );
@@ -426,7 +381,7 @@ export default function LongTermSetup({
             <button
               type="button"
               className="ww-button"
-              disabled={!state.longTermRuns[tower.id]}
+              disabled={!fresh}
               onClick={() =>
                 onOpenGallery({
                   filter: "reference",

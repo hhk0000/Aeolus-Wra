@@ -128,8 +128,6 @@ export const Sidebar = memo(function Sidebar({
 export const Topbar = memo(function Topbar({
   page,
   go,
-  profile,
-  openProfile,
   current,
   selected,
   projects,
@@ -171,22 +169,6 @@ export const Topbar = memo(function Topbar({
           )}
           <span className="slash">/</span> <strong>{sections[page]}</strong>
         </span>
-      </div>
-      <div className="topbar-right">
-        <button
-          type="button"
-          className="topbar-avatar-btn"
-          onClick={openProfile}
-          aria-label="个人信息"
-        >
-          <span className="avatar mini">
-            {profile.avatar ? (
-              <img src={profile.avatar} alt={profile.nickname} />
-            ) : (
-              profileInitials(profile.nickname)
-            )}
-          </span>
-        </button>
       </div>
       <span className="scroll-progress-bar" aria-hidden="true" />
     </header>

@@ -31,7 +31,12 @@ export default function ConcurrentSetup({
   onNotice,
   onViewResult,
 }: WorkspaceViewProps & { onViewResult: (id: string) => void }) {
-  const files = state.files.filter((file) => file.dataset);
+  const files = state.files.filter(
+    (file) =>
+      file.dataset &&
+      file.towerId &&
+      (state.scenario !== "virtual" || file.kind === "result"),
+  );
   const [a, setA] = useState<Choice>({});
   const [b, setB] = useState<Choice>({});
   const [start, setStart] = useState("");
@@ -56,11 +61,15 @@ export default function ConcurrentSetup({
   );
   const fileA =
     files.find((f) => f.id === a.fileId) ??
-    files.find((f) => f.kind === "qc") ??
+    files.find((f) => f.towerId === state.activeTowerId && f.kind === "qc") ??
+    files.find((f) => f.towerId === state.activeTowerId && f.kind === "raw") ??
+    files.find((f) => f.towerId === state.activeTowerId) ??
     files[0];
   const fileB =
-    files.find((f) => f.id === b.fileId) ??
-    files.find((f) => f.kind === "reference" && f.id !== fileA?.id) ??
+    files.find((f) => f.id === b.fileId && f.towerId !== fileA?.towerId) ??
+    files.find((f) => f.towerId !== fileA?.towerId && f.kind === "qc") ??
+    files.find((f) => f.towerId !== fileA?.towerId && f.kind === "raw") ??
+    files.find((f) => f.towerId !== fileA?.towerId) ??
     files.find((f) => f.id !== fileA?.id) ??
     fileA;
   const datasetA = fileA?.dataset;
@@ -156,9 +165,9 @@ export default function ConcurrentSetup({
   return (
     <div className="ww-concurrent-analysis">
       <section className="ww-panel">
-        <h2>同期分析</h2>
-        <p>选择两份测风塔或中尺度数据，按统一时间轴对比风速和风向。</p>
-        {files.length ? (
+        {new Set(files.map((f) => f.towerId)).size < 2 ? (
+          <p>请先导入两个不同点位的资料。</p>
+        ) : files.length ? (
           <form onSubmit={(event) => void calculate(event)}>
             <fieldset disabled={busy} className="ww-report-controls">
               <div className="ww-concurrent-grid">
@@ -176,11 +185,16 @@ export default function ConcurrentSetup({
                           set({ fileId: event.target.value })
                         }
                       >
-                        {files.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {sourceLabel(item, state)}
-                          </option>
-                        ))}
+                        {files
+                          .filter(
+                            (item) =>
+                              side === "A" || item.towerId !== fileA?.towerId,
+                          )
+                          .map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {sourceLabel(item, state)}
+                            </option>
+                          ))}
                       </select>
                     </label>
                     {quantities.map((quantity) => {

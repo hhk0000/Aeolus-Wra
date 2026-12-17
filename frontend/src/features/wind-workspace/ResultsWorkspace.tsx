@@ -171,7 +171,14 @@ export function ResultsWorkspace({
     "--ww-plot-scale": reading.chart / 100,
     "--ww-table-scale": reading.table / 100,
   } as CSSProperties;
-  const selected = OUTPUTS.filter((o) => state.selectedOutputs.includes(o.id));
+  const selected = OUTPUTS.filter(
+    (o) =>
+      state.selectedOutputs.includes(o.id) ||
+      state.analysisRuns[state.activeTowerId]?.outputs[o.id]?.status ===
+        "ready" ||
+      state.longTermRuns[state.activeTowerId]?.outputs[o.id]?.status ===
+        "ready",
+  );
   const views: OutputSpec[] = [...selected];
   const monthlyRoseIndex = views.findIndex(
     (item) => item.id === "monthly-rose",

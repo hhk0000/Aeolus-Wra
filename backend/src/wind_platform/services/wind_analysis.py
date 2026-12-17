@@ -47,7 +47,9 @@ class AnalysisOptions(BaseModel):
     end: str | None = None
     observed_start: str | None = None
     observed_end: str | None = None
-    qc_period: Literal["all", "analysis"] = "all"
+    qc_period: Literal["all", "analysis", "custom"] = "all"
+    qc_start: str | None = None
+    qc_end: str | None = None
     density_method: Literal["measured", "altitude", "manual"] = "measured"
     temperature_channel: str | None = None
     pressure_channel: str | None = None
@@ -65,7 +67,11 @@ class AnalysisOptions(BaseModel):
 def run_analysis(store: LocalStore, config: AnalysisOptions) -> dict:
     if not any([config.raw_id, config.qc_id, config.result_id]):
         raise calc.CalculationError("至少选择一份已解析数据。")
-    if config.aggregation not in {"hourly", "10min"} or config.qc_period not in {"all", "analysis"}:
+    if config.aggregation not in {"hourly", "10min"} or config.qc_period not in {
+        "all",
+        "analysis",
+        "custom",
+    }:
         raise calc.CalculationError("统计步长或质控范围无效。")
     # Saved engineering runs can send their former aggregation back when recalculated.
     config = config.model_copy(update={"aggregation": "10min"})
@@ -76,6 +82,16 @@ def run_analysis(store: LocalStore, config: AnalysisOptions) -> dict:
             if data["stage"] != stage:
                 raise calc.CalculationError(f"{stage}分析不允许引用{data['stage']}阶段数据。")
             sources[stage] = data
+    qc_start = qc_end = None
+    if config.qc_period == "analysis":
+        qc_start, qc_end = config.start, config.end
+    elif config.qc_period == "custom":
+        qc_start, qc_end = config.qc_start, config.qc_end
+        if not qc_start or not qc_end or "qc" not in sources:
+            raise calc.CalculationError("自定义统计需提供质控数据及完整起止时间。")
+        _, _, selected = period(sources["qc"], qc_start, qc_end)
+        if not selected.any():
+            raise calc.CalculationError("自定义时段内没有质控记录。")
     towers = {d["tower_id"] for d in sources.values()}
     if len(towers) > 1:
         raise calc.CalculationError("一次风况分析只能使用同一测风塔的数据；跨塔请用相关性模块。")
@@ -214,8 +230,8 @@ def run_analysis(store: LocalStore, config: AnalysisOptions) -> dict:
             nonlocal rho
             _, _, mask = period(
                 qc,
-                config.start if config.qc_period == "analysis" else None,
-                config.end if config.qc_period == "analysis" else None,
+                qc_start,
+                qc_end,
             )
             t = selected_channel(qc, config.temperature_channel, "temperature")
             pressure_channel = (
@@ -269,8 +285,8 @@ def run_analysis(store: LocalStore, config: AnalysisOptions) -> dict:
     if qc:
         _, _, mask = period(
             qc,
-            config.start if config.qc_period == "analysis" else None,
-            config.end if config.qc_period == "analysis" else None,
+            qc_start,
+            qc_end,
         )
         qc_stamps = times(qc, mask)
 

@@ -1,7 +1,8 @@
+import { projectPath } from "./engineeringFlow";
 import { useRef, useState } from "react";
 import { sameFile, sourceKindFromFilename } from "./batchImport";
-import type { ChangeEvent, DragEvent } from "react";
-import { SOURCE_TYPES, filesForTower, newTower } from "./model";
+
+import { SOURCE_TYPES, newTower, suggestHeaderMetadata } from "./model";
 import type {
   SourceFile,
   SourceKind,
@@ -25,6 +26,8 @@ type BatchEntry = {
   kind: SourceKind | "";
   id: string;
   error?: string;
+  replaceId?: string;
+  target: string;
 };
 type ImportEntry = Omit<BatchEntry, "kind"> & { kind: SourceKind };
 
@@ -32,7 +35,8 @@ export default function DataSources({
   state,
   onChange,
   onNotice,
-}: WorkspaceViewProps) {
+  visible,
+}: WorkspaceViewProps & { visible: boolean }) {
   const [busy, setBusy] = useState(false);
   const importing = useRef(false);
   const [batch, setBatch] = useState<BatchEntry[]>([]);
@@ -47,9 +51,51 @@ export default function DataSources({
       f.id === previewId && (f.towerId === tower.id || f.kind === "reference"),
   );
 
-  function setTower(key: keyof Tower, value: string) {
+  const review = state.activeTab === "review";
+  const attached = state.files.filter((f) => f.towerId === tower.id);
+  const identified = state.autoValues?.[tower.id] ?? {};
+  const fields = {
+    name: "塔号",
+    latitude: "纬度",
+    longitude: "经度",
+    altitude: "海拔",
+    speedHeights: "风速高度",
+    directionHeights: "风向高度",
+    temperatureHeights: "温度高度",
+    pressureHeights: "气压高度",
+    observedStart: "测风开始",
+    observedEnd: "测风结束",
+  };
+  const keys = Object.keys(fields) as (keyof typeof fields)[];
+  const missing = keys.filter(
+    (k) =>
+      !tower[k] ||
+      (k === "name" &&
+        !identified.name &&
+        !state.towerOverrides?.[tower.id]?.name &&
+        /^(?:测风塔|虚拟点)\s*\d+$/.test(tower.name)),
+  );
+  const headers = attached.map((f) => ({
+    file: f.file.name,
+    values: suggestHeaderMetadata(f.preview),
+  }));
+  const meta = ["name", "latitude", "longitude", "altitude"] as const;
+  const conflicts = meta.filter(
+    (k) =>
+      new Set(
+        headers
+          .map((h) => h.values[k])
+          .filter(Boolean)
+          .map((v) => (k === "name" ? v : Number(v))),
+      ).size > 1,
+  );
+  function setTower(key: keyof Tower, value: string, manual = true) {
     onChange((current) => ({
       ...current,
+      towerOverrides: {
+        ...current.towerOverrides,
+        [tower.id]: { ...current.towerOverrides?.[tower.id], [key]: manual },
+      },
       planSaved: false,
       towers: current.towers.map((t) =>
         t.id === tower.id ? { ...t, [key]: value } : t,
@@ -57,13 +103,76 @@ export default function DataSources({
     }));
   }
 
+  const [filter, setFilter] = useState("");
+  const [issues, setIssues] = useState(false);
+  const saved = state.files.filter(
+    (f) => f.towerId === tower.id || f.kind === "reference",
+  );
+  const shown = saved
+    .filter(
+      (f) =>
+        (!filter || f.kind === filter) && (!issues || !f.dataset || f.warning),
+    )
+    .sort((a, b) => Number(!!a.dataset) - Number(!!b.dataset));
+  const { type, virtual } = projectPath(state);
+  const locked = busy || batch.length > 0;
+  const measured = state.files.some((f) => f.kind === "raw" || f.kind === "qc");
+  const kinds = SOURCE_TYPES.filter(
+    (k) => !virtual || k.id === "result" || k.id === "reference",
+  ).map((k) => (
+    <option key={k.id} value={k.id}>
+      {virtual && k.id === "result" ? "虚拟点序列" : k.shortLabel}
+    </option>
+  ));
+  const drawer = useRef<HTMLDialogElement>(null);
+  async function reclassify(item: SourceFile, kind: SourceKind) {
+    if (!item.server || busy || kind === item.kind) return;
+    setBusy(true);
+    importing.current = true;
+    setError("");
+    try {
+      const response = await fetch(
+        "/api/v1/files/" + encodeURIComponent(item.server.id) + "/download",
+      );
+      if (!response.ok) throw new Error("无法读取原文件，请检查本机服务。");
+      const file = new File([await response.blob()], item.file.name, {
+        lastModified: item.file.lastModified,
+      });
+      setBatch((prev) => [
+        ...prev,
+        {
+          file,
+          kind,
+          id: crypto.randomUUID(),
+          replaceId: item.id,
+          target: tower.id,
+        },
+      ]);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+      importing.current = false;
+    }
+  }
   function addToBatch(files: File[]) {
     if (importing.current || !files.length) return;
     const queued = files.map((file) => ({
       file,
       id: crypto.randomUUID(),
-      kind: sourceKindFromFilename(file.name),
+      kind:
+        virtual &&
+        !["result", "reference"].includes(sourceKindFromFilename(file.name))
+          ? ("" as const)
+          : sourceKindFromFilename(file.name),
+      target: tower.id,
     }));
+    if (
+      queued.some((e, i) =>
+        [...batch, ...queued.slice(0, i)].some((x) => sameFile(x.file, e.file)),
+      )
+    )
+      onNotice("已跳过队列中的重复文件。");
     setBatch((current) => {
       const next = [...current];
       for (const entry of queued)
@@ -73,19 +182,22 @@ export default function DataSources({
     });
   }
 
-  async function importFiles(entries: ImportEntry[], isBatch = false) {
+  async function importFiles(entries: ImportEntry[]) {
     if (importing.current || !entries.length) return;
     importing.current = true;
     setBusy(true);
     setError("");
-    if (isBatch) setProgress({ done: 0, total: entries.length });
+    setProgress({ done: 0, total: entries.length });
     const additions: SourceFile[] = [];
     const completed = new Set<string>();
     const errors = new Map<string, string>();
     let duplicates = 0;
     try {
-      for (const [index, { file, kind, id }] of entries.entries()) {
-        const towerId = kind === "reference" ? null : tower.id;
+      for (const [
+        index,
+        { file, kind, id, replaceId, target },
+      ] of entries.entries()) {
+        const towerId = kind === "reference" ? null : target;
         try {
           if (
             [...state.files, ...additions].some(
@@ -129,16 +241,21 @@ export default function DataSources({
           };
           try {
             additions.push(
-              await autoParseSource(source, tower.timezone || DEFAULT_TIMEZONE),
+              await autoParseSource(
+                source,
+                state.towers.find((t) => t.id === towerId)?.timezone ||
+                  DEFAULT_TIMEZONE,
+              ),
             );
           } catch (cause) {
+            if (replaceId) throw cause;
             additions.push({ ...source, warning: (cause as Error).message });
           }
           completed.add(id);
         } catch (cause) {
           errors.set(id, (cause as Error).message);
         } finally {
-          if (isBatch) setProgress({ done: index + 1, total: entries.length });
+          setProgress({ done: index + 1, total: entries.length });
         }
       }
       if (additions.length) {
@@ -153,9 +270,16 @@ export default function DataSources({
               ),
           );
           if (!fresh.length) return current;
+          const replaced = fresh.flatMap(
+            (file) => entries.find((e) => e.id === file.id)?.replaceId ?? [],
+          );
+          const base = replaced.reduce(forgetFile, current);
           const next: typeof current = {
-            ...current,
-            files: [...current.files, ...fresh],
+            ...base,
+            files: [
+              ...current.files.filter((f) => !replaced.includes(f.id)),
+              ...fresh,
+            ],
             planSaved: false,
           };
           return fresh.reduce(
@@ -163,45 +287,25 @@ export default function DataSources({
             next,
           );
         });
-        setPreviewId(
-          (additions.find((file) => !file.dataset) ?? additions[0]).id,
-        );
+        setFilter("");
+        setIssues(false);
       }
-      if (isBatch) {
-        setBatch((current) =>
-          current
-            .filter((entry) => !completed.has(entry.id))
-            .map((entry) => ({ ...entry, error: errors.get(entry.id) })),
-        );
-        const pending = entries.length - additions.length - duplicates;
-        onNotice(
-          [
-            ...(additions.length ? ["已导入 " + additions.length + " 份"] : []),
-            ...(duplicates ? ["跳过 " + duplicates + " 份重复文件"] : []),
-            ...(pending ? [pending + " 份待修正或重试"] : []),
-            ...(additions.some((file) => !file.dataset)
-              ? ["部分文件待确认通道映射"]
-              : []),
-          ].join("，") + "。",
-        );
-      } else {
-        if (errors.size)
-          setError(
-            entries
-              .flatMap(({ file, id }) =>
-                errors.has(id) ? [file.name + "：" + errors.get(id)] : [],
-              )
-              .join("；"),
-          );
-        if (additions.length)
-          onNotice(
-            additions.every((file) => file.dataset)
-              ? "数据已自动导入，测风塔信息和分析配置已更新。"
-              : "文件已保存；部分信息无法识别，请展开对应文件的导入设置补充。",
-          );
-        else if (duplicates)
-          onNotice("这些文件已在当前资料中，可点击文件名继续查看。");
-      }
+      setBatch((current) =>
+        current
+          .filter((entry) => !completed.has(entry.id))
+          .map((entry) => ({ ...entry, error: errors.get(entry.id) })),
+      );
+      const pending = entries.length - additions.length - duplicates;
+      onNotice(
+        [
+          ...(additions.length ? ["已导入 " + additions.length + " 份"] : []),
+          ...(duplicates ? ["跳过 " + duplicates + " 份重复文件"] : []),
+          ...(pending ? [pending + " 份待修正或重试"] : []),
+          ...(additions.some((file) => !file.dataset)
+            ? ["部分文件待确认通道映射"]
+            : []),
+        ].join("，") + "。",
+      );
     } finally {
       importing.current = false;
       setBusy(false);
@@ -209,453 +313,623 @@ export default function DataSources({
     }
   }
 
-  function chooseFiles(kind: SourceKind, files: File[]) {
-    void importFiles(
-      files.map((file) => ({ file, kind, id: crypto.randomUUID() })),
-    );
-  }
-
-  function pick(kind: SourceKind, event: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(event.target.files ?? []);
-    event.target.value = "";
-    void chooseFiles(kind, files);
-  }
-
-  function drop(kind: SourceKind, event: DragEvent<HTMLElement>) {
-    event.preventDefault();
-    void chooseFiles(kind, Array.from(event.dataTransfer.files));
-  }
-
+  if (!visible) return null;
   return (
     <div className="ww-data-view">
-      <div className="ww-section-heading">
-        <div>
-          <h2>四类资料，各有用途</h2>
-          <p>接收你已处理好的数据，分别绑定到对应分析成果。</p>
+      <div className="eng-scenario">
+        <div role="group" aria-label="场区资料类型">
+          {(["single", "multi", "virtual"] as const).map((id, i) => (
+            <button
+              key={id}
+              disabled={
+                locked ||
+                (id === "single" && state.towers.length > 1) ||
+                (id === "virtual" && measured)
+              }
+              title={
+                id === "virtual" && measured ? "当前项目含实测资料" : undefined
+              }
+              aria-pressed={type === id}
+              onClick={() => {
+                setFilter("");
+                onChange((prev) => ({
+                  ...prev,
+                  scenario: id,
+                  planSaved: false,
+                  towers: prev.towers.map((t) =>
+                    prev.towerOverrides?.[t.id]?.name
+                      ? t
+                      : {
+                          ...t,
+                          name: t.name.replace(
+                            /^(测风塔|虚拟点)(?= +[0-9]+$)/,
+                            id === "virtual" ? "虚拟点" : "测风塔",
+                          ),
+                        },
+                  ),
+                }));
+              }}
+            >
+              {["单塔", "多塔", "虚拟塔"][i]}
+            </button>
+          ))}
         </div>
-        <span className="ww-quiet-tag">本机服务存储 · 原始文件保留</span>
-      </div>
-      <div className="ww-tower-strip">
         <label>
-          当前测风塔
+          长期参考{" "}
           <select
-            aria-label="当前测风塔"
-            disabled={busy}
-            value={tower.id}
+            disabled={locked}
+            value={state.useStation ? "station" : "reanalysis"}
             onChange={(e) => {
-              setPreviewId("");
-              onChange((current) => activateTower(current, e.target.value));
+              const useStation = e.target.value === "station";
+              onChange((prev) => ({ ...prev, useStation, planSaved: false }));
             }}
           >
-            {state.towers.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name || "未命名测风塔"}
-              </option>
-            ))}
+            <option value="reanalysis">再分析资料</option>
+            <option value="station">气象站（外部订正）</option>
           </select>
         </label>
-        <button
-          className="ww-button"
-          disabled={busy}
-          onClick={() => {
-            const next = newTower(crypto.randomUUID(), state.towers.length + 1);
-            onChange((current) =>
-              activateTower(
-                {
-                  ...current,
-                  towers: [...current.towers, next],
-                  planSaved: false,
-                },
-                next.id,
-              ),
-            );
-            setPreviewId("");
-          }}
-        >
-          ＋ 添加测风塔
-        </button>
-        <p>原始、质控、结果按塔管理；中尺度文件在当前项目内共享。</p>
       </div>
+      {virtual && (
+        <small>
+          每个虚拟点单独导入 10 分钟结果序列，长期参考文件全项目共享。
+        </small>
+      )}
+      {type !== "single" && (
+        <div className="ww-tower-strip">
+          <label>
+            {virtual ? "当前虚拟点" : "当前测风塔"}
+            <select
+              aria-label={virtual ? "当前虚拟点" : "当前测风塔"}
+              disabled={busy || batch.length > 0}
+              value={tower.id}
+              onChange={(e) => {
+                setPreviewId("");
+                onChange((current) => activateTower(current, e.target.value));
+              }}
+            >
+              {state.towers.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name || "未命名测风塔"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            className="ww-button"
+            disabled={busy || batch.length > 0}
+            onClick={() => {
+              const next = newTower(
+                crypto.randomUUID(),
+                state.towers.length + 1,
+              );
+              if (virtual) next.name = next.name.replace("测风塔", "虚拟点");
+              onChange((current) =>
+                activateTower(
+                  {
+                    ...current,
+                    towers: [...current.towers, next],
+                    planSaved: false,
+                  },
+                  next.id,
+                ),
+              );
+              setPreviewId("");
+            }}
+          >
+            ＋ 添加{virtual ? "虚拟点" : "测风塔"}
+          </button>
+        </div>
+      )}
       {error && (
         <p className="ww-error" role="alert" ref={errorRef} tabIndex={-1}>
           {error}
         </p>
       )}
-      <section
-        className="ww-panel ww-batch-import"
-        aria-labelledby="ww-batch-title"
-      >
-        <h3 id="ww-batch-title">批量上传</h3>
-        <p>
-          一次拖入多份资料，按文件名预选类别。原始、质控和结果资料归入当前测风塔，中尺度资料在项目内共享。
-        </p>
-        <label
-          className="ww-file-drop ww-batch-drop"
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => {
-            event.preventDefault();
-            addToBatch(Array.from(event.dataTransfer.files));
-          }}
-        >
-          <input
-            type="file"
-            multiple
-            accept=".txt,.csv,.dat"
-            aria-label="选择批量上传文件"
-            disabled={busy}
-            onChange={(event) => {
-              addToBatch(Array.from(event.target.files ?? []));
-              event.target.value = "";
+      <div className="eng-upload">
+        <section className="ww-panel eng-import" aria-label="文件导入">
+          <label
+            className={
+              "ww-file-drop ww-batch-drop" +
+              (saved.length || batch.length ? " compact" : "")
+            }
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={(event) => {
+              event.preventDefault();
+              addToBatch(Array.from(event.dataTransfer.files));
             }}
-          />
-          <span aria-hidden="true">↥</span>
-          <strong>选择多个文件或拖到这里</strong>
-          <small>TXT / CSV / DAT</small>
-        </label>
-        {batch.length > 0 && (
-          <>
-            <ul className="ww-batch-queue" aria-label="批量上传文件">
-              {batch.map((entry) => (
-                <li key={entry.id}>
-                  <div>
-                    <strong>{entry.file.name}</strong>
-                    <small>{formatSize(entry.file.size)}</small>
-                    {entry.error && (
-                      <p className="ww-field-error" role="alert">
-                        {entry.error}
-                      </p>
-                    )}
-                  </div>
+          >
+            <input
+              type="file"
+              multiple
+              accept=".txt,.csv,.dat"
+              aria-label="选择一个或多个文件"
+              disabled={busy}
+              onChange={(event) => {
+                addToBatch(Array.from(event.target.files ?? []));
+                event.target.value = "";
+              }}
+            />
+            <span aria-hidden="true">↥</span>
+            <strong>
+              {saved.length || batch.length
+                ? "追加文件或拖到这里"
+                : "选择文件或拖到这里"}
+            </strong>
+            <small>支持多选 · TXT / CSV / DAT · 单份 ≤ 32 MB</small>
+          </label>
+          {(saved.length > 0 || batch.length > 0) && (
+            <>
+              <div className="eng-line">
+                <strong>
+                  已导入 {saved.length} 份
+                  {batch.length > 0 && " · 待导入 " + batch.length + " 份"}
+                </strong>
+                <div>
                   <select
-                    value={entry.kind}
-                    aria-label={"资料类别：" + entry.file.name}
-                    disabled={busy}
-                    onChange={(event) => {
-                      const kind = event.target.value as BatchEntry["kind"];
-                      setBatch((current) =>
-                        current.map((item) =>
-                          item.id === entry.id
-                            ? { ...item, kind, error: undefined }
-                            : item,
-                        ),
-                      );
-                    }}
+                    aria-label="筛选已导入类别"
+                    value={filter}
+                    onChange={(e) => setFilter(e.target.value)}
                   >
-                    <option value="">请选择资料类别</option>
-                    {SOURCE_TYPES.map((source) => (
-                      <option key={source.id} value={source.id}>
-                        {source.shortLabel}
-                      </option>
+                    <option value="">全部类型</option>
+                    {kinds}
+                  </select>{" "}
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={issues}
+                      onChange={(e) => setIssues(e.target.checked)}
+                    />{" "}
+                    仅看异常
+                  </label>
+                </div>
+              </div>
+              <div className="eng-table">
+                <table>
+                  <thead>
+                    <tr>
+                      {[
+                        "文件名称",
+                        "资料类型",
+                        "归属",
+                        "记录数",
+                        "状态",
+                        "操作",
+                      ].map((x) => (
+                        <th key={x}>{x}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {batch.map((entry) => (
+                      <tr key={entry.id}>
+                        <td>
+                          <span title={entry.file.name}>{entry.file.name}</span>
+                          <small>{formatSize(entry.file.size)}</small>
+                          {entry.error && (
+                            <p role="alert" className="ww-error">
+                              {entry.error}
+                            </p>
+                          )}
+                        </td>
+                        <td>
+                          <select
+                            aria-label={"资料类别：" + entry.file.name}
+                            value={entry.kind}
+                            disabled={busy}
+                            onChange={(e) => {
+                              const kind = e.target.value as BatchEntry["kind"];
+                              setBatch((prev) =>
+                                prev.map((x) =>
+                                  x.id === entry.id
+                                    ? { ...x, kind, error: undefined }
+                                    : x,
+                                ),
+                              );
+                            }}
+                          >
+                            <option value="">请选择类别</option>
+                            {kinds}
+                          </select>
+                        </td>
+                        <td>
+                          {entry.kind === "reference" ? (
+                            "项目共享"
+                          ) : entry.kind ? (
+                            state.towers.length > 1 && !entry.replaceId ? (
+                              <select
+                                aria-label={"所属测风塔：" + entry.file.name}
+                                value={entry.target}
+                                disabled={busy}
+                                onChange={(e) => {
+                                  const target = e.target.value;
+                                  setBatch((prev) =>
+                                    prev.map((x) =>
+                                      x.id === entry.id ? { ...x, target } : x,
+                                    ),
+                                  );
+                                }}
+                              >
+                                {state.towers.map((t) => (
+                                  <option key={t.id} value={t.id}>
+                                    {t.name}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              tower.name
+                            )
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td>—</td>
+                        <td>
+                          {entry.error
+                            ? "需重试"
+                            : !entry.kind
+                              ? "待分类"
+                              : entry.replaceId
+                                ? "待替换"
+                                : "待导入"}
+                        </td>
+                        <td>
+                          <button
+                            className="ww-text-button"
+                            disabled={busy}
+                            onClick={() =>
+                              setBatch((prev) =>
+                                prev.filter((x) => x.id !== entry.id),
+                              )
+                            }
+                          >
+                            取消
+                          </button>
+                        </td>
+                      </tr>
                     ))}
-                  </select>
+                    {shown.map((item) => (
+                      <tr key={item.id}>
+                        <td>
+                          <button
+                            className="ww-text-button"
+                            title={item.file.name}
+                            onClick={() => {
+                              setPreviewId(item.id);
+                              drawer.current?.showModal();
+                            }}
+                          >
+                            {item.file.name}
+                          </button>
+                          <small>{formatSize(item.file.size)}</small>
+                        </td>
+                        <td>
+                          <select
+                            disabled={
+                              busy ||
+                              !item.server ||
+                              batch.some((x) => x.replaceId === item.id)
+                            }
+                            aria-label={"修改类别：" + item.file.name}
+                            value={item.kind}
+                            onChange={(e) =>
+                              void reclassify(
+                                item,
+                                e.target.value as SourceKind,
+                              )
+                            }
+                          >
+                            {kinds}
+                          </select>
+                        </td>
+                        <td>
+                          {item.kind === "reference" ? "项目共享" : tower.name}
+                        </td>
+                        <td>
+                          {item.dataset?.row_count.toLocaleString() ?? "—"}
+                        </td>
+                        <td>
+                          {!item.dataset || item.warning ? (
+                            <button
+                              className="ww-text-button"
+                              onClick={() => {
+                                setPreviewId(item.id);
+                                drawer.current?.showModal();
+                              }}
+                            >
+                              待核对
+                            </button>
+                          ) : (
+                            "已解析"
+                          )}
+                        </td>
+                        <td>
+                          <button
+                            className="ww-text-button"
+                            disabled={
+                              busy || batch.some((x) => x.replaceId === item.id)
+                            }
+                            aria-label={"移除 " + item.file.name}
+                            onClick={() => {
+                              onChange((prev) =>
+                                forgetFile(
+                                  {
+                                    ...prev,
+                                    files: prev.files.filter(
+                                      (f) => f.id !== item.id,
+                                    ),
+                                  },
+                                  item.id,
+                                ),
+                              );
+                              if (previewId === item.id) setPreviewId("");
+                            }}
+                          >
+                            移除
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {!shown.length && !batch.length && (
+                      <tr>
+                        <td colSpan={6}>没有符合条件的文件</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              {batch.some((e) => e.replaceId) && (
+                <p>
+                  更改类别将重新解析原文件，成功后替换。请重新核对通道与关联计算。
+                </p>
+              )}
+              {batch.length > 0 && (
+                <div className="ww-chart-actions">
+                  <button
+                    type="button"
+                    className="ww-button primary"
+                    disabled={busy || !readyCount}
+                    onClick={() =>
+                      void importFiles(
+                        batch.filter((entry): entry is ImportEntry =>
+                          Boolean(entry.kind),
+                        ),
+                      )
+                    }
+                  >
+                    导入已分类文件（{readyCount} 份）
+                  </button>
                   <button
                     type="button"
                     className="ww-button"
                     disabled={busy}
-                    aria-label={"移出待上传列表：" + entry.file.name}
-                    onClick={() =>
-                      setBatch((current) =>
-                        current.filter((item) => item.id !== entry.id),
-                      )
-                    }
+                    onClick={() => setBatch([])}
                   >
-                    移除
+                    清空待导入
                   </button>
-                </li>
-              ))}
-            </ul>
-            <div className="ww-chart-actions">
-              <button
-                type="button"
-                className="ww-button primary"
-                disabled={busy || !readyCount}
-                onClick={() =>
-                  void importFiles(
-                    batch.filter((entry): entry is ImportEntry =>
-                      Boolean(entry.kind),
-                    ),
-                    true,
-                  )
-                }
-              >
-                导入已分类文件（{readyCount} 份）
-              </button>
-              <button
-                type="button"
-                className="ww-button"
-                disabled={busy}
-                onClick={() => setBatch([])}
-              >
-                清空列表
-              </button>
-              <small role="status">
-                {progress
-                  ? "已处理 " + progress.done + " / " + progress.total + " 份"
-                  : batch.length > readyCount
-                    ? batch.length - readyCount + " 份待选类别"
-                    : "导入到：" + tower.name}
-              </small>
-            </div>
-          </>
-        )}
-      </section>
-      <div className="ww-source-grid">
-        {SOURCE_TYPES.map((source) => {
-          const files = filesForTower(state, source.id);
-          return (
-            <section
-              key={source.id}
-              className={`ww-source-card ww-source-${source.id}`}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => drop(source.id, e)}
-            >
-              <div className="ww-source-top">
-                <span className="ww-source-number">{source.number}</span>
-                <span
-                  className={`ww-source-state ${files.length ? "has-file" : ""}`}
-                >
-                  {files.length ? `${files.length} 个文件已选择` : "待选择"}
-                </span>
-              </div>
-              <h3>{source.label}</h3>
-              <p>{source.description}</p>
-              <div className="ww-source-output">
-                <span>用于生成</span>
-                {source.outputs}
-              </div>
-              <label className="ww-file-drop">
-                <input
-                  type="file"
-                  multiple
-                  accept={source.id === "raw" ? ".txt" : ".txt,.csv,.dat"}
-                  aria-label={`选择${source.label}`}
-                  disabled={busy}
-                  onChange={(e) => pick(source.id, e)}
-                />
-                <span aria-hidden="true">↥</span>
-                <strong>
-                  {busy ? "正在导入本机服务…" : "选择文件或拖到这里"}
-                </strong>
-                <small>
-                  {source.id === "raw" ? "TXT" : "TXT / CSV / DAT"} ·
-                  保留文件原貌
-                </small>
-              </label>
-              {files.length > 0 && (
-                <ul className="ww-file-list">
-                  {files.map((item) => (
-                    <li key={item.id}>
-                      <button
-                        className="ww-file-name"
-                        onClick={() => setPreviewId(item.id)}
-                        title={item.file.name}
-                      >
-                        <span>▤</span>
-                        <span>
-                          {item.file.name}
-                          <small>
-                            {formatSize(item.file.size)} ·{" "}
-                            {item.dataset
-                              ? `已解析 ${item.dataset.row_count.toLocaleString()} 条`
-                              : item.encoding + " · 待确认映射"}
-                          </small>
-                        </span>
-                      </button>
-                      <button
-                        className="ww-remove"
-                        aria-label={`移除${source.shortLabel}文件 ${item.file.name}`}
-                        onClick={() => {
-                          onChange((current) =>
-                            forgetFile(
-                              {
-                                ...current,
-                                files: current.files.filter(
-                                  (f) => f.id !== item.id,
-                                ),
-                              },
-                              item.id,
-                            ),
-                          );
-                          if (previewId === item.id) setPreviewId("");
-                        }}
-                      >
-                        ×
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                  <small role="status">
+                    {progress
+                      ? "已处理 " +
+                        progress.done +
+                        " / " +
+                        progress.total +
+                        " 份"
+                      : batch.length > readyCount
+                        ? batch.length - readyCount + " 份待选类别"
+                        : "已分类 " + readyCount + " 份"}
+                  </small>
+                </div>
               )}
-            </section>
-          );
-        })}
-      </div>
-      <p className="ww-inline-note">
-        文件保存到本机分析服务的
-        data/engine，未发送至外部AI。页面配置可导出；保留你的源文件备份。
-      </p>
-
-      {preview && (
-        <details className="ww-panel" open={!preview.dataset}>
-          <summary>
-            查看文件头与导入设置 ·{" "}
-            {preview.dataset ? "已自动识别" : "需要补充识别信息"}
-          </summary>
-          <h3>{preview.file.name}</h3>
-          {preview.warning && <p className="ww-error">{preview.warning}</p>}
-          <p>
-            {preview.dataset
-              ? `已导入 ${preview.dataset.row_count.toLocaleString()} 条记录，信息已自动填入。`
-              : "文件已保存，请补充下方未识别的信息。"}
-          </p>
-          <details>
-            <summary>文件头原文</summary>
-            <pre>{preview.preview}</pre>
-          </details>
-          {preview.server && (
-            <ChannelMapper
-              key={preview.id}
-              source={preview}
-              state={state}
-              onChange={onChange}
-              onNotice={onNotice}
-            />
+            </>
           )}
+        </section>
+        <dialog
+          className="eng-drawer"
+          ref={drawer}
+          onClose={() => setPreviewId("")}
+        >
+          <div className="eng-line">
+            <strong>文件与通道设置</strong>
+            <button
+              className="ww-button"
+              onClick={() => drawer.current?.close()}
+            >
+              关闭
+            </button>
+          </div>
+          {preview && (
+            <details className="ww-panel" open>
+              <summary>
+                查看文件头与导入设置 ·{" "}
+                {preview.dataset ? "已自动识别" : "需要补充识别信息"}
+              </summary>
+              <h3>{preview.file.name}</h3>
+              {preview.warning && <p className="ww-error">{preview.warning}</p>}
+              <p>
+                {preview.dataset
+                  ? `已导入 ${preview.dataset.row_count.toLocaleString()} 条记录，信息已自动填入。`
+                  : "文件已保存，请补充下方未识别的信息。"}
+              </p>
+              <details>
+                <summary>文件头原文</summary>
+                <pre>{preview.preview}</pre>
+              </details>
+              {preview.server && (
+                <ChannelMapper
+                  key={preview.id}
+                  source={preview}
+                  state={state}
+                  onChange={onChange}
+                  onNotice={onNotice}
+                />
+              )}
+            </details>
+          )}
+        </dialog>{" "}
+      </div>
+      {(attached.length > 0 || review) && (
+        <details
+          className="eng-settings"
+          key={tower.id}
+          open={review || !!conflicts.length}
+        >
+          <summary>
+            {virtual ? "虚拟点" : "测风塔"}信息 · {tower.name}{" "}
+            {conflicts.length
+              ? ` · ${conflicts.length} 项冲突`
+              : missing.length
+                ? ` · ${missing.length} 项可补充`
+                : ""}
+          </summary>{" "}
+          {conflicts.map((k) => (
+            <div className="eng-row" key={k}>
+              <strong>{fields[k]} · 文件记录不一致</strong>
+              {headers.map(
+                (h) =>
+                  h.values[k] && (
+                    <p key={h.file}>
+                      {h.file} · {h.values[k]}
+                    </p>
+                  ),
+              )}
+              请在下方核实。
+            </div>
+          ))}
+          {attached.length > 0 && missing.length > 0 && (
+            <p role="status">
+              未识别或待补充（按需填写）：
+              {missing.map((k) => fields[k]).join("、")}
+            </p>
+          )}
+          {keys
+            .filter((k) => state.towerOverrides?.[tower.id]?.[k])
+            .map((k) => (
+              <div key={k}>
+                {fields[k]} · 人工修改
+                <button
+                  className="ww-text-button"
+                  onClick={() => setTower(k, identified[k] ?? "", false)}
+                >
+                  恢复识别值 {identified[k] || "（空）"}
+                </button>
+              </div>
+            ))}
+          <div className="ww-fields ww-fields-four">
+            <label>
+              编号 / 名称
+              <input
+                value={tower.name}
+                onChange={(e) => setTower("name", e.target.value)}
+                placeholder="填写原文件中的塔号"
+              />
+            </label>
+            <label>
+              纬度（十进制度）
+              <input
+                type="number"
+                min="-90"
+                max="90"
+                step="any"
+                value={tower.latitude}
+                onChange={(e) => setTower("latitude", e.target.value)}
+                placeholder="例如 28.2468"
+              />
+            </label>
+            <label>
+              经度（十进制度）
+              <input
+                type="number"
+                min="-180"
+                max="180"
+                step="any"
+                value={tower.longitude}
+                onChange={(e) => setTower("longitude", e.target.value)}
+                placeholder="例如 108.7398"
+              />
+            </label>
+            <label>
+              海拔（m）
+              <input
+                type="number"
+                step="any"
+                value={tower.altitude}
+                onChange={(e) => setTower("altitude", e.target.value)}
+                placeholder="填写塔基海拔"
+              />
+            </label>
+            <label>
+              风速仪配置高度（m）
+              <input
+                value={tower.speedHeights}
+                onChange={(e) => setTower("speedHeights", e.target.value)}
+                placeholder="例如 30, 50, 70, 100, 120"
+              />
+            </label>
+            <label>
+              风向仪配置高度（m）
+              <input
+                value={tower.directionHeights}
+                onChange={(e) => setTower("directionHeights", e.target.value)}
+                placeholder="例如 30, 120"
+              />
+            </label>
+            <label>
+              温度仪配置高度（m）
+              <input
+                value={tower.temperatureHeights}
+                onChange={(e) => setTower("temperatureHeights", e.target.value)}
+                placeholder="填写配置高度"
+              />
+            </label>
+            <label>
+              气压仪配置高度（m）
+              <input
+                value={tower.pressureHeights}
+                onChange={(e) => setTower("pressureHeights", e.target.value)}
+                placeholder="填写配置高度"
+              />
+            </label>
+            <label>
+              原始观测开始
+              <input
+                type="datetime-local"
+                value={tower.observedStart}
+                onChange={(e) => setTower("observedStart", e.target.value)}
+              />
+            </label>
+            <label>
+              原始观测结束（不含该时刻）
+              <input
+                type="datetime-local"
+                value={tower.observedEnd}
+                onChange={(e) => setTower("observedEnd", e.target.value)}
+              />
+            </label>
+            <label>
+              数据时间设置
+              <input
+                value={
+                  tower.timezone === "Etc/GMT-8"
+                    ? "北京时间 UTC+8（默认）"
+                    : tower.timezone || "导入后自动识别"
+                }
+                readOnly
+              />
+            </label>
+            <label>
+              原始数据步长
+              <input
+                value={
+                  tower.intervalMinutes
+                    ? `${tower.intervalMinutes} 分钟`
+                    : "导入数据后自动识别"
+                }
+                readOnly
+              />
+              <small>按文件中的实际时间间隔识别。</small>
+            </label>
+          </div>
         </details>
       )}
-      <section className="ww-panel">
-        <div className="ww-section-heading">
-          <div>
-            <h2>测风塔基本信息</h2>
-            <p>已根据文件自动填写。需要调整时可直接修改；空白项可按需补充。</p>
-          </div>
-          <span className="ww-quiet-tag">自动识别 · 可修改</span>
-        </div>
-        <div className="ww-fields ww-fields-four">
-          <label>
-            测风塔编号 / 名称
-            <input
-              value={tower.name}
-              onChange={(e) => setTower("name", e.target.value)}
-              placeholder="填写原文件中的塔号"
-            />
-          </label>
-          <label>
-            纬度（十进制度）
-            <input
-              type="number"
-              min="-90"
-              max="90"
-              step="any"
-              value={tower.latitude}
-              onChange={(e) => setTower("latitude", e.target.value)}
-              placeholder="例如 28.2468"
-            />
-          </label>
-          <label>
-            经度（十进制度）
-            <input
-              type="number"
-              min="-180"
-              max="180"
-              step="any"
-              value={tower.longitude}
-              onChange={(e) => setTower("longitude", e.target.value)}
-              placeholder="例如 108.7398"
-            />
-          </label>
-          <label>
-            测风塔海拔（m）
-            <input
-              type="number"
-              step="any"
-              value={tower.altitude}
-              onChange={(e) => setTower("altitude", e.target.value)}
-              placeholder="填写塔基海拔"
-            />
-          </label>
-          <label>
-            风速仪配置高度（m）
-            <input
-              value={tower.speedHeights}
-              onChange={(e) => setTower("speedHeights", e.target.value)}
-              placeholder="例如 30, 50, 70, 100, 120"
-            />
-          </label>
-          <label>
-            风向仪配置高度（m）
-            <input
-              value={tower.directionHeights}
-              onChange={(e) => setTower("directionHeights", e.target.value)}
-              placeholder="例如 30, 120"
-            />
-          </label>
-          <label>
-            温度仪配置高度（m）
-            <input
-              value={tower.temperatureHeights}
-              onChange={(e) => setTower("temperatureHeights", e.target.value)}
-              placeholder="填写配置高度"
-            />
-          </label>
-          <label>
-            气压仪配置高度（m）
-            <input
-              value={tower.pressureHeights}
-              onChange={(e) => setTower("pressureHeights", e.target.value)}
-              placeholder="填写配置高度"
-            />
-          </label>
-          <label>
-            原始观测开始
-            <input
-              type="datetime-local"
-              value={tower.observedStart}
-              onChange={(e) => setTower("observedStart", e.target.value)}
-            />
-          </label>
-          <label>
-            原始观测结束（不含该时刻）
-            <input
-              type="datetime-local"
-              value={tower.observedEnd}
-              onChange={(e) => setTower("observedEnd", e.target.value)}
-            />
-          </label>
-          <label>
-            数据时间设置
-            <input
-              value={
-                tower.timezone === "Etc/GMT-8"
-                  ? "北京时间 UTC+8（默认）"
-                  : tower.timezone || "导入后自动识别"
-              }
-              readOnly
-            />
-            <small>特殊时间设置可在文件的高级导入设置中调整。</small>
-          </label>
-          <label>
-            原始数据步长
-            <input
-              value={
-                tower.intervalMinutes
-                  ? `${tower.intervalMinutes} 分钟`
-                  : "导入数据后自动识别"
-              }
-              readOnly
-            />
-            <small>按文件中的实际时间间隔识别。</small>
-          </label>
-        </div>
-        <details className="ww-details">
-          <summary>当前字段识别范围 V0.1</summary>
-          <p>
-            要素：风速、风向、温度、气压、湿度、电压。统计类型：平均值、标准差、最大值、最小值。
-          </p>
-          <p>
-            关键字及排除词后续可增删。排除词优先、短词按边界识别；识别结果已自动应用，高度与单位可在导入设置中修改。
-          </p>
-        </details>
-      </section>
     </div>
   );
 }

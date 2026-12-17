@@ -11,8 +11,12 @@ export default function AlgorithmTools({
   onChange,
   onNotice,
 }: WorkspaceViewProps) {
-  const [operation, setOperation] = useState("extrapolation");
-  const [fileId, setFileId] = useState("");
+  const [operation, setOperation] = useState(
+    state.activeTab === "extreme" ? "extreme" : "review",
+  );
+  const [fileId, setFileId] = useState(
+    state.analysis.rawFileId || state.analysis.qcFileId || "",
+  );
   const [channelId, setChannelId] = useState("");
   const [refId, setRefId] = useState("");
   const [refChannel, setRefChannel] = useState("");
@@ -137,64 +141,48 @@ export default function AlgorithmTools({
   }
   return (
     <div>
-      <div className="ww-section-heading">
-        <div>
-          <h2>数据审核与序列处理</h2>
-        </div>
-      </div>
       <section className="ww-panel">
-        <div className="ww-callout">
-          <p>
-            已完成质控、外推和订正的文件可直接导入分析。审核标记疑似异常，插补和外推生成独立文件，原始数据保留。
-          </p>
-        </div>
-        <div className="ww-panel" aria-label="当前方法使用说明">
-          <h3>方法说明</h3>
-          <p>
-            {
-              (
-                {
-                  review:
-                    "用于查找超范围、突变和长时间不变的候选记录。选择待审核文件后执行，先查看标记和原因，再决定是否进一步处理。",
-                  extrapolation:
-                    "用于获得其他高度的风速。选择基础风速通道，填写目标高度；默认使用质控数据中自动匹配的同支臂切变层。已有外推结果时无需重复执行。",
-                  "gap-fill":
-                    "用于填补缺测值。选择需要补齐的质控风速通道，以及同期相关性较好的参考文件和通道。程序拟合同期关系，生成插补后的新序列；参考资料本身缺失的时刻无法补齐。",
-                  "representative-c1":
-                    "用于借助长期参考资料订正代表年。选择测风通道、参考风速和风向，设置长期年数，并核实参考资料适用性。仅在满足同期和覆盖条件时执行。",
-                  "tower-shadow":
-                    "用于同一高度、不同支臂的双风速通道比较。选择两个同高通道，生成逐时刻取较大值的候选序列；应结合塔影方向核实后采用。",
-                  extreme:
-                    "用于估算重现期极值风速。每行填写“年份, 年最大10分钟平均风速”，至少提供10个连续且同质的年度样本。它不等于瞬时阵风。",
-                } as Record<string, string>
-              )[operation]
-            }
-          </p>
-        </div>
         <div className="ww-fields ww-fields-two">
-          <label>
-            计算方法
-            <select
-              value={operation}
-              onChange={(e) => {
-                setOperation(e.target.value);
-                setError("");
-                setLastRun(null);
-              }}
-            >
-              <option value="extrapolation">由实测质控切变外推风速</option>
-              <option value="gap-fill">总体线性相关插补</option>
-              <option value="representative-c1">
-                国标C.1 · 16象限代表年订正
-              </option>
-              <option value="tower-shadow">同行业规范同高双通道取大候选</option>
-              <option value="review">范围、趋势、连续不变候选审核</option>
-              <option value="extreme">年最大10min风速 · 极值I型</option>
-            </select>
-          </label>
           {operation !== "extreme" && (
             <label>
-              基础数据
+              处理任务
+              <select
+                value={operation}
+                onChange={(e) => {
+                  const op = e.target.value;
+                  setOperation(op);
+                  const preferred =
+                    op === "review"
+                      ? state.analysis.rawFileId || state.analysis.qcFileId
+                      : state.analysis.qcFileId;
+                  setFileId(preferred || "");
+                  setRefId("");
+                  setRefChannel("");
+                  setDirectionId("");
+                  setConfirmed(false);
+                  setReferenceConfirmed(false);
+                  const speeds = means(
+                    files.find((f) => f.id === preferred)?.dataset,
+                  );
+                  setChannelId(speeds.length === 1 ? speeds[0].id : "");
+                  setHeight(op === "extrapolation" ? tower.hubHeight : "");
+                  setError("");
+                  setLastRun(null);
+                }}
+              >
+                <option value="extrapolation">外推其他高度风速</option>
+                <option value="gap-fill">用参考序列插补缺测</option>
+                <option value="representative-c1">
+                  国标C.1 · 16象限代表年订正
+                </option>
+                <option value="tower-shadow">同高双风速仪取大值</option>
+                <option value="review">检查异常记录（只标记）</option>
+              </select>
+            </label>
+          )}
+          {operation !== "extreme" && (
+            <label>
+              待处理文件
               <select
                 value={fileId}
                 onChange={(e) => {
@@ -241,7 +229,7 @@ export default function AlgorithmTools({
                 onChange={(e) => setHeight(e.target.value)}
               />
               <small>
-                使用分析配置中所选质控层的综合切变；月/日内方式仍需单独研究。
+                例如，选 100 m 风速，填 115，按质控切变生成 115 m 新序列。
               </small>
             </label>
           )}
@@ -390,13 +378,25 @@ export default function AlgorithmTools({
           </p>
         )}
         <div className="ww-save-bar">
-          <span>国家标准优先；适用条件随运行参数保存。</span>
+          <span>
+            {operation === "review"
+              ? "标出超范围、突变和连续不变的记录，不删除数据。"
+              : operation === "extreme"
+                ? "使用逐年最大风速估计极值。"
+                : "输出为独立结果文件。"}
+          </span>
           <button
             className="primary"
-            disabled={busy}
+            disabled={busy || (operation !== "extreme" && !source)}
             onClick={() => void run()}
           >
-            {busy ? "正在执行…" : "执行所选方法 →"}
+            {busy
+              ? "正在执行…"
+              : operation === "review"
+                ? "检查异常"
+                : operation === "extreme"
+                  ? "计算极值"
+                  : "生成新序列"}
           </button>
         </div>
       </section>

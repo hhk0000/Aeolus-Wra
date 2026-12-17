@@ -1,662 +1,614 @@
-import { useId, useState } from "react";
-import { localInput, useErrorFocus } from "./autoSetup";
+import { useState } from "react";
+import { api, means, type Run } from "./api";
+import { localInput } from "./autoSetup";
 import {
+  sourceLabel,
   correlationErrors,
   heightPairs,
-  parseHeights,
-  sourceLabel,
-  windSpeedHeights,
+  type CorrelationDraft,
+  type SpeedPair,
+  type WorkspaceViewProps,
 } from "./model";
-import type { CorrelationDraft, WorkspaceViewProps } from "./model";
 import type { GalleryTarget } from "./ResultsWorkspace";
-import { api, means } from "./api";
-import type { Run, Dataset } from "./api";
-
-function alignedPeriod(
-  files: WorkspaceViewProps["state"]["files"],
-  towers: WorkspaceViewProps["state"]["towers"],
-  leftId: string,
-  rightId: string,
-) {
-  const target = files.find((f) => f.id === leftId)?.dataset;
-  if (!target) return null;
-  let start = target.start;
-  let end = target.end_exclusive;
-  const reference = files.find((f) => f.id === rightId)?.dataset;
-  if (reference) {
-    if (reference.start > start) start = reference.start;
-    if (reference.end_exclusive < end) end = reference.end_exclusive;
-  }
-  if (!start || !end || start >= end) return null;
-  const towerId = files.find((f) => f.id === leftId)?.towerId;
-  const timezone =
-    towers.find((t) => t.id === towerId)?.timezone || "Etc/GMT-8";
-  return { start: localInput(start, timezone), end: localInput(end, timezone) };
-}
 
 export default function CorrelationSetup({
   state,
   onChange,
   onNotice,
   onOpenGallery,
-}: WorkspaceViewProps & {
-  onOpenGallery?: (target?: GalleryTarget) => void;
-}) {
-  const [showErrors, setShowErrors] = useState(false);
+}: WorkspaceViewProps & { onOpenGallery?: (target?: GalleryTarget) => void }) {
   const [busy, setBusy] = useState(false);
-  const [apiError, setApiError] = useState("");
-  const savedDraft = state.correlation;
-  const left = state.files.find((f) => f.id === savedDraft.leftFileId);
-  const measured =
-    left?.kind === "result"
-      ? (state.files.find(
-          (f) => f.towerId === left.towerId && f.kind === "qc" && f.dataset,
-        ) ??
-        state.files.find(
-          (f) => f.towerId === left.towerId && f.kind === "raw" && f.dataset,
-        ))
-      : left;
-  const directionSource = state.files.find(
-    (f) => f.id === savedDraft.directionFileId,
-  )?.dataset;
-  const measuredHeight = Math.max(
-    0,
-    ...means(measured?.dataset).map((c) => c.height),
-  );
-  const availableDirectionHeights = means(directionSource, "direction").map(
-    (c) => c.height,
-  );
-  const defaultHeight =
-    measuredHeight &&
-    (!directionSource || availableDirectionHeights.includes(measuredHeight))
-      ? measuredHeight
-      : Math.max(0, ...availableDirectionHeights);
-  const draft = {
-    ...savedDraft,
-    directionHeight:
-      savedDraft.directionHeight ||
-      (defaultHeight ? String(defaultHeight) : ""),
-  };
-  const targets = state.files.filter((f) => f.kind !== "reference");
-  const right = state.files.find((f) => f.id === draft.rightFileId);
-  const leftHeights = windSpeedHeights(left?.dataset);
-  const rightHeights = windSpeedHeights(right?.dataset);
-  const comparisons = state.files.filter((f) =>
-    draft.mode === "reference"
+  const [error, setError] = useState("");
+  const d = state.correlation;
+  const all = state.files.filter((f) => f.dataset);
+  const speed = all.filter((f) => means(f.dataset).length);
+  const targets = speed
+    .filter((f) => f.towerId === state.activeTowerId && f.kind !== "reference")
+    .sort((a, b) => Number(b.kind === "qc") - Number(a.kind === "qc"));
+  const dirs = all.filter((f) => means(f.dataset, "direction").length);
+  const left = targets.find((f) => f.id === d.leftFileId) ?? targets[0];
+  const same = d.mode === "same-tower";
+  const others = speed.filter((f) =>
+    d.mode === "reference"
       ? f.kind === "reference"
       : f.kind !== "reference" && f.towerId !== left?.towerId,
   );
-  const pairs = heightPairs(draft);
-  const errors = correlationErrors({ ...state, correlation: draft });
-  const formId = useId();
-  function fieldProps(field: keyof CorrelationDraft) {
-    const invalid = showErrors && errors.some((error) => error.field === field);
-    return {
-      id: `${formId}-${field}`,
-      "aria-invalid": invalid || undefined,
-      "aria-describedby": invalid ? `${formId}-${field}-error` : undefined,
-    };
-  }
-  function fieldError(field: keyof CorrelationDraft) {
-    const message =
-      showErrors && errors.find((error) => error.field === field)?.message;
-    return message ? (
-      <span
-        className="ww-field-error"
-        role="alert"
-        id={`${formId}-${field}-error`}
-      >
-        {message}
-      </span>
-    ) : null;
-  }
-  const apiErrorRef = useErrorFocus<HTMLParagraphElement>(apiError);
-  const alignment = alignedPeriod(
-    state.files,
-    state.towers,
-    draft.leftFileId,
-    draft.rightFileId,
+  const right = same
+    ? left
+    : (others.find((f) => f.id === d.rightFileId) ?? others[0]);
+  const ys = means(left?.dataset).sort((a, b) => b.height - a.height);
+  const xs = means(right?.dataset).sort((a, b) => b.height - a.height);
+  const zone =
+    state.towers.find((t) => t.id === left?.towerId)?.timezone ||
+    left?.dataset?.options.timezone ||
+    "UTC";
+  const startAt = Math.max(
+    ...[left, right].map((f) => Date.parse(f?.dataset?.start ?? "")),
   );
-
-  function aligned(
-    current: WorkspaceViewProps["state"],
-    next: CorrelationDraft,
-  ) {
-    const range = alignedPeriod(
-      current.files,
-      current.towers,
-      next.leftFileId,
-      next.rightFileId,
-    );
-    return range ? { ...next, ...range } : next;
-  }
-  function selectFile(key: "leftFileId" | "rightFileId", id: string) {
-    setApiError("");
-    onChange((current) => {
-      const isTarget = key === "leftFileId";
-      const heightKey = isTarget ? "leftHeights" : "rightHeights";
-      const channelKey = isTarget ? "targetChannels" : "referenceChannels";
-      const next: CorrelationDraft = {
-        ...current.correlation,
-        [key]: id,
-        [channelKey]: {},
-        ...(isTarget && current.correlation.mode === "cross-tower"
-          ? { rightFileId: "", referenceChannels: {} }
+  const endAt = Math.min(
+    ...[left, right].map((f) => Date.parse(f?.dataset?.end_exclusive ?? "")),
+  );
+  const overlap = startAt < endAt;
+  const date = (n: number) =>
+    overlap ? localInput(new Date(n).toISOString(), zone) : "";
+  const matching =
+    d.leftFileId === left?.id && (same || d.rightFileId === right?.id);
+  const start = matching && d.start ? d.start : date(startAt);
+  const end = matching && d.end ? d.end : date(endAt);
+  const file =
+    dirs.find((f) => f.id === left?.id) ??
+    (same ? undefined : dirs.find((f) => f.towerId === left?.towerId));
+  const direction = means(file?.dataset, "direction").sort(
+    (a, b) => b.height - a.height,
+  )[0];
+  const base = {
+    directionFile: file?.id ?? "",
+    direction: direction?.id ?? "",
+  };
+  const common = ys.find((y) => xs.some((x) => x.height === y.height));
+  const y = same ? ys[0] : (common ?? ys[0]);
+  const x = same
+    ? xs.find((c) => c.height !== y?.height)
+    : (xs.find((c) => c.height === y?.height) ?? xs[0]);
+  const initial = { y: y?.id ?? "", x: x?.id ?? "", ...base };
+  const legacy =
+    matching && !d.selectedPairs
+      ? heightPairs(d).map(([a, b]) => ({
+          y:
+            ys.find(
+              (c) =>
+                c.height === a &&
+                (!d.targetChannels[a] || c.id === d.targetChannels[a]),
+            )?.id ?? "",
+          x:
+            xs.find(
+              (c) =>
+                c.height === b &&
+                (!(same ? d.targetChannels : d.referenceChannels)[b] ||
+                  c.id === (same ? d.targetChannels : d.referenceChannels)[b]),
+            )?.id ?? "",
+          directionFile: d.directionFileId,
+          direction:
+            means(
+              dirs.find((f) => f.id === d.directionFileId)?.dataset,
+              "direction",
+            ).find((c) => c.height === Number(d.directionHeight))?.id ?? "",
+        }))
+      : [];
+  const savedRows =
+    matching && d.selectedPairs?.length
+      ? d.selectedPairs
+      : legacy.length
+        ? legacy
+        : [initial];
+  const rows = same
+    ? savedRows.map((r) =>
+        r.directionFile === left?.id &&
+        means(left?.dataset, "direction").some((c) => c.id === r.direction)
+          ? r
+          : { ...r, ...base },
+      )
+    : savedRows;
+  const sectors =
+    (same && !direction) || !dirs.length || (!matching && !direction)
+      ? 1
+      : d.sectors;
+  const draft = {
+    ...d,
+    leftFileId: left?.id ?? "",
+    rightFileId: same ? "" : (right?.id ?? ""),
+    start,
+    end,
+    sectors,
+    selectedPairs: rows,
+  };
+  function change(p: Partial<CorrelationDraft>, reset = false) {
+    setError("");
+    onChange((prev) => ({
+      ...prev,
+      correlation: {
+        ...draft,
+        ...(reset
+          ? {
+              selectedPairs: undefined,
+              leftHeights: "",
+              rightHeights: "",
+              start: "",
+              end: "",
+              directionFileId: "",
+              directionHeight: "",
+              targetChannels: {},
+              referenceChannels: {},
+            }
           : {}),
-      };
-      if (next.mode === "reference") {
-        const heights = windSpeedHeights(
-          current.files.find((file) => file.id === id)?.dataset,
-        );
-        const previous = parseHeights(next[heightKey]);
-        if (
-          !previous.length ||
-          previous.some((height) => !heights.includes(height))
-        )
-          next[heightKey] = heights.length ? String(heights[0]) : "";
-      }
-      return {
-        ...current,
-        correlation: aligned(current, next),
-      };
+        ...p,
+      },
+    }));
+  }
+  function edit(i: number, p: Partial<SpeedPair>) {
+    change({
+      selectedPairs: rows.map((r, j) => (i === j ? { ...r, ...p } : r)),
     });
   }
-  function realign() {
-    onChange((current) => ({
-      ...current,
-      correlation: aligned(current, current.correlation),
-    }));
-  }
-
-  function change<K extends keyof CorrelationDraft>(
-    key: K,
-    value: CorrelationDraft[K],
-  ) {
-    setApiError("");
-    onChange((current) => ({
-      ...current,
-      correlation: { ...current.correlation, [key]: value },
-    }));
-  }
   async function save() {
-    setShowErrors(true);
-    if (errors.length) {
-      const control = document.getElementById(`${formId}-${errors[0].field}`);
-      control?.focus({ preventScroll: true });
-      control?.scrollIntoView({ block: "center", behavior: "smooth" });
-      return;
-    }
+    setError("");
     setBusy(true);
-    setApiError("");
+    let completed = 0;
     try {
-      const sources = [
-        state.files.find((f) => f.id === draft.leftFileId)!,
-        ...(draft.mode === "same-tower"
-          ? []
-          : [state.files.find((f) => f.id === draft.rightFileId)!]),
-      ];
-      const target = sources[0].dataset,
-        reference = (draft.mode === "same-tower" ? sources[0] : sources[1])
-          .dataset;
-      if (!target || !reference)
-        throw new Error("目标与参考文件均须先确认映射并解析。");
-      const direction = state.files.find(
-        (f) => f.id === draft.directionFileId,
-      )?.dataset;
-      const findChannel = (
-        data: Dataset,
-        height: number,
-        chosen: string | undefined,
-        quantity = "speed",
-      ) => {
-        const channels = means(data, quantity).filter(
-          (c) => c.height === height,
+      if (!left?.dataset || !right?.dataset || !overlap)
+        throw Error("请选择测期重叠的风速文件。");
+      const seen = new Set<string>();
+      const plans = rows.map((r, i) => {
+        const a = ys.find((c) => c.id === r.y),
+          b = xs.find((c) => c.id === r.x);
+        const dir =
+          sectors > 1 ? dirs.find((f) => f.id === r.directionFile) : undefined;
+        const dc = means(dir?.dataset, "direction").find(
+          (c) => c.id === r.direction,
         );
-        const explicit = channels.find((c) => c.id === chosen);
-        if (explicit) return explicit.id;
-        if (channels.length !== 1)
-          throw new Error(
-            `${height}m ${quantity === "speed" ? "风速" : "风向"}未唯一匹配，请确认同高度支臂通道。`,
-          );
-        return channels[0].id;
-      };
-      const directionChannel =
-        draft.sectors > 1 && direction
-          ? findChannel(
-              direction,
-              Number(draft.directionHeight),
-              undefined,
-              "direction",
-            )
-          : undefined;
-      if (draft.sectors > 1 && !direction)
-        throw new Error("风向文件须先解析。");
-      const runs: Run[] = [];
-      for (const [y, x] of pairs) {
-        runs.push(
-          await api<Run>("/correlations", {
-            target_id: target.id,
-            reference_id: reference.id,
-            target_channel: findChannel(
-              target,
-              y,
-              draft.targetChannels[String(y)],
-            ),
-            reference_channel: findChannel(
-              reference,
-              x,
-              draft.mode === "same-tower"
-                ? draft.targetChannels[String(x)]
-                : draft.referenceChannels[String(x)],
-            ),
-            direction_id: direction?.id,
-            direction_channel: directionChannel,
-            start: draft.start,
-            end: draft.end,
-            timezone: state.towers.find((t) => t.id === left?.towerId)
-              ?.timezone,
-            sectors: draft.sectors,
-            aggregation: draft.aggregation,
-            through_origin: draft.regression === "through-origin",
-          }),
-        );
-      }
-      onChange((current) => ({
-        ...current,
-        correlationJobs: [
-          ...current.correlationJobs,
-          {
-            ...draft,
-            id: crypto.randomUUID(),
-            pairs,
-            sourceLabels: sources.map((file) => sourceLabel(file, state)),
-            runs,
+        if (!a || !b || (same && a.id === b.id) || (sectors > 1 && !dc))
+          throw Error("第 " + (i + 1) + " 组请核对风速和风向通道。");
+        const key = JSON.stringify([a.id, b.id, dir?.id, dc?.id]);
+        if (seen.has(key))
+          throw Error("第 " + (i + 1) + " 组重复，请删除或更改通道。");
+        seen.add(key);
+        const config = {
+          ...draft,
+          selectedPairs: [r],
+          leftHeights: same ? a.height + "," + b.height : String(a.height),
+          rightHeights: same ? "" : String(b.height),
+          targetChannels: {
+            [a.height]: a.id,
+            ...(same ? { [b.height]: b.id } : {}),
           },
-        ],
-      }));
-      onNotice(
-        `已完成${runs.length}组高度对、${runs.length * draft.sectors}个扇区相关分析，可前往图表中心查看。`,
-      );
+          referenceChannels: { [b.height]: b.id },
+          directionFileId: dir?.id ?? "",
+          directionHeight: String(dc?.height ?? ""),
+          directionChannelId: dc?.id,
+        };
+        const problem = correlationErrors({ ...state, correlation: config })[0];
+        if (problem) throw Error("第 " + (i + 1) + " 组：" + problem.message);
+        return { a, b, dc, dir, config };
+      });
+      for (const { a, b, dc, dir, config } of plans) {
+        const run = await api<Run>("/correlations", {
+          target_id: left.dataset.id,
+          reference_id: right.dataset.id,
+          target_channel: a.id,
+          reference_channel: b.id,
+          direction_id: dir?.dataset?.id,
+          direction_channel: dc?.id,
+          start,
+          end,
+          timezone: zone,
+          sectors,
+          aggregation: d.aggregation,
+          through_origin: d.regression === "through-origin",
+        });
+        const job = {
+          ...config,
+          id: crypto.randomUUID(),
+          pairs: [[a.height, b.height] as [number, number]],
+          sourceLabels: (same ? [left] : [left, right]).map((f) =>
+            sourceLabel(f, state),
+          ),
+          runs: [run],
+          title:
+            "Y " +
+            a.height +
+            "m " +
+            a.arm +
+            " / X " +
+            b.height +
+            "m " +
+            b.arm +
+            (dc
+              ? " · 风向 " + dc.height + "m " + dc.name + " · " + dir?.file.name
+              : " · 全风向"),
+        };
+        onChange((prev) => ({
+          ...prev,
+          correlationJobs: [...prev.correlationJobs, job],
+        }));
+        completed++;
+      }
+      onNotice("完成 " + completed + " 组相关性分析。");
     } catch (e) {
-      setApiError((e as Error).message);
+      setError(
+        (completed ? "已保存 " + completed + " 组。" : "") +
+          (e as Error).message,
+      );
     } finally {
       setBusy(false);
     }
   }
-
+  const matrix = new Map<
+    string,
+    { id: string; r: number; pairIndex: number }
+  >();
+  if (same && sectors === 1)
+    for (const job of state.correlationJobs) {
+      if (
+        job.leftFileId !== left?.id ||
+        job.mode !== "same-tower" ||
+        job.sectors !== 1 ||
+        job.start !== start ||
+        job.end !== end ||
+        job.aggregation !== d.aggregation ||
+        job.regression !== d.regression
+      )
+        continue;
+      job.runs?.forEach((run, pairIndex) => {
+        const r = run.outputs.correlation?.rows?.[0]?.r;
+        if (
+          typeof r !== "number" ||
+          run.config.target_id !== left?.dataset?.id ||
+          run.config.reference_id !== left?.dataset?.id
+        )
+          return;
+        matrix.set(
+          JSON.stringify([
+            run.config.target_channel,
+            run.config.reference_channel,
+          ]),
+          { r, id: job.id, pairIndex },
+        );
+      });
+    }
+  const channelOptions = (cs: typeof ys) =>
+    cs.map((c) => (
+      <option key={c.id} value={c.id}>
+        {c.height} m · {c.name} {c.arm}
+      </option>
+    ));
+  const fileOptions = (fs: typeof all) =>
+    fs.map((f) => (
+      <option key={f.id} value={f.id}>
+        {sourceLabel(f, state)}
+      </option>
+    ));
   return (
-    <div>
-      <div className="ww-section-heading">
-        <div>
-          <h2>自由组合数据，比较风速关系</h2>
-          <p>
-            同塔多高度、跨塔对比、测风塔与中尺度，使用同一套时段和扇区配置。
-          </p>
-        </div>
-        <span className="ww-quiet-tag">
-          {state.correlationJobs.length} 个配置任务
-        </span>
-      </div>
-      <div className="ww-mode-tabs" role="group" aria-label="相关性类型">
-        {[
-          ["same-tower", "同塔 · 不同高度", "同一文件的高度两两配对"],
-          ["cross-tower", "测风塔 · 测风塔", "独立选择两塔的数据阶段"],
-          ["reference", "测风塔 · 中尺度", "测风数据与长期参考对齐"],
-        ].map(([id, label, detail]) => (
-          <button
-            key={id}
-            aria-pressed={draft.mode === id}
-            className={draft.mode === id ? "active" : ""}
-            onClick={() => {
-              onChange((current) => ({
-                ...current,
-                correlation: aligned(current, {
-                  ...current.correlation,
-                  mode: id as CorrelationDraft["mode"],
-                  rightFileId: "",
-                  referenceChannels: {},
-                }),
-              }));
-              setShowErrors(false);
-            }}
-          >
-            <strong>{label}</strong>
-            <small>{detail}</small>
-          </button>
-        ))}
-      </div>
-
-      <div className="ww-correlation-layout">
-        <section className="ww-panel">
-          <div className="ww-section-heading">
-            <div>
-              <h2>数据与时段</h2>
-            </div>
-          </div>
-          <div className="ww-fields ww-fields-two">
-            <label className="ww-wide">
-              目标数据（Y）
-              <select
-                {...fieldProps("leftFileId")}
-                value={draft.leftFileId}
-                onChange={(e) => selectFile("leftFileId", e.target.value)}
-              >
-                <option value="">选择原始 / 质控 / 结果文件</option>
-                {targets.map((file) => (
-                  <option key={file.id} value={file.id}>
-                    {sourceLabel(file, state)}
-                  </option>
-                ))}
-              </select>
-              {fieldError("leftFileId")}
-            </label>
-            {draft.mode !== "same-tower" && (
-              <label className="ww-wide">
-                对比数据（X）
-                <select
-                  {...fieldProps("rightFileId")}
-                  value={draft.rightFileId}
-                  onChange={(e) => selectFile("rightFileId", e.target.value)}
-                >
-                  <option value="">
-                    {draft.mode === "reference"
-                      ? "选择中尺度文件"
-                      : "选择另一座塔的文件"}
-                  </option>
-                  {comparisons.map((file) => (
-                    <option key={file.id} value={file.id}>
-                      {sourceLabel(file, state)}
-                    </option>
-                  ))}
-                </select>
-                {fieldError("rightFileId")}
-              </label>
-            )}
-            <label className={draft.mode === "same-tower" ? "ww-wide" : ""}>
-              {draft.mode === "same-tower"
-                ? "参与配对的风速高度（m）"
-                : "目标风速高度（m）"}
-              <input
-                {...fieldProps("leftHeights")}
-                value={draft.leftHeights}
-                onChange={(e) => change("leftHeights", e.target.value)}
-                list={`${formId}-target-heights`}
-                placeholder="输入一层或多层高度"
-              />
-              <datalist id={`${formId}-target-heights`}>
-                {leftHeights.map((height) => (
-                  <option key={height} value={height} />
-                ))}
-              </datalist>
-              <small>
-                {draft.mode === "same-tower"
-                  ? "两两组合，每个高度对生成一组图。"
-                  : "两侧可选不同高度，多高度将逐一配对。"}
-                {leftHeights.length > 0 &&
-                  ` 可选：${leftHeights.join("、")} m。`}
-              </small>
-              {fieldError("leftHeights")}
-            </label>
-            {draft.mode !== "same-tower" && (
-              <label>
-                对比风速高度（m）
-                <input
-                  {...fieldProps("rightHeights")}
-                  value={draft.rightHeights}
-                  onChange={(e) => change("rightHeights", e.target.value)}
-                  list={`${formId}-reference-heights`}
-                  placeholder="输入对比文件中的高度"
-                />
-                <datalist id={`${formId}-reference-heights`}>
-                  {rightHeights.map((height) => (
-                    <option key={height} value={height} />
-                  ))}
-                </datalist>
-                {rightHeights.length > 0 && (
-                  <small>可选：{rightHeights.join("、")} m。</small>
-                )}
-                {fieldError("rightHeights")}
-              </label>
-            )}
-            <label>
-              相关性开始时间
-              <input
-                type="datetime-local"
-                {...fieldProps("start")}
-                value={draft.start}
-                onChange={(e) => change("start", e.target.value)}
-              />
-              {fieldError("start")}
-            </label>
-            <label>
-              相关性结束时间
-              <input
-                type="datetime-local"
-                {...fieldProps("end")}
-                value={draft.end}
-                onChange={(e) => change("end", e.target.value)}
-              />
-              {fieldError("end")}
-            </label>
-            <div className="ww-align-hint">
-              <small>
-                {alignment
-                  ? `已按${left?.file.name ?? "测风塔数据"}的有效时段自动对齐：${alignment.start.replace("T", " ")} → ${alignment.end.replace("T", " ")}（终点不含）`
-                  : "选择已解析的目标数据后，自动按测风塔有效时段对齐。"}
-              </small>
-              <button
-                type="button"
-                className="ww-text-button"
-                onClick={realign}
-              >
-                重新按测风时段对齐
-              </button>
-            </div>
-            <label className="ww-wide">
-              回归模型
-              <select
-                value={draft.regression}
-                onChange={(e) =>
-                  change(
-                    "regression",
-                    e.target.value as CorrelationDraft["regression"],
-                  )
-                }
-              >
-                <option value="with-intercept">
-                  含截距的一元线性回归 · Y = aX + b
-                </option>
-                <option value="through-origin">过原点回归 · Y = aX</option>
-              </select>
-            </label>
-          </div>
-          <div className="ww-callout">
-            按确认的时区转换为UTC，取严格同期的有效样本。完整小时模式要求小时内各记录齐全，不复制小时资料为十分钟资料。
-          </div>
-        </section>
-        <section className="ww-panel ww-sector-panel">
-          <div className="ww-section-heading">
-            <div>
-              <h2>分扇区比较</h2>
-            </div>
-          </div>
-          <div className="ww-fields">
-            <label>
-              扇区数量
-              <select
-                value={draft.sectors}
-                onChange={(e) => change("sectors", Number(e.target.value))}
-              >
-                <option value="1">整体相关，不分扇区</option>
-                <option value="8">8 个扇区</option>
-                <option value="12">12 个扇区</option>
-                <option value="16">16 个扇区</option>
-                <option value="36">36 个扇区</option>
-              </select>
-            </label>
-            {draft.sectors > 1 && (
-              <>
-                <label>
-                  划分扇区的风向来源
-                  <select
-                    {...fieldProps("directionFileId")}
-                    value={draft.directionFileId}
-                    onChange={(e) => change("directionFileId", e.target.value)}
-                  >
-                    <option value="">明确选择一个参考风向文件</option>
-                    {state.files.map((file) => (
-                      <option key={file.id} value={file.id}>
-                        {sourceLabel(file, state)}
-                      </option>
-                    ))}
-                  </select>
-                  {fieldError("directionFileId")}
-                </label>
-                <label>
-                  风向参考高度（m）
-                  <input
-                    type="number"
-                    min="1"
-                    {...fieldProps("directionHeight")}
-                    value={draft.directionHeight}
-                    placeholder="例如 120"
-                    onChange={(e) => change("directionHeight", e.target.value)}
-                  />
-                  {!savedDraft.directionHeight &&
-                    measuredHeight > 0 &&
-                    defaultHeight !== measuredHeight && (
-                      <small>
-                        最高实测风速为 {measuredHeight}
-                        m，所选文件无同高风向，已优先使用最高可用风向层。
-                      </small>
-                    )}
-                  {fieldError("directionHeight")}
-                </label>
-              </>
-            )}
-          </div>
-          <div
-            className="ww-sector-grid"
-            style={{
-              gridTemplateColumns: `repeat(${draft.sectors === 1 ? 1 : 4}, minmax(0, 1fr))`,
-            }}
-            aria-label="扇区布局预览"
-          >
-            {Array.from({ length: draft.sectors }, (_, i) => (
-              <span key={i}>
-                {draft.sectors === 1
-                  ? "整体"
-                  : draft.sectors === 16
-                    ? [
-                        "N",
-                        "NNE",
-                        "NE",
-                        "ENE",
-                        "E",
-                        "ESE",
-                        "SE",
-                        "SSE",
-                        "S",
-                        "SSW",
-                        "SW",
-                        "WSW",
-                        "W",
-                        "WNW",
-                        "NW",
-                        "NNW",
-                      ][i]
-                    : `${i + 1} 区`}
-                <i />
-              </span>
-            ))}
-          </div>
-          <p className="ww-inline-note">
-            正北为扇区中心，顺时针编号；边界为左闭右开。此处预览布局，真实散点见图表中心。
-          </p>
-        </section>
-      </div>
-      <div className="ww-pair-summary">
-        <strong>
-          {pairs.length} 组高度配对 <span>×</span>{" "}
-          {draft.sectors === 1 ? "1 组整体图" : `${draft.sectors} 个扇区`}{" "}
-          <span>=</span> {pairs.length * draft.sectors} 幅散点图
-        </strong>
-        <p>
-          {pairs.length
-            ? `${pairs
-                .slice(0, 6)
-                .map(([a, b]) => `${a}m ↔ ${b}m`)
-                .join(" · ")}${pairs.length > 6 ? " …" : ""}`
-            : "填写高度后可查看配对数量"}
-        </p>
-      </div>
-      <section className="ww-panel">
-        <h3>同期对齐与风速通道</h3>
-        <div className="ww-fields ww-fields-three">
-          <label>
-            同期时间步长
-            <select
-              value={draft.aggregation}
-              onChange={(e) =>
-                change(
-                  "aggregation",
-                  e.target.value as CorrelationDraft["aggregation"],
-                )
-              }
-            >
-              <option value="hourly">完整小时对齐（推荐中尺度对比）</option>
-              <option value="native">原生步长严格对齐（两侧须相同）</option>
-            </select>
-          </label>
+    <div className="eng-corr">
+      <fieldset disabled={busy}>
+        <div className="eng-line">
           {(
             [
-              "target",
-              ...(draft.mode === "same-tower" ? [] : ["reference"]),
-            ] as ("target" | "reference")[]
-          ).flatMap((side) =>
-            parseHeights(
-              side === "target" ? draft.leftHeights : draft.rightHeights,
-            ).map((height) => {
-              const data = (side === "target" ? left : right)?.dataset;
-              const channels = means(data).filter((c) => c.height === height);
-              const key =
-                side === "target" ? "targetChannels" : "referenceChannels";
-              return (
-                <label key={`${side}-${height}`}>
-                  {side === "target" ? "目标Y" : "参考X"} · {height}m
-                  <select
-                    value={
-                      channels.find((c) => c.id === draft[key][String(height)])
-                        ?.id ?? (channels.length === 1 ? channels[0].id : "")
-                    }
-                    disabled={channels.length < 2}
-                    onChange={(e) =>
-                      change(key, {
-                        ...draft[key],
-                        [String(height)]: e.target.value,
+              ["same-tower", "塔内"],
+              ["cross-tower", "塔间"],
+              ["reference", "测风塔与中尺度"],
+            ] as const
+          )
+            .filter(
+              ([m]) =>
+                m === d.mode ||
+                m === "same-tower" ||
+                (m === "cross-tower"
+                  ? state.towers.length > 1
+                  : state.files.some(
+                      (f) => f.kind === "reference" && f.dataset,
+                    )),
+            )
+            .map(([m, label]) => (
+              <button
+                className={"ww-button " + (d.mode === m ? "primary" : "")}
+                aria-pressed={d.mode === m}
+                key={m}
+                onClick={() => {
+                  if (m !== d.mode) change({ mode: m, rightFileId: "" }, true);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+        </div>
+        <section className="ww-panel">
+          <div className="eng-pair">
+            <label>
+              {same ? "测风文件" : "目标文件 Y"}
+              <select
+                value={left?.id ?? ""}
+                onChange={(e) => change({ leftFileId: e.target.value }, true)}
+              >
+                {fileOptions(targets)}
+              </select>
+            </label>
+            {!same && (
+              <label>
+                参考文件 X
+                <select
+                  value={right?.id ?? ""}
+                  onChange={(e) =>
+                    change({ rightFileId: e.target.value }, true)
+                  }
+                >
+                  {fileOptions(others)}
+                </select>
+              </label>
+            )}
+            <label>
+              风向分组
+              <select
+                disabled={same && !direction}
+                value={sectors}
+                onChange={(e) => change({ sectors: Number(e.target.value) })}
+              >
+                {[1, 8, 12, 16, 36].map((n) => (
+                  <option key={n} value={n}>
+                    {n === 1 ? "全风向" : n + " 扇区"}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {!overlap ? (
+            <p role="status">
+              {!left || !right
+                ? "请先导入并解析对应的风速资料。"
+                : "所选文件没有重叠时段。"}
+            </p>
+          ) : (
+            <>
+              {rows.map((r, i) => (
+                <div className="eng-pair eng-row" key={i}>
+                  <label>
+                    目标风速 Y
+                    <select
+                      value={r.y}
+                      onChange={(e) => edit(i, { y: e.target.value })}
+                    >
+                      <option value="">选择测层</option>
+                      {channelOptions(ys)}
+                    </select>
+                  </label>
+                  <label>
+                    参考风速 X
+                    <select
+                      value={r.x}
+                      onChange={(e) => edit(i, { x: e.target.value })}
+                    >
+                      <option value="">选择测层</option>
+                      {channelOptions(xs)}
+                    </select>
+                  </label>
+                  {sectors > 1 && (
+                    <>
+                      {!same && (
+                        <label>
+                          分区风向来源
+                          <select
+                            value={r.directionFile}
+                            onChange={(e) => {
+                              const id = e.target.value;
+                              edit(i, {
+                                directionFile: id,
+                                direction:
+                                  means(
+                                    dirs.find((f) => f.id === id)?.dataset,
+                                    "direction",
+                                  )[0]?.id ?? "",
+                              });
+                            }}
+                          >
+                            <option value="">选择文件</option>
+                            {fileOptions(dirs)}
+                          </select>
+                        </label>
+                      )}{" "}
+                      <label>
+                        风向高度
+                        <select
+                          value={r.direction}
+                          onChange={(e) =>
+                            edit(i, { direction: e.target.value })
+                          }
+                        >
+                          <option value="">选择测层</option>
+                          {means(
+                            dirs.find((f) => f.id === r.directionFile)?.dataset,
+                            "direction",
+                          ).map((c, _idx, arr) => (
+                            <option key={c.id} value={c.id} title={c.name}>
+                              {c.height} m
+                              {arr.some(
+                                (other) =>
+                                  other.id !== c.id &&
+                                  other.height === c.height,
+                              )
+                                ? " · " + c.name
+                                : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </>
+                  )}
+                  {rows.length > 1 && (
+                    <button
+                      className="ww-text-button"
+                      onClick={() =>
+                        change({
+                          selectedPairs: rows.filter((_, j) => i !== j),
+                        })
+                      }
+                    >
+                      移除
+                    </button>
+                  )}
+                </div>
+              ))}
+              <div className="eng-line">
+                <button
+                  className="ww-text-button"
+                  onClick={() =>
+                    change({
+                      selectedPairs: [
+                        ...rows,
+                        { ...rows[rows.length - 1], x: "" },
+                      ],
+                    })
+                  }
+                >
+                  ＋ 添加配对
+                </button>
+                {same && ys.length > 1 && (
+                  <button
+                    className="ww-text-button"
+                    onClick={() =>
+                      change({
+                        selectedPairs: ys.flatMap((a, i) =>
+                          ys
+                            .slice(i + 1)
+                            .filter((b) => a.height !== b.height)
+                            .map((b) => ({ ...rows[0], y: a.id, x: b.id })),
+                        ),
                       })
                     }
                   >
-                    <option value="">
-                      {channels.length
-                        ? "请选择此高度的支臂通道"
-                        : "此文件没有该高度"}
-                    </option>
-                    {channels.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} · {c.arm || "支臂未填"}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              );
-            }),
+                    各高度两两配对
+                  </button>
+                )}
+              </div>
+              <details>
+                <summary>
+                  {start.replace("T", " ")} 至 {end.replace("T", " ")} ·{" "}
+                  {d.aggregation === "hourly" ? "完整小时" : "原始步长"} ·
+                  调整时段和回归
+                </summary>
+                <div className="eng-pair">
+                  <label>
+                    开始
+                    <input
+                      type="datetime-local"
+                      value={start}
+                      onChange={(e) => change({ start: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    结束（不含）
+                    <input
+                      type="datetime-local"
+                      value={end}
+                      onChange={(e) => change({ end: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    对齐
+                    <select
+                      value={d.aggregation}
+                      onChange={(e) =>
+                        change({
+                          aggregation: e.target
+                            .value as CorrelationDraft["aggregation"],
+                        })
+                      }
+                    >
+                      <option value="native">原始步长</option>
+                      <option value="hourly">完整小时</option>
+                    </select>
+                  </label>
+                  <label>
+                    线性回归
+                    <select
+                      value={d.regression}
+                      onChange={(e) =>
+                        change({
+                          regression: e.target
+                            .value as CorrelationDraft["regression"],
+                        })
+                      }
+                    >
+                      <option value="with-intercept">含截距</option>
+                      <option value="through-origin">过原点</option>
+                    </select>
+                  </label>
+                </div>
+                <button
+                  className="ww-text-button"
+                  onClick={() =>
+                    change({ start: date(startAt), end: date(endAt) })
+                  }
+                >
+                  恢复共同测期
+                </button>
+              </details>
+            </>
           )}
-        </div>
-      </section>
-      {apiError && (
-        <p className="ww-error" role="alert" ref={apiErrorRef} tabIndex={-1}>
-          {apiError}
+        </section>
+      </fieldset>
+      {matrix.size > 0 && (
+        <section className="ww-panel">
+          <strong>全风向相关系数 r</strong>
+          <div className="eng-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Y / X</th>
+                  {ys.map((c) => (
+                    <th key={c.id} title={c.name}>
+                      {c.height} m {c.arm}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {ys.map((y) => (
+                  <tr key={y.id}>
+                    <th title={y.name}>
+                      {y.height} m {y.arm}
+                    </th>
+                    {ys.map((x) => {
+                      const cell = matrix.get(JSON.stringify([y.id, x.id]));
+                      return (
+                        <td key={x.id}>
+                          {cell ? (
+                            <button
+                              className="ww-text-button"
+                              onClick={() =>
+                                onOpenGallery?.({
+                                  filter: "correlation",
+                                  activeId: cell.id,
+                                  pairIndex: cell.pairIndex,
+                                })
+                              }
+                            >
+                              {cell.r.toFixed(3)}
+                            </button>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+      {error && (
+        <p role="alert" className="ww-error">
+          {error}
         </p>
       )}
       {state.correlationJobs.length > 0 &&
@@ -682,8 +634,8 @@ export default function CorrelationSetup({
                     已完成 {state.correlationJobs.length} 项相关性分析任务
                   </strong>
                   <span>
-                    最近任务：{latestJob.sourceLabels.join(" ↔ ")} ·{" "}
-                    {latestJob.pairs.map(([y, x]) => `${y}m↔${x}m`).join("、")}
+                    最近任务：
+                    {latestJob.title || latestJob.sourceLabels.join(" ↔ ")}{" "}
                   </span>
                 </div>
                 {onOpenGallery && (
@@ -739,40 +691,14 @@ export default function CorrelationSetup({
                   </strong>
                 </div>
               </div>
-              {onOpenGallery && (
-                <div
-                  className="ww-inline-pills"
-                  aria-label="快捷打开相关性任务"
-                >
-                  <span>直达任务：</span>
-                  {state.correlationJobs.map((job, index) => (
-                    <button
-                      key={job.id}
-                      type="button"
-                      className="ww-inline-pill"
-                      onClick={() =>
-                        onOpenGallery({
-                          filter: "correlation",
-                          activeId: job.id,
-                          pairIndex: 0,
-                        })
-                      }
-                    >
-                      {job.title || `任务 ${index + 1}`}（
-                      {job.pairs
-                        .slice(0, 2)
-                        .map(([y, x]) => `${y}m↔${x}m`)
-                        .join("、")}
-                      ）↗
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
           );
         })()}
       <div className="ww-save-bar">
-        <p>每组高度对独立成页，回归使用全部同期样本；图上最多显示1200个点。</p>
+        <p>
+          {overlap ? rows.length : 0} 组配对 ·{" "}
+          {sectors === 1 ? "全风向" : sectors + " 扇区"}
+        </p>
         <div className="ww-save-actions">
           {onOpenGallery && (
             <button
@@ -792,7 +718,7 @@ export default function CorrelationSetup({
           )}
           <button
             className="primary"
-            disabled={busy}
+            disabled={busy || !overlap}
             onClick={() => void save()}
           >
             {busy ? "正在对齐与拟合…" : "执行相关性分析 →"}

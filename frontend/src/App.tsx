@@ -726,6 +726,7 @@ function WorkspaceApp() {
                   )}
                 {reportType && reportType !== "风资源评估" && page === 1 && (
                   <AnalysisWorkspace
+                    onReport={() => go(3)}
                     key={workspaceId}
                     projectName={current?.name ?? reportType + "工作区"}
                     state={workspace}

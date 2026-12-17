@@ -3,10 +3,14 @@ import type { SourceKind } from "./model";
 export function sourceKindFromFilename(filename: string): SourceKind | "" {
   const name = filename.replace(/\.[^.]+$/, "").normalize("NFKC");
   const candidates: SourceKind[] = [];
-  if (/中尺度|长期参考|再分析|era5(?:-land)?|merra[-_ ]?2|wrf/i.test(name))
+  if (
+    /(?:^|_)E\d{1,3}(?:\.\d+)?_N\d{1,2}(?:\.\d+)?_T\d{8,}|中尺度|长期参考|再分析|era5(?:-land)?|merra[-_ ]?2|wrf/i.test(
+      name,
+    )
+  )
     candidates.push("reference");
   if (
-    /外推|代表年|订正|^\d*[\s_-]*结果数据|\b(?:result|corrected|extrapolated)\b/i.test(
+    /derived_extrapolation|外推|代表年|订正|^\d*[\s_-]*结果数据|\b(?:result|corrected|extrapolated)\b/i.test(
       name,
     )
   )

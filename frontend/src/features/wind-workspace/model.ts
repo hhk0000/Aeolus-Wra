@@ -2,7 +2,18 @@ export type SourceKind = "raw" | "qc" | "result" | "reference";
 import type { UploadedFile, Dataset, Run } from "./api";
 import { means } from "./api";
 export type WorkspaceTab =
-  "data" | "analysis" | "correlation" | "concurrent" | "long-term" | "tools";
+  | "data"
+  | "hub"
+  | "period"
+  | "review"
+  | "extreme"
+  | "quality"
+  | "delivery"
+  | "analysis"
+  | "correlation"
+  | "concurrent"
+  | "long-term"
+  | "tools";
 
 export const SOURCE_TYPES: {
   id: SourceKind;
@@ -42,11 +53,14 @@ export const SOURCE_TYPES: {
     label: "中尺度长期参考数据",
     shortLabel: "中尺度数据",
     description: "与结果数据同期，并保留可用的长期序列",
-    outputs: "长期年际变化 · 30/20/10 年均值 · 累计风向",
+    outputs: "长期年际变化 · 长期均值 · 累计风向",
   },
 ];
 
 export interface Tower {
+  qcStart?: string;
+  qcEnd?: string;
+  qcMode?: "all" | "analysis" | "custom";
   intervalMinutes?: string;
   id: string;
   name: string;
@@ -77,7 +91,15 @@ export interface SourceFile {
   dataset?: Dataset;
 }
 
+export type SpeedPair = {
+  y: string;
+  x: string;
+  directionFile: string;
+  direction: string;
+};
 export interface CorrelationDraft {
+  selectedPairs?: SpeedPair[];
+  directionChannelId?: string;
   mode: "same-tower" | "cross-tower" | "reference";
   leftFileId: string;
   rightFileId: string;
@@ -112,8 +134,15 @@ export interface ConcurrentJob {
 
 export interface WorkspaceState {
   analysisByTower?: Record<string, WorkspaceState["analysis"]>;
+  towerOverrides?: Record<string, Partial<Record<keyof Tower, boolean>>>;
   autoValues?: Record<string, Partial<Record<keyof Tower, string>>>;
   activeTab: WorkspaceTab;
+  scenario?: "single" | "multi" | "virtual";
+  stationBasis?: string;
+  useStation?: boolean;
+  workflowByTower?: Record<string, "auto" | "processed" | "full">;
+  referenceKeys?: Record<string, string>;
+  analysisKeys?: Record<string, string>;
   towers: Tower[];
   activeTowerId: string;
   files: SourceFile[];
@@ -126,6 +155,7 @@ export interface WorkspaceState {
     fileId: string;
     height: string;
     windows: string;
+    windowEdited?: boolean;
     directionPeriod: "baseline" | "concurrent";
     timezone: string;
     directionChannel: string;
@@ -323,7 +353,7 @@ export function createWorkspace(): WorkspaceState {
     longTerm: {
       fileId: "",
       height: "",
-      windows: "30, 20, 10",
+      windows: "20",
       directionPeriod: "baseline",
       timezone: "",
       directionChannel: "",
@@ -466,7 +496,8 @@ export function correlationErrors(state: WorkspaceState) {
         (c) =>
           c.quantity === "direction" &&
           c.statistic === "mean" &&
-          c.height === height[0],
+          c.height === height[0] &&
+          (!draft.directionChannelId || c.id === draft.directionChannelId),
       ).length !== 1
     )
       add(
@@ -553,6 +584,9 @@ export function configurationSnapshot(
   projectName: string,
 ) {
   return {
+    scenario: state.scenario,
+    useStation: !!state.useStation,
+    stationBasis: state.useStation ? state.stationBasis : undefined,
     format: "aeolus-workflow-config",
     version: 1,
     projectName,

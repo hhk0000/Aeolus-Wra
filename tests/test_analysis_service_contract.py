@@ -26,7 +26,7 @@ def test_openapi_exposes_analysis_enums(tmp_path):
             "weibull_method",
             {"mle", "least-squares", "moments", "energy"},
         ),
-        ("AnalysisOptions", "qc_period", {"all", "analysis"}),
+        ("AnalysisOptions", "qc_period", {"all", "analysis", "custom"}),
         ("AnalysisOptions", "density_method", {"measured", "altitude", "manual"}),
         ("AnalysisOptions", "aggregation", {"hourly", "10min"}),
         ("CorrelationOptions", "aggregation", {"hourly", "native"}),
@@ -84,6 +84,22 @@ def test_analysis_and_run_get_keep_hourly_turbulence_rows(tmp_path):
         run = response.json()
         rows = run["outputs"]["turbulence-hourly"]["rows"]
         assert len(rows) == 1
+        assert rows[0]["count"] == 2
+        params = {
+            "qc_id": parsed.json()["id"],
+            "qc_period": "custom",
+            "qc_start": "2024-01-01T00:00",
+            "qc_end": "2024-01-01T00:10",
+            "start": "2024-01-01T00:10",
+            "end": "2024-01-01T00:20",
+        }
+        custom = client.post("/api/v1/analysis", json=params)
+        assert custom.status_code == 200, custom.text
+        subset = custom.json()["outputs"]["turbulence-hourly"]["rows"]
+        assert subset[0]["count"] == 1 and subset[0]["maximum_ti"] == 0.2
+        params["qc_end"] = params["qc_start"]
+        assert client.post("/api/v1/analysis", json=params).status_code == 422
+
         restored = client.get(f"/api/v1/runs/{run['id']}")
         assert restored.status_code == 200, restored.text
         assert restored.json()["outputs"]["turbulence-hourly"]["rows"] == rows

@@ -163,12 +163,16 @@ export function applySourceDefaults(
   if (index < 0) return state;
   const tower = { ...state.towers[index] };
   const previous = { ...state.autoValues?.[tower.id] };
-  function fill(key: keyof Tower, value: string) {
+  function fill(key: Exclude<keyof Tower, "qcMode">, value: string) {
     if (!value) return;
+    if (state.towerOverrides?.[tower.id]?.[key]) {
+      previous[key] = value;
+      return;
+    }
     if (
       !tower[key] ||
       tower[key] === previous[key] ||
-      (key === "name" && /^测风塔\s*\d+$/.test(tower.name))
+      (key === "name" && /^(?:测风塔|虚拟点)\s*\d+$/.test(tower.name))
     )
       tower[key] = value;
     previous[key] = value;

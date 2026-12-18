@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, downloadJson } from "./api";
+import { api } from "./api";
 import type { Run, RunOutput } from "./api";
 import { useChartTextSize } from "./chartText";
 import {
@@ -24,6 +24,8 @@ const labels: Record<string, string> = {
   height: "高度 m",
   period: "时段",
   count: "样本数",
+  maximum_ti: "最大湍流强度",
+  complete_hour: "完整小时",
   expected: "应测数",
   expected_count: "应测数",
   record_count: "记录数",
@@ -385,6 +387,8 @@ export function CartesianPlot({
   showConcurrent = true,
   compact = false,
   annualMinimum = 0,
+  densityMinimum,
+  densityMean,
   annualMaximum,
   annualCustomAxis = false,
   showMeanLabel = false,
@@ -397,6 +401,8 @@ export function CartesianPlot({
   showConcurrent?: boolean;
   compact?: boolean;
   annualMinimum?: number;
+  densityMinimum?: number;
+  densityMean?: number;
   annualMaximum?: number;
   annualCustomAxis?: boolean;
   showMeanLabel?: boolean;
@@ -422,7 +428,7 @@ export function CartesianPlot({
           : ["mean_speed", ...(!isAnnual ? ["power_density"] : [])];
   const used = keys.filter((key) => rows.some((r) => numeric(r[key])));
   if (!used.length || !rows.length) return null;
-  const tickSize = compact ? 17 : 13;
+  const tickSize = 13;
   const axisSize = textSize(tickSize);
   const frequencyTop = isFrequency
     ? frequencyAxisMaximum(
@@ -477,13 +483,19 @@ export function CartesianPlot({
       ? 0
       : isAnnual
         ? annualMinimum
-        : Math.min(0, ...rows.map((r) => Number(r[key]) || 0));
+        : key === "density" && densityMinimum !== undefined
+          ? densityMinimum
+          : Math.min(0, ...rows.map((r) => Number(r[key]) || 0));
   const x = (i: number) => left + ((i + 0.5) / rows.length) * (right - left);
   const y = (value: number, key: string) =>
     bottom -
     ((value - minFor(key)) / (maxFor(key) - minFor(key))) * (bottom - top);
   const label = (row: Record<string, unknown>) =>
     String(row.period ?? row.bin ?? row.label ?? row.group ?? "");
+  const labelInterval = Math.max(
+    1,
+    Math.ceil(rows.length / (compact ? 6 : 13)),
+  );
   return (
     <figure className="ww-plot-figure">
       <svg
@@ -491,7 +503,7 @@ export function CartesianPlot({
         role="img"
         aria-label="真实计算结果图"
         fontFamily={EXCEL.font}
-        fontWeight="700"
+        fontWeight={compact ? 400 : 700}
         fontSize={textSize(tickSize)}
       >
         <rect width={w} height={h} fill="white" />
@@ -505,18 +517,27 @@ export function CartesianPlot({
         />
         {compact &&
           dual &&
-          rows.map((_, i) => (
-            <line
-              key={`v-${i}`}
-              x1={x(i)}
-              x2={x(i)}
-              y1={top}
-              y2={bottom}
-              stroke={EXCEL.grid}
-            />
-          ))}
+          rows.map(
+            (_, i) =>
+              i % labelInterval === 0 && (
+                <line
+                  key={`v-${i}`}
+                  x1={x(i)}
+                  x2={x(i)}
+                  y1={top}
+                  y2={bottom}
+                  stroke={EXCEL.grid}
+                />
+              ),
+          )}
         {dual ? (
-          <WindAxisTicks left={left} right={right} maximum={maxFor} y={y} />
+          <WindAxisTicks
+            left={left}
+            right={right}
+            maximum={maxFor}
+            y={y}
+            sparse={compact}
+          />
         ) : isFrequency ? (
           <FrequencyAxisTicks
             left={left}
@@ -545,7 +566,12 @@ export function CartesianPlot({
                   maxFor(used[0]) -
                   (n / 4) * (maxFor(used[0]) - minFor(used[0]))
                 ).toFixed(
-                  isTI || isShear ? 3 : isAnnual && annualCustomAxis ? 2 : 1,
+                  isTI || isShear
+                    ? 3
+                    : (isAnnual && annualCustomAxis) ||
+                        densityMinimum !== undefined
+                      ? 2
+                      : 1,
                 )}
               </text>
             </g>
@@ -641,19 +667,19 @@ export function CartesianPlot({
                     >
                       {k === 0 ? (
                         <rect
-                          x={cx - 6}
-                          y={cy - 6}
-                          width="12"
-                          height="12"
+                          x={cx - 3}
+                          y={cy - 3}
+                          width="6"
+                          height="6"
                           transform={`rotate(45 ${cx} ${cy})`}
                           fill={seriesColor(key, k)}
                         />
                       ) : (
                         <rect
-                          x={cx - 5}
-                          y={cy - 5}
-                          width="10"
-                          height="10"
+                          x={cx - 3}
+                          y={cy - 3}
+                          width="6"
+                          height="6"
                           fill={seriesColor(key, k)}
                         />
                       )}
@@ -681,6 +707,19 @@ export function CartesianPlot({
             )}
           </g>
         ))}
+        {outputId === "density" && densityMean !== undefined && (
+          <line
+            x1={left}
+            x2={right}
+            y1={y(densityMean, "density")}
+            y2={y(densityMean, "density")}
+            stroke="#c0392b"
+            strokeWidth="2"
+            strokeDasharray="6 4"
+          >
+            <title>月均空气密度的平均值 {densityMean.toFixed(3)} kg/m³</title>
+          </line>
+        )}
         {means
           .filter((m) => numeric(m.mean_speed))
           .map((m, i) => (
@@ -711,9 +750,7 @@ export function CartesianPlot({
           ))}
         {rows.map(
           (row, i) =>
-            (isAnnual ||
-              i % Math.max(1, Math.ceil(rows.length / (compact ? 8 : 13))) ===
-                0) && (
+            (isAnnual || i % labelInterval === 0) && (
               <text
                 key={i}
                 x={isAnnual ? 0 : x(i)}
@@ -964,26 +1001,9 @@ export function ScatterPlot({ row }: { row: Record<string, unknown> }) {
   );
 }
 
-function exportSvg(svg: SVGSVGElement, filename: string) {
-  const copy = svg.cloneNode(true) as SVGSVGElement;
-  copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  const url = URL.createObjectURL(
-    new Blob([new XMLSerializer().serializeToString(copy)], {
-      type: "image/svg+xml;charset=utf-8",
-    }),
-  );
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function ShearPlots({
-  rows,
+export function WindProfilePlot({
   summary,
 }: {
-  rows: Record<string, unknown>[];
   summary?: Record<string, unknown>;
 }) {
   const textSize = useChartTextSize();
@@ -1002,91 +1022,103 @@ function ShearPlots({
     )
     .join(" ");
   return (
+    <svg
+      viewBox="0 0 900 350"
+      role="img"
+      aria-label="同支臂实测风廓线与幂律拟合"
+      fontFamily={EXCEL.font}
+      fontWeight="700"
+      fontSize={textSize(13)}
+    >
+      <rect width="900" height="350" fill="white" />
+      <rect
+        x="65"
+        y="30"
+        width="700"
+        height="255"
+        fill="none"
+        stroke={EXCEL.axis}
+        strokeWidth="1"
+      />
+      {[0, 1, 2, 3, 4].map((n) => (
+        <g key={n}>
+          <line
+            x1="65"
+            x2="765"
+            y1={y((n * maxH) / 4)}
+            y2={y((n * maxH) / 4)}
+            stroke={EXCEL.grid}
+          />
+          <text
+            x="56"
+            y={y((n * maxH) / 4) + 4}
+            textAnchor="end"
+            fontSize={textSize(13)}
+            fill={EXCEL.text}
+          >
+            {((n * maxH) / 4).toFixed(0)}
+          </text>
+          <text
+            x={x((n * maxV) / 4)}
+            y="306"
+            textAnchor="middle"
+            fontSize={textSize(13)}
+            fill={EXCEL.text}
+          >
+            {((n * maxV) / 4).toFixed(1)}
+          </text>
+        </g>
+      ))}
+      <polyline
+        points={curve}
+        fill="none"
+        stroke={EXCEL.series[1]}
+        strokeDasharray="5 3"
+        strokeWidth="2"
+      />
+      {profile.map((p) => (
+        <circle
+          key={p.height}
+          cx={x(p.mean_speed)}
+          cy={y(p.height)}
+          r="5"
+          fill={EXCEL.series[0]}
+        >
+          <title>
+            {p.height}m：{p.mean_speed.toFixed(4)}m/s
+          </title>
+        </circle>
+      ))}
+      <text x="65" y="20" fontSize={textSize(13)} fill={EXCEL.text}>
+        高度 m
+      </text>
+      <text
+        x="450"
+        y="333"
+        fontSize={textSize(13)}
+        textAnchor="middle"
+        fill={EXCEL.text}
+      >
+        风速 m/s · 实测同期均值（绿点） / 幂律拟合（虚线）
+      </text>
+    </svg>
+  );
+}
+
+function ShearPlots({
+  rows,
+  summary,
+}: {
+  rows: Record<string, unknown>[];
+  summary?: Record<string, unknown>;
+}) {
+  return (
     <>
       <h3>
         综合风廓线 · α={display(summary?.alpha)} · 对数拟合R²=
         {display(summary?.r_squared)}
       </h3>
-      <svg
-        viewBox="0 0 900 350"
-        role="img"
-        aria-label="同支臂实测风廓线与幂律拟合"
-        fontFamily={EXCEL.font}
-        fontWeight="700"
-        fontSize={textSize(13)}
-      >
-        <rect width="900" height="350" fill="white" />
-        <rect
-          x="65"
-          y="30"
-          width="700"
-          height="255"
-          fill="none"
-          stroke={EXCEL.axis}
-          strokeWidth="1"
-        />
-        {[0, 1, 2, 3, 4].map((n) => (
-          <g key={n}>
-            <line
-              x1="65"
-              x2="765"
-              y1={y((n * maxH) / 4)}
-              y2={y((n * maxH) / 4)}
-              stroke={EXCEL.grid}
-            />
-            <text
-              x="56"
-              y={y((n * maxH) / 4) + 4}
-              textAnchor="end"
-              fontSize={textSize(13)}
-              fill={EXCEL.text}
-            >
-              {((n * maxH) / 4).toFixed(0)}
-            </text>
-            <text
-              x={x((n * maxV) / 4)}
-              y="306"
-              textAnchor="middle"
-              fontSize={textSize(13)}
-              fill={EXCEL.text}
-            >
-              {((n * maxV) / 4).toFixed(1)}
-            </text>
-          </g>
-        ))}
-        <polyline
-          points={curve}
-          fill="none"
-          stroke={EXCEL.series[1]}
-          strokeDasharray="5 3"
-          strokeWidth="2"
-        />
-        {profile.map((p) => (
-          <circle
-            key={p.height}
-            cx={x(p.mean_speed)}
-            cy={y(p.height)}
-            r="5"
-            fill={EXCEL.series[0]}
-          >
-            <title>
-              {p.height}m：{p.mean_speed.toFixed(4)}m/s
-            </title>
-          </circle>
-        ))}
-        <text x="65" y="20" fontSize={textSize(13)} fill={EXCEL.text}>
-          高度 m
-        </text>
-        <text
-          x="450"
-          y="333"
-          fontSize={textSize(13)}
-          textAnchor="middle"
-          fill={EXCEL.text}
-        >
-          风速 m/s · 实测同期均值（绿点） / 幂律拟合（虚线）
-        </text>
-      </svg>
+      <WindProfilePlot summary={summary} />
       <div className="ww-month-grid">
         {["月", "时"].map((prefix) => (
           <article key={prefix}>
@@ -1109,28 +1141,24 @@ export function BaseResultView({
   output,
   outputId,
   exportMode = false,
+  roseStyle = "line",
 }: {
   run: Run;
   output: RunOutput;
   outputId: string;
   exportMode?: boolean;
+  roseStyle?: "line" | "filled";
 }) {
   const [selectedChannel, setSelectedChannel] = useState("");
   const [month, setMonth] = useState("");
   const [windowValue, setWindowValue] = useState("");
   const [hiddenMeans, setHiddenMeans] = useState<string[]>([]);
   const [roseKind, setRoseKind] = useState<"wd" | "wpd">("wd");
-  const [roseStyle, setRoseStyle] = useState("line");
-  const [roseZoom, setRoseZoom] = useState("1");
   const [ltWindow, setLtWindow] = useState("30");
-  const [ltBars, setLtBars] = useState(true);
   const [annualAxis, setAnnualAxis] = useState(defaultAxisRange);
-  const [showMeanLabel, setShowMeanLabel] = useState(false);
-  const [ltConcurrent, setLtConcurrent] = useState(true);
-  const [ltLine, setLtLine] = useState(true);
   const [monthScope, setMonthScope] = useState("q1");
   const [monthPage, setMonthPage] = useState(0);
-  const container = useRef<HTMLDivElement>(null);
+
   const allRows = output.rows ?? [];
   const channels = [
     ...new Set(allRows.map((r) => r.channel).filter(Boolean)),
@@ -1261,20 +1289,11 @@ export function BaseResultView({
         };
       })
     : rows;
-  const chartMeans: Record<string, unknown>[] = isAnnual
-    ? ltLine
-      ? means
-          .filter((m) => String(m.years) === activeWindow)
-          .map((m) => ({ ...m, color: meanColor() }))
-      : []
+  const chartMeans = isAnnual
+    ? means.filter((mean) => String(mean.years) === activeWindow)
     : visibleMeans;
   const annualValues = isAnnual
-    ? [
-        ...(ltBars
-          ? annualRows.filter((row) => ltConcurrent || !row.concurrent)
-          : []),
-        ...chartMeans,
-      ]
+    ? [...annualRows, ...chartMeans]
         .map((row) => row.mean_speed)
         .filter(numeric)
     : [];
@@ -1292,13 +1311,6 @@ export function BaseResultView({
     0,
     annualDefaultUpper,
   );
-  const exportPlots = () => {
-    container.current
-      ?.querySelectorAll("svg")
-      .forEach((svg, i) =>
-        exportSvg(svg, `${outputId}_${run.id.slice(0, 8)}_${i + 1}.svg`),
-      );
-  };
   return (
     <div className="ww-result-view" key={outputId}>
       <div className="ww-result-toolbar">
@@ -1354,32 +1366,6 @@ export function BaseResultView({
               </select>
             </label>
           )}
-          {isRose && outputId === "reference-rose" && (
-            <label>
-              玫瑰图样式
-              <select
-                value={roseStyle}
-                onChange={(e) => setRoseStyle(e.target.value)}
-              >
-                <option value="line">中心留白折线</option>
-                <option value="filled">中心留白填充扇环</option>
-              </select>
-            </label>
-          )}
-          {isRose && outputId === "reference-rose" && (
-            <label>
-              图表缩放
-              <select
-                value={roseZoom}
-                onChange={(e) => setRoseZoom(e.target.value)}
-              >
-                <option value="1">100%</option>
-                <option value="1.25">125%</option>
-                <option value="1.5">150%</option>
-                <option value="2">200%</option>
-              </select>
-            </label>
-          )}
         </div>
         <span
           className={`ww-status ${output.status === "ready" ? "ready" : "pending"}`}
@@ -1413,44 +1399,6 @@ export function BaseResultView({
                   </button>
                 ))}
               </div>
-              <span className="ww-lt-divider" />
-              <label>
-                <input
-                  type="checkbox"
-                  checked={ltBars}
-                  onChange={(e) => setLtBars(e.target.checked)}
-                />
-                柱状图
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={ltConcurrent}
-                  disabled={!ltBars}
-                  onChange={(e) => setLtConcurrent(e.target.checked)}
-                />
-                实测同期（黄柱）
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={ltLine}
-                  onChange={(e) => setLtLine(e.target.checked)}
-                />
-                均值线
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={showMeanLabel}
-                  disabled={!ltLine}
-                  onChange={(event) => setShowMeanLabel(event.target.checked)}
-                />
-                均值标注
-              </label>
-              {showMeanLabel && ltLine && (
-                <small className="ww-mean-position-hint">图中标注可拖动</small>
-              )}
               {!exportMode && annualValues.length > 0 && (
                 <AxisRange
                   setting={annualAxis}
@@ -1493,7 +1441,6 @@ export function BaseResultView({
             </div>
           )}
           <div
-            ref={container}
             className={
               isRose
                 ? `ww-rose-pair${outputId === "reference-rose" ? " ww-reference-rose" : ""}`
@@ -1538,7 +1485,7 @@ export function BaseResultView({
                   rows={rows}
                   energy={roseKind === "wpd"}
                   rose={roseStyle}
-                  zoom={roseZoom}
+
                   title={`长期累计${roseKind === "wpd" ? "风能" : "风向"} · ${roseStyle === "filled" ? "填充" : "折线"}`}
                 />
                 {monthlyKey && (
@@ -1563,7 +1510,6 @@ export function BaseResultView({
                               }
                               rose={roseStyle}
                               energy={roseKind === "wpd"}
-                              zoom={roseZoom}
                             />
                           </article>
                         ))}
@@ -1597,14 +1543,12 @@ export function BaseResultView({
                 rows={annualRows}
                 outputId={outputId}
                 means={chartMeans}
-                bars={isAnnual ? ltBars : true}
-                showConcurrent={ltConcurrent}
+
                 annualMinimum={annualRange.lower}
                 annualMaximum={annualRange.upper}
                 annualCustomAxis={
                   annualAxis.mode !== "default" && !annualRange.invalid
                 }
-                showMeanLabel={showMeanLabel}
               />
             )}
           </div>
@@ -1633,28 +1577,6 @@ export function BaseResultView({
               风向与风能使用同期有效配对；静风频率和未配对数量详见参数记录，扇区加静风频率为100%。
             </p>
           )}
-          <div className="ww-chart-actions">
-            <a
-              className="ww-button"
-              href={`/api/v1/runs/${run.id}/tables/${outputId}.csv`}
-            >
-              下载完整数据（CSV）
-            </a>
-            <details className="ww-details">
-              <summary>更多下载</summary>
-              <div className="ww-chart-actions">
-                <button className="ww-button" onClick={exportPlots}>
-                  下载矢量图（SVG）
-                </button>
-                <button
-                  className="ww-button"
-                  onClick={() => downloadJson(run, `run_${run.id}.json`)}
-                >
-                  备份计算参数与结果（JSON）
-                </button>
-              </div>
-            </details>
-          </div>
           {means.map(
             (m) =>
               m.reason && (

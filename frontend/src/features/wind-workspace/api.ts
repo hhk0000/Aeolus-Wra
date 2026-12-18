@@ -151,19 +151,6 @@ export async function api<T>(
   return response.json() as Promise<T>;
 }
 
-export function downloadJson(data: unknown, filename: string) {
-  const url = URL.createObjectURL(
-    new Blob([JSON.stringify(data, null, 2)], {
-      type: "application/json;charset=utf-8",
-    }),
-  );
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 export function means(data?: Dataset, quantity = "speed") {
   return (
     data?.channels.filter(

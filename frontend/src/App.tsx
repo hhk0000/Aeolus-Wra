@@ -22,6 +22,11 @@ import {
 import type { GalleryTarget } from "./features/wind-workspace/ResultsWorkspace";
 import Icon from "./app/Icon";
 import { Sidebar, Topbar } from "./app/WorkspaceChrome";
+import {
+  loadReadingSettings,
+  readingKey,
+  type ReadingSettings,
+} from "./app/chartReading";
 import ProfileDialog from "./app/ProfileDialog";
 import DeleteProjectDialog from "./app/DeleteProjectDialog";
 import CreateProjectDialog from "./app/CreateProjectDialog";
@@ -152,6 +157,7 @@ function WorkspaceApp() {
   const openProfile = useCallback(() => setProfileOpen(true), []);
   const closeProfile = useCallback(() => setProfileOpen(false), []);
   const [profile, setProfile] = useState(loadProfile);
+  const [chartReading, setChartReading] = useState(loadReadingSettings);
   const [theme, setTheme] = useState<ThemeId>(loadTheme);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -211,10 +217,13 @@ function WorkspaceApp() {
   );
   const [notice, setNotice] = useState("");
   const saveProfile = useCallback(
-    (next: Profile) => {
+    (next: Profile, reading: ReadingSettings, nextTheme: ThemeId) => {
+      localStorage.setItem(readingKey, JSON.stringify(reading));
+      setChartReading(reading);
+      setTheme(nextTheme);
       setProfile(next);
       closeProfile();
-      setNotice("个人信息已保存");
+      setNotice("设置已保存");
     },
     [closeProfile],
   );
@@ -577,8 +586,6 @@ function WorkspaceApp() {
           profile,
           openProfile,
           reportType,
-          theme,
-          setTheme,
           health,
         }}
       />
@@ -741,6 +748,7 @@ function WorkspaceApp() {
                     projectId={workspaceId}
                     concurrentJobId={galleryJobId}
                     galleryTarget={galleryTarget}
+                    reading={chartReading}
                     state={workspace}
                     onChange={updateWorkspace}
                     onNotice={setNotice}
@@ -771,6 +779,7 @@ function WorkspaceApp() {
                 )}
                 {reportType && reportType !== "风资源评估" && page === 4 && (
                   <ReviewWorkspace
+                    onChange={updateWorkspace}
                     state={workspace}
                     onOpenGallery={(target) => go(2, target)}
                     onConfigure={(tab) => {
@@ -803,6 +812,8 @@ function WorkspaceApp() {
       {profileOpen && (
         <ProfileDialog
           profile={profile}
+          reading={chartReading}
+          theme={theme}
           onDismiss={closeProfile}
           onSave={saveProfile}
         />

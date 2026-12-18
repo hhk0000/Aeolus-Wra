@@ -1,5 +1,5 @@
 import { analysisKey } from "./engineeringFlow";
-import { useState, useRef, useEffect, useEffectEvent } from "react";
+import { useState } from "react";
 import { applySourceDefaults, useErrorFocus } from "./autoSetup";
 import { api, means } from "./api";
 import type { Channel, Run } from "./api";
@@ -59,22 +59,9 @@ export default function CalculationPanel({
       planSaved: false,
     }));
   }
-  const drawer = useRef<HTMLDialogElement>(null);
   const key = analysisKey(state);
   const currentKey = state.analysisKeys?.[tower.id];
   const stale = !!state.analysisRuns[tower.id] && currentKey !== key;
-  const auto = useEffectEvent(() => {
-    if (
-      (raw || qc || result) &&
-      !busy &&
-      (!state.analysisRuns[tower.id] || stale)
-    )
-      void run();
-  });
-  useEffect(() => {
-    const id = window.setTimeout(() => auto(), 0);
-    return () => window.clearTimeout(id);
-  }, []);
   async function run() {
     setError("");
     setBusy(true);
@@ -147,46 +134,15 @@ export default function CalculationPanel({
   const readyOutputs = latest
     ? OUTPUTS.filter((o) => latest.outputs[o.id]?.status === "ready")
     : [];
-  const monthlyChannels = (
-    Array.isArray(latest?.outputs["monthly"]?.summary?.channels)
-      ? latest.outputs["monthly"].summary?.channels
-      : []
-  ) as Record<string, unknown>[];
-  const matching = monthlyChannels.filter(
-    (c) => Number(c.height) === Number(tower.hubHeight),
-  );
-  const topChannel = matching.length === 1 ? matching[0] : undefined;
-  const speeds = means(qc);
-  const completeness = (latest?.outputs.completeness?.rows ?? []).filter(
-    (row) =>
-      speeds.some((c) => c.name === row.channel) &&
-      typeof row.standard_completeness_percent === "number",
-  );
-  const densityVal = latest?.outputs["density"]?.summary?.density;
-  const shearVal = latest?.outputs["shear"]?.summary?.alpha;
   return (
     <section className="ww-panel ww-calculation-panel">
       <div className="eng-line">
         <strong>
           {tower.name} · {[raw, qc, result].filter(Boolean).length} 类计算资料
         </strong>
-        <button
-          className="ww-button"
-          disabled={busy}
-          onClick={() => drawer.current?.showModal()}
-        >
-          {state.scenario === "virtual" && !config.manualDensity
-            ? "补充空气密度"
-            : "修改识别值"}
-        </button>
       </div>
-      <dialog ref={drawer} className="eng-drawer">
-        <div className="eng-line">
-          <strong>计算参数</strong>
-          <button className="ww-button" onClick={() => drawer.current?.close()}>
-            关闭
-          </button>
-        </div>{" "}
+      <details className="eng-settings eng-calculation-settings">
+        <summary>计算参数</summary>
         <div className="ww-fields ww-fields-three">
           {(
             [
@@ -398,16 +354,7 @@ export default function CalculationPanel({
             </label>
           </div>
         </details>
-        <button
-          className="ww-button primary"
-          onClick={() => {
-            drawer.current?.close();
-            void run();
-          }}
-        >
-          应用并计算
-        </button>
-      </dialog>
+      </details>
       {busy ? (
         <p role="status">正在统计当前塔数据…</p>
       ) : stale ? (
@@ -420,156 +367,34 @@ export default function CalculationPanel({
           {error}
         </p>
       )}
-      {latest && (
-        <div
-          className="ww-inline-feedback"
-          role="region"
-          aria-label="当前测风塔计算成果速览"
-        >
-          <div className="ww-inline-feedback-head">
-            <div>
-              <strong>基础统计</strong>
-              <span>
-                最近运行：{new Date(latest.created_at).toLocaleString()} ·{" "}
-                {readyOutputs.length} 组成果可用
-              </span>
-            </div>
+      <div className="eng-line">
+        {latest ? (
+          <small role="status">
+            最近计算 {new Date(latest.created_at).toLocaleString()} ·{" "}
+            {readyOutputs.length} 组成果可用
             {onOpenGallery && (
               <button
                 type="button"
                 className="ww-text-button"
-                onClick={() =>
-                  onOpenGallery({
-                    filter: "all",
-                    activeId:
-                      readyOutputs.find((o) => o.kind === "result")?.id ??
-                      readyOutputs[0]?.id,
-                  })
-                }
+                onClick={() => onOpenGallery({ filter: "all" })}
               >
-                打开图表中心 →
+                查看成果概览 →
               </button>
             )}
-          </div>
-          <div className="ww-inline-metrics">
-            <div>
-              <span>
-                代表高度平均风速
-                {topChannel?.height ? ` (${String(topChannel.height)}m)` : ""}
-              </span>
-              <strong>
-                {typeof topChannel?.mean_speed === "number"
-                  ? `${topChannel.mean_speed.toFixed(2)} m/s`
-                  : "—"}
-              </strong>
-            </div>
-            <div>
-              <span>
-                风功率密度
-                {topChannel?.height ? ` (${String(topChannel.height)}m)` : ""}
-              </span>
-              <strong>
-                {typeof topChannel?.power_density === "number"
-                  ? `${topChannel.power_density.toFixed(1)} W/m²`
-                  : "—"}
-              </strong>
-            </div>
-            <div>
-              <span>计算空气密度</span>
-              <strong>
-                {typeof densityVal === "number"
-                  ? `${densityVal.toFixed(3)} kg/m³`
-                  : "—"}
-              </strong>
-            </div>
-            {qc && (
-              <div>
-                <span>综合风切变指数 α</span>
-                <strong>
-                  {typeof shearVal === "number" ? shearVal.toFixed(4) : "—"}
-                </strong>
-              </div>
-            )}
-          </div>
-          {completeness.length > 0 && (
-            <details>
-              <summary>
-                风速有效数据完整率 ·{" "}
-                {Math.min(
-                  ...completeness.map((r) =>
-                    Number(r.standard_completeness_percent),
-                  ),
-                ).toFixed(2)}
-                % –{" "}
-                {Math.max(
-                  ...completeness.map((r) =>
-                    Number(r.standard_completeness_percent),
-                  ),
-                ).toFixed(2)}
-                %
-              </summary>
-              {completeness.map((r, i) => (
-                <div key={i} className="eng-line">
-                  <span>{String(r.channel)}</span>
-                  <strong>
-                    {Number(r.standard_completeness_percent).toFixed(2)}%
-                  </strong>
-                </div>
-              ))}
-            </details>
-          )}
-          {Array.isArray(latest.outputs.turbulence?.summary?.channels) && (
-            <div className="eng-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>实测风速通道</th>
-                    <th>有效样本</th>
-                    <th>平均湍流强度</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(
-                    latest.outputs.turbulence.summary.channels as Record<
-                      string,
-                      unknown
-                    >[]
-                  ).map((r, i) => (
-                    <tr key={i}>
-                      <td>{String(r.channel)}</td>
-                      <td>{String(r.count ?? "—")}</td>
-                      <td>
-                        {typeof r.mean_ti === "number"
-                          ? r.mean_ti.toFixed(3)
-                          : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {Object.values(latest.outputs)
-            .filter((o) => o.status === "unavailable")
-            .map((o) => (
-              <p key={o.title}>
-                {o.title} · {o.reason || "待补资料"}
-              </p>
-            ))}
-        </div>
-      )}
-      <div className="eng-line">
-        <small>
-          {latest
-            ? "详细图表可在图表中心查阅。"
-            : "计算仅使用当前塔已解析的文件。"}
-        </small>
+          </small>
+        ) : (
+          <small></small>
+        )}
         <button
-          className="ww-button"
+          className="ww-button primary"
           disabled={busy || (!raw && !qc && !result)}
           onClick={() => void run()}
         >
-          {busy ? "正在计算…" : latest ? "重新计算" : "开始计算"}
+          {busy
+            ? "正在计算…"
+            : state.analysisRuns[tower.id]
+              ? "重新计算"
+              : "开始计算"}
         </button>
       </div>
     </section>

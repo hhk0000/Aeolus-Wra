@@ -47,7 +47,6 @@ export function engineeringGroups(state: WorkspaceState) {
           ? [step("concurrent", virtual ? "多点同期对比" : "多塔同期对比")]
           : []),
         step("period", "代表年分析"),
-        step("analysis", virtual ? "虚拟点统计" : "资源统计"),
       ],
     },
     {
@@ -60,7 +59,6 @@ export function engineeringGroups(state: WorkspaceState) {
       title: "轮毂风况",
       steps: [step("hub", "轮毂风况"), step("extreme", "极限风速")],
     },
-    { title: "成果复核", steps: [step("delivery", "第二章复核")] },
   ];
 }
 export function processedMode(state: WorkspaceState) {

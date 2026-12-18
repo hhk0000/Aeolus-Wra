@@ -5,6 +5,10 @@ import type { GalleryTarget } from "./ResultsWorkspace";
 import { OUTPUTS } from "./model";
 import type { WorkspaceState, WorkspaceTab } from "./model";
 import "./workspace.css";
+import "./engineering.css";
+import EngineeringResults from "./EngineeringResults";
+import { activateTower } from "./autoSetup";
+import type { WorkspaceViewProps } from "./model";
 
 export function StandardsLibrary() {
   const [registry, setRegistry] = useState<Registry | null>(null);
@@ -106,12 +110,14 @@ export function StandardsLibrary() {
 
 export function ReviewWorkspace({
   state,
+  onChange,
   onConfigure,
   onOpenGallery,
 }: {
   state: WorkspaceState;
-  onConfigure?: (tab: WorkspaceTab) => void;
-  onOpenGallery?: (target?: GalleryTarget) => void;
+  onChange: WorkspaceViewProps["onChange"];
+  onConfigure: (tab: WorkspaceTab) => void;
+  onOpenGallery: (target?: GalleryTarget) => void;
 }) {
   const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "ready">(
     "all",
@@ -144,6 +150,32 @@ export function ReviewWorkspace({
         </div>
         <span className="ww-quiet-tag">{runs.length}次运行快照</span>
       </div>
+      {state.towers.length > 1 && (
+        <label className="ww-active-tower">
+          复核对象
+          <select
+            value={state.activeTowerId}
+            onChange={(e) => {
+              const id = e.target.value;
+              onChange((prev) => activateTower(prev, id));
+            }}
+          >
+            {state.towers.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name || t.id}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {state.towers.some((t) => t.id === state.activeTowerId) && (
+        <EngineeringResults
+          review
+          state={state}
+          go={onConfigure}
+          onOpenGallery={onOpenGallery}
+        />
+      )}
       <div className="ww-review-summary">
         <article>
           <strong>{state.files.filter((f) => f.dataset).length}</strong>

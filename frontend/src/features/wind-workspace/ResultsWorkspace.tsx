@@ -1,5 +1,11 @@
 import type { CSSProperties } from "react";
 import { useEffect, useRef, useState } from "react";
+import {
+  loadReadingSettings,
+  readingDefault,
+  type ReadingSettings,
+} from "../../app/chartReading";
+import { weibullMethods, type WeibullMethod } from "./weibullMethods";
 import { activateTower } from "./autoSetup";
 import { OUTPUTS, SOURCE_TYPES, outputStatus } from "./model";
 import type {
@@ -9,37 +15,15 @@ import type {
   WorkspaceTab,
   WorkspaceViewProps,
 } from "./model";
+import { CartesianPlot, WindProfilePlot } from "./BaseResultView";
+import { RoseChart } from "./RoseChart";
 import { ResultView } from "./ResultView";
 import WorkspaceReportExport from "./WorkspaceReportExport";
 import { ChartTextScale } from "./chartText";
-import { api } from "./api";
+import { api, type Run, type RunOutput } from "./api";
 import { ConcurrentCharts } from "./ConcurrentCharts";
 import type { ConcurrentComparison } from "./ConcurrentCharts";
 import "./workspace.css";
-
-const readingKey = "aeolus.chartReading";
-const readingDefault = { chart: 100, axis: 125, table: 110 };
-type ReadingSettings = typeof readingDefault;
-const readingControls = [
-  ["chart", "图幅", 60, 160],
-  ["axis", "坐标轴与图内字号", 75, 220],
-  ["table", "表格字号", 80, 175],
-] as const;
-
-function loadReadingSettings(): ReadingSettings {
-  const settings = { ...readingDefault };
-  try {
-    const saved = JSON.parse(localStorage.getItem(readingKey) ?? "{}");
-    for (const [key, , min, max] of readingControls) {
-      const value = saved?.[key];
-      if (typeof value === "number" && Number.isFinite(value))
-        settings[key] = Math.min(max, Math.max(min, value));
-    }
-  } catch {
-    return settings;
-  }
-  return settings;
-}
 
 export type GalleryFilter = SourceKind | "all" | "correlation" | "concurrent";
 export type GalleryTarget = {
@@ -53,6 +37,7 @@ interface ResultsProps extends WorkspaceViewProps {
   projectId?: number;
   concurrentJobId?: string;
   galleryTarget?: GalleryTarget;
+  reading?: ReadingSettings;
 }
 const gallerySelection = new Map<
   number,
@@ -127,6 +112,359 @@ function ConcurrentGalleryResult({ job }: { job: ConcurrentJob }) {
   );
 }
 
+function referenceWindYear(output?: RunOutput) {
+  const windows = (
+    Array.isArray(output?.summary?.means) ? output.summary.means : []
+  ) as { years: number; mean_speed: number | null }[];
+  const baseline = windows.find(
+    (window) =>
+      typeof window?.mean_speed === "number" &&
+      Number.isFinite(window.mean_speed) &&
+      window.mean_speed > 0,
+  );
+  const concurrent = output?.rows?.find((row) => row.concurrent === true);
+  if (
+    typeof baseline?.mean_speed !== "number" ||
+    concurrent?.complete !== true ||
+    typeof concurrent.mean_speed !== "number" ||
+    !Number.isFinite(concurrent.mean_speed)
+  )
+    return { baseline, windYear: undefined };
+  const ratio = concurrent.mean_speed / baseline.mean_speed;
+  const category =
+    concurrent.mean_speed > baseline.mean_speed * 1.02
+      ? "大风年"
+      : concurrent.mean_speed < baseline.mean_speed * 0.98
+        ? "小风年"
+        : "平风年";
+  const deviation = (ratio - 1) * 100;
+  return {
+    baseline,
+    windYear: `${category} (${deviation >= 0 ? "+" : ""}${deviation.toFixed(1)}%)`,
+  };
+}
+
+function GalleryOverview({
+  run,
+  referenceRun,
+  hubHeight,
+  densityMinimum,
+  roseStyle,
+  onSelect,
+}: {
+  run?: Run;
+  referenceRun?: Run;
+  hubHeight: string;
+  densityMinimum: number;
+  roseStyle: ReadingSettings["roseStyle"];
+  onSelect: (id: string) => void;
+}) {
+  const referenceOutput = referenceRun?.outputs["reference-years"];
+  const { baseline, windYear } = referenceWindYear(referenceOutput);
+  const referenceRows =
+    referenceOutput?.status === "ready"
+      ? (referenceOutput.rows ?? []).slice(-(baseline?.years || Infinity))
+      : [];
+  if (!run && !referenceRows.some((row) => Number.isFinite(row.mean_speed)))
+    return (
+      <div className="ww-simple-empty">
+        <h3>当前测风塔暂无资源统计成果</h3>
+      </div>
+    );
+  const monthly = run?.outputs.monthly?.summary?.channels;
+  const channels = Array.isArray(monthly)
+    ? (monthly as Record<string, unknown>[])
+    : [];
+  const matching = channels.filter(
+    (channel) => Number(channel.height) === Number(hubHeight),
+  );
+  const representative = matching.length === 1 ? matching[0] : undefined;
+  const height = representative ? `（${String(representative.height)} m）` : "";
+  const metrics = [
+    {
+      label: `代表高度平均风速${height}`,
+      value: representative?.mean_speed,
+      digits: 2,
+      unit: " m/s",
+    },
+    {
+      label: `风功率密度${height}`,
+      value: representative?.power_density,
+      digits: 1,
+      unit: " W/m²",
+    },
+    {
+      label: "计算空气密度",
+      value: run?.outputs.density?.summary?.density,
+      digits: 3,
+      unit: " kg/m³",
+    },
+    {
+      label: "综合风切变指数 α",
+      value: run?.outputs.shear?.summary?.alpha,
+      digits: 4,
+      unit: "",
+    },
+  ];
+  const { start, end } = run?.config ?? {};
+  const rowsFor = (id: string) =>
+    run?.outputs[id]?.status === "ready" ? (run?.outputs[id].rows ?? []) : [];
+  const isRepresentative = (row: Record<string, unknown>) =>
+    representative &&
+    row.height === representative.height &&
+    row.channel === representative.channel;
+  const monthlyRows = rowsFor("monthly").filter(isRepresentative);
+  const densityRows = rowsFor("density").filter((row) =>
+    /^(?:[1-9]|1[0-2])$/.test(String(row.period)),
+  );
+  const densityValues = densityRows.flatMap(({ density }) =>
+    typeof density === "number" && Number.isFinite(density) ? [density] : [],
+  );
+  const densityMean =
+    densityValues.length > 0
+      ? densityValues.reduce((sum, value) => sum + value, 0) /
+        densityValues.length
+      : undefined;
+  const densityStart = Math.min(densityMinimum, Math.min(...densityValues));
+  const weibullRows = rowsFor("weibull").filter(isRepresentative);
+  const roseRows = rowsFor("annual-rose");
+  const roseLayer =
+    roseRows.find(
+      (row) => isRepresentative(row) && Number.isFinite(row.frequency),
+    ) ??
+    roseRows.find(
+      (row) =>
+        representative &&
+        row.height === representative.height &&
+        typeof row.channel === "string" &&
+        row.channel.startsWith(`${String(representative.channel)} / WD-`) &&
+        Number.isFinite(row.frequency),
+    );
+  const rosePreview = roseRows.filter(
+    (row) =>
+      roseLayer &&
+      row.channel === roseLayer.channel &&
+      row.height === roseLayer.height &&
+      row.direction_height === roseLayer.direction_height &&
+      row.direction_channel === roseLayer.direction_channel &&
+      Number.isFinite(row.frequency),
+  );
+  const shear = run?.outputs.shear;
+  const shearProfile = shear?.summary?.profile;
+  const turbulenceRows = rowsFor("turbulence").filter(
+    (row) =>
+      row.sufficient_samples !== false &&
+      (Number.isFinite(row.mean) ||
+        Number.isFinite(row.characteristic) ||
+        Number.isFinite(row.representative)),
+  );
+  const tiLayer = turbulenceRows.reduce<
+    (typeof turbulenceRows)[number] | undefined
+  >(
+    (highest, row) =>
+      !highest || Number(row.height) > Number(highest.height) ? row : highest,
+    undefined,
+  );
+  const tiPreview = turbulenceRows.filter(
+    (row) =>
+      tiLayer &&
+      row.channel === tiLayer.channel &&
+      row.height === tiLayer.height,
+  );
+  const tiNote = [15, 10].map((speed) => {
+    const value = tiPreview.find(
+      (row) => Number(row.bin) === speed,
+    )?.representative;
+    return `${speed} m/s 代表 TI ${typeof value === "number" && Number.isFinite(value) ? value.toFixed(3) : "—"}`;
+  });
+  const weibullChannels = run?.outputs.weibull?.summary?.channels;
+  const weibullFit =
+    Array.isArray(weibullChannels) && representative
+      ? (weibullChannels as Record<string, unknown>[]).find(
+          (channel) => channel.channel === representative.channel,
+        )
+      : undefined;
+  const method = String(run?.config.weibull_method ?? "mle");
+  const methodLabel = Object.hasOwn(weibullMethods, method)
+    ? weibullMethods[method as WeibullMethod].replace("（默认）", "")
+    : method;
+  const previews = [
+    {
+      id: "reference-years",
+      title: "中尺度长期风速变化",
+      note: windYear
+        ? `同期风年：${windYear}`
+        : baseline
+          ? "同期资料不足，无法判定风年。"
+          : "没有完整的中尺度多年窗口，无法绘制均值线或判定风年。",
+      plot: referenceRows.some((row) => Number.isFinite(row.mean_speed)) && (
+        <CartesianPlot
+          rows={referenceRows}
+          outputId="reference-years"
+          means={baseline ? [baseline] : []}
+        />
+      ),
+    },
+    {
+      id: "density",
+      title: "空气密度月变化",
+      note:
+        densityMean === undefined
+          ? undefined
+          : `月均密度平均值 ${densityMean.toFixed(3)} kg/m³`,
+      plot: densityMean !== undefined && (
+        <CartesianPlot
+          rows={densityRows}
+          outputId="density"
+          bars={false}
+          densityMinimum={densityStart}
+          densityMean={densityMean}
+        />
+      ),
+    },
+    {
+      id: "turbulence",
+      title:
+        tiLayer && Number.isFinite(tiLayer.height)
+          ? `湍流强度（${String(tiLayer.height)} m 实测）`
+          : "湍流强度",
+      note: tiNote,
+      plot: tiPreview.length > 0 && (
+        <CartesianPlot rows={tiPreview} outputId="turbulence" bars={false} />
+      ),
+    },
+    {
+      id: "shear",
+      title: "风切变与综合风廓线",
+      note:
+        typeof shear?.summary?.alpha === "number"
+          ? `幂律拟合 · α = ${shear.summary.alpha.toFixed(4)}${typeof shear.summary.r_squared === "number" ? ` · R² = ${shear.summary.r_squared.toFixed(4)}` : ""}`
+          : undefined,
+      plot: shear?.status === "ready" &&
+        Array.isArray(shearProfile) &&
+        shearProfile.length > 0 &&
+        Number.isFinite(shear.summary?.alpha) &&
+        Number.isFinite(shear.summary?.intercept) && (
+          <WindProfilePlot summary={shear.summary} />
+        ),
+    },
+    {
+      id: "monthly",
+      title: `风速与风功率密度月变化${height}`,
+      plot: monthlyRows.some(
+        (row) =>
+          Number.isFinite(row.mean_speed) || Number.isFinite(row.power_density),
+      ) && <CartesianPlot rows={monthlyRows} outputId="monthly" bars={false} />,
+    },
+    {
+      id: "weibull",
+      title: `威布尔风速分布${height}`,
+      note:
+        weibullFit &&
+        typeof weibullFit.c === "number" &&
+        typeof weibullFit.k === "number"
+          ? `A = ${weibullFit.c.toFixed(3)} m/s · k = ${weibullFit.k.toFixed(3)} · ${methodLabel}`
+          : undefined,
+      plot: weibullRows.some((row) =>
+        Number.isFinite(row.fitted_frequency),
+      ) && <CartesianPlot rows={weibullRows} outputId="weibull" />,
+    },
+    {
+      id: "annual-rose",
+      title: "全年风向玫瑰",
+      plot: roseLayer && rosePreview.length > 0 && (
+        <RoseChart
+          rows={rosePreview}
+          rose={roseStyle}
+          title={`同期风速 ${String(roseLayer.height)} m · 风向 ${String(roseLayer.direction_height ?? "—")} m`}
+        />
+      ),
+    },
+  ].filter(({ plot }) => Boolean(plot));
+  return (
+    <div className="ww-gallery-overview">
+      <div className="ww-section-heading">
+        <div>
+          <h2>基础统计</h2>
+          {typeof start === "string" && typeof end === "string" && (
+            <p>
+              代表年 {start.replace("T", " ")} 至 {end.replace("T", " ")}
+            </p>
+          )}
+        </div>
+      </div>
+      {run && (
+        <div className="ww-inline-metrics">
+          {metrics.map(({ label, value, digits, unit }) => (
+            <div key={label}>
+              <span>{label}</span>
+              <strong>
+                {typeof value === "number" ? value.toFixed(digits) + unit : "—"}
+              </strong>
+            </div>
+          ))}
+        </div>
+      )}
+      {previews.length > 0 && (
+        <div className="ww-overview-previews">
+          {previews.map(({ id, title, plot, note }) => (
+            <section key={id}>
+              <div className="ww-overview-card-heading">
+                <h3>{title}</h3>
+                {note && (
+                  <strong className="ww-overview-plot-note">
+                    {Array.isArray(note)
+                      ? note.map((line) => (
+                          <span className="ww-overview-note-line" key={line}>
+                            {line}
+                          </span>
+                        ))
+                      : note}
+                  </strong>
+                )}
+              </div>
+              <div className="ww-overview-plot">{plot}</div>
+              <button
+                type="button"
+                className="ww-text-button"
+                onClick={() => onSelect(id)}
+              >
+                查看完整图表 →
+              </button>
+            </section>
+          ))}
+        </div>
+      )}
+      <div className="ww-overview-detail-links">
+        {[
+          "completeness",
+          "monthly",
+          "annual-rose",
+          "weibull",
+          "density",
+          "shear",
+          "turbulence",
+        ]
+          .filter(
+            (id) =>
+              run?.outputs[id]?.status === "ready" &&
+              !previews.some((preview) => preview.id === id),
+          )
+          .map((id) => (
+            <button
+              key={id}
+              type="button"
+              className="ww-button"
+              onClick={() => onSelect(id)}
+            >
+              {OUTPUTS.find((output) => output.id === id)?.title} →
+            </button>
+          ))}
+      </div>
+    </div>
+  );
+}
+
 export function ResultsWorkspace({
   state,
   onChange,
@@ -134,6 +472,7 @@ export function ResultsWorkspace({
   projectId,
   concurrentJobId,
   galleryTarget,
+  reading = readingDefault,
 }: ResultsProps) {
   const requested = state.concurrentJobs?.find(
     (job) => job.id === concurrentJobId,
@@ -159,14 +498,6 @@ export function ResultsWorkspace({
     if (projectId !== undefined)
       gallerySelection.set(projectId, { filter, activeId, pairIndex });
   }, [projectId, filter, activeId, pairIndex]);
-  const [reading, setReading] = useState(loadReadingSettings);
-  useEffect(() => {
-    try {
-      localStorage.setItem(readingKey, JSON.stringify(reading));
-    } catch {
-      // Reading controls still apply for this visit.
-    }
-  }, [reading]);
   const styles = {
     "--ww-plot-scale": reading.chart / 100,
     "--ww-table-scale": reading.table / 100,
@@ -179,7 +510,8 @@ export function ResultsWorkspace({
       state.longTermRuns[state.activeTowerId]?.outputs[o.id]?.status ===
         "ready",
   );
-  const views: OutputSpec[] = [...selected];
+  const groups = selected;
+  const views: OutputSpec[] = [...groups];
   const monthlyRoseIndex = views.findIndex(
     (item) => item.id === "monthly-rose",
   );
@@ -191,7 +523,13 @@ export function ResultsWorkspace({
     required: [],
     form: "待接入",
   });
-  const filtered = views.flatMap<OutputSpec>((o) => {
+  const overviewViews = [
+    ...views.filter((item) => item.kind === "reference"),
+    ...views.filter((item) => item.kind !== "reference"),
+  ];
+  const filtered = (
+    filter === "all" ? overviewViews : views
+  ).flatMap<OutputSpec>((o) => {
     if (o.id === "completeness" && filter === "raw")
       return [
         {
@@ -243,25 +581,50 @@ export function ResultsWorkspace({
         top: panel.getBoundingClientRect().top - navigationBottom - 12,
       });
   }
-  const active = filtered.find((o) => o.id === activeId) ?? filtered[0];
+  const selectedOutput = filtered.find((o) => o.id === activeId);
+  const overview = filter === "all" && !selectedOutput;
+  const active = selectedOutput ?? (overview ? undefined : filtered[0]);
   const tower = state.towers.find((t) => t.id === state.activeTowerId)!;
   const run =
     active?.kind === "reference"
       ? state.longTermRuns[tower.id]
       : state.analysisRuns[tower.id];
-  const outputMap = {
-    ...(state.analysisRuns[tower.id]?.outputs ?? {}),
-    ...(state.longTermRuns[tower.id]?.outputs ?? {}),
-  };
-  const computed = selected.filter(
-    (o) => outputMap[o.id]?.status === "ready",
-  ).length;
   const output = active && run?.outputs[active.id];
-  const job =
-    state.correlationJobs.find((j) => j.id === activeId) ??
-    state.correlationJobs[0];
-  const pairRun =
-    job?.runs?.[Math.min(pairIndex, (job?.runs?.length ?? 1) - 1)];
+  const correlationJobs = state.correlationJobs.filter((job) => {
+    const source = state.files.find((file) => file.id === job.leftFileId);
+    return !source || source.towerId === tower.id;
+  });
+  const heightChoices = new Map<
+    string,
+    { job: (typeof correlationJobs)[number]; index: number }[]
+  >();
+  for (const entry of correlationJobs) {
+    entry.pairs.forEach(([y, x], index) => {
+      const label = `Y ${y} m / X ${x} m`;
+      const choices = heightChoices.get(label) ?? [];
+      choices.push({ job: entry, index });
+      heightChoices.set(label, choices);
+    });
+  }
+  const selectedHeight =
+    [...heightChoices].find(([, choices]) =>
+      choices.some(
+        (choice) => choice.job.id === activeId && choice.index === pairIndex,
+      ),
+    ) ?? [...heightChoices][0];
+  const selectedRun =
+    selectedHeight?.[1].find(
+      (choice) => choice.job.id === activeId && choice.index === pairIndex,
+    ) ?? selectedHeight?.[1].at(-1);
+  const job = selectedRun?.job;
+  const pairRun = selectedRun && job?.runs?.[selectedRun.index];
+  const direction = state.files
+    .find((file) => file.id === job?.directionFileId)
+    ?.dataset?.channels.find(
+      (channel) =>
+        channel.id ===
+        (pairRun?.config.direction_channel ?? job?.directionChannelId),
+    );
   const concurrentJobs = state.concurrentJobs ?? [];
   const concurrentJob =
     concurrentJobs.find((entry) => entry.id === activeId) ??
@@ -326,43 +689,19 @@ export function ResultsWorkspace({
     filter === "concurrent"
       ? concurrentJobs.length
       : filter === "correlation"
-        ? state.correlationJobs.length
+        ? heightChoices.size
         : filtered.length;
   return (
     <div className="ww-results ww-page-enter" ref={gallery} style={styles}>
-      <section className="ww-results-hero">
-        <div className="ww-results-hero-copy">
-          <h2>风资源计算成果</h2>
-          <p>图、表与运行快照引用同一组数据与参数；修改配置后请重新计算。</p>
-        </div>
-        <div className="ww-results-hero-stats">
-          <div>
-            <strong>{tower.name}</strong>
-            <span>当前测风塔</span>
-          </div>
-          <div>
-            <strong>
-              {computed}
-              <i>/{selected.length}</i>
-            </strong>
-            <span>成果可用</span>
-          </div>
-          <div>
-            <strong>
-              {state.analysisRuns[tower.id]?.config.aggregation === "hourly"
-                ? "历史 1 h"
-                : "10 min"}
-            </strong>
-            <span>统计步长</span>
-          </div>
-        </div>
-      </section>
       <div className="ww-gallery-filter" ref={filterBar}>
         <div role="group" aria-label="图表来源筛选">
           {(
             [
-              ["all", "全部"],
-              ...SOURCE_TYPES.map((s) => [s.id, s.shortLabel]),
+              ["all", "成果概览"],
+              ...(["reference", "raw", "qc", "result"] as const).map((kind) => [
+                kind,
+                SOURCE_TYPES.find((source) => source.id === kind)!.shortLabel,
+              ]),
               ["correlation", "相关性"],
               ["concurrent", "同期对比"],
             ] as [typeof filter, string][]
@@ -383,35 +722,9 @@ export function ResultsWorkspace({
           ))}
         </div>
         <div className="ww-gallery-tools">
-          <span className="ww-gallery-count">共 {groupCount} 组</span>
-          <details className="ww-reading-settings">
-            <summary>图幅与字号</summary>
-            <div className="ww-reading-drawer">
-              {readingControls.map(([key, label, min, max]) => (
-                <label key={key}>
-                  <span>{label}</span>
-                  <output>{reading[key]}%</output>
-                  <input
-                    aria-label={label}
-                    type="range"
-                    min={min}
-                    max={max}
-                    step="1"
-                    value={reading[key]}
-                    onChange={(event) =>
-                      setReading({
-                        ...reading,
-                        [key]: Number(event.target.value),
-                      })
-                    }
-                  />
-                </label>
-              ))}
-              <button type="button" onClick={() => setReading(readingDefault)}>
-                恢复默认
-              </button>
-            </div>
-          </details>
+          {filter !== "all" && (
+            <span className="ww-gallery-count">共 {groupCount} 组</span>
+          )}
           <label>
             测风塔
             <select
@@ -439,7 +752,7 @@ export function ResultsWorkspace({
                     ? "concurrent"
                     : filter === "reference" || active?.kind === "reference"
                       ? "long-term"
-                      : "analysis",
+                      : "period",
               )
             }
           >
@@ -447,69 +760,129 @@ export function ResultsWorkspace({
           </button>
         </div>
       </div>
-      <div className="ww-gallery-layout">
-        <aside className="ww-chart-list">
-          {filter === "concurrent"
-            ? concurrentJobs.map((entry, i) => (
+      <div
+        className={
+          filter === "correlation" && !job
+            ? "ww-gallery-layout ww-gallery-single"
+            : "ww-gallery-layout"
+        }
+      >
+        {filter === "correlation" && job && (
+          <nav className="ww-chart-list" aria-label="相关性运行记录">
+            {[...heightChoices].flatMap(([label, choices]) =>
+              choices.map((choice, i) => (
                 <button
-                  key={entry.id}
-                  className={concurrentJob?.id === entry.id ? "active" : ""}
+                  key={`${choice.job.id}-${choice.index}`}
+                  type="button"
+                  className={selectedRun === choice ? "active" : ""}
+                  aria-current={selectedRun === choice ? "true" : undefined}
                   onClick={() => {
-                    setActiveId(entry.id);
+                    setActiveId(choice.job.id);
+                    setPairIndex(choice.index);
                     showStage();
                   }}
                 >
                   <span>
-                    <strong>{entry.title || `同期分析 ${i + 1}`}</strong>
+                    <strong>
+                      {label}
+                      {choices.length > 1 ? ` · 运行 ${i + 1}` : ""}
+                    </strong>
                     <small>
-                      {entry.start.slice(0, 10)} → {entry.end.slice(0, 10)}
+                      {choice.job.runs?.[choice.index]?.created_at
+                        ? new Date(
+                            choice.job.runs[choice.index].created_at,
+                          ).toLocaleString()
+                        : choice.job.start.slice(0, 10)}{" "}
+                      ·{" "}
+                      {choice.job.sectors === 1
+                        ? "全风向"
+                        : `${choice.job.sectors} 扇区`}
                     </small>
                   </span>
                 </button>
-              ))
-            : filter === "correlation"
-              ? state.correlationJobs.map((j, i) => (
+              )),
+            )}
+            <details className="ww-correlation-history">
+              <summary>当前运行详情</summary>
+              <p>{job.title}</p>
+              <p>{job.sourceLabels.join(" ↔ ")}</p>
+            </details>
+            <div className="ww-concurrent-task-actions">
+              <button type="button" onClick={() => editTask("rename")}>
+                编辑标题
+              </button>
+              <button type="button" onClick={() => editTask("delete")}>
+                删除任务
+              </button>
+            </div>
+          </nav>
+        )}
+        {filter !== "correlation" && (
+          <nav className="ww-chart-list" aria-label="图表目录">
+            {filter === "all" && (
+              <button
+                type="button"
+                className={overview ? "active" : ""}
+                aria-current={overview ? "true" : undefined}
+                onClick={() => {
+                  setActiveId("");
+                  showStage();
+                }}
+              >
+                <span
+                  className="ww-mini-source ww-overview-directory-marker"
+                  aria-hidden="true"
+                />
+                <span>
+                  <strong>基础统计</strong>
+                </span>
+              </button>
+            )}
+            {filter === "concurrent"
+              ? concurrentJobs.map((entry, index) => (
                   <button
-                    key={j.id}
-                    className={job?.id === j.id ? "active" : ""}
+                    type="button"
+                    key={entry.id}
+                    className={concurrentJob?.id === entry.id ? "active" : ""}
+                    aria-current={
+                      concurrentJob?.id === entry.id ? "true" : undefined
+                    }
                     onClick={() => {
-                      setActiveId(j.id);
-                      setPairIndex(0);
+                      setActiveId(entry.id);
                       showStage();
                     }}
                   >
                     <span>
-                      <strong>{j.title || `相关性任务 ${i + 1}`}</strong>
+                      <strong>{entry.title || `同期分析 ${index + 1}`}</strong>
                       <small>
-                        {j.pairs.length}组高度对 · {j.sectors}扇区
+                        {entry.start.slice(0, 10)} 至 {entry.end.slice(0, 10)}
                       </small>
                     </span>
                   </button>
                 ))
-              : filtered.map((o) => (
+              : filtered.map((item) => (
                   <button
-                    key={o.id}
-                    className={active?.id === o.id ? "active" : ""}
+                    type="button"
+                    key={item.id}
+                    className={active?.id === item.id ? "active" : ""}
+                    aria-current={active?.id === item.id ? "true" : undefined}
                     onClick={() => {
-                      setActiveId(o.id);
+                      setActiveId(item.id);
                       showStage();
                     }}
                   >
-                    <span className={`ww-mini-source ${o.kind}`} />
+                    <span className={`ww-mini-source ${item.kind}`} />
                     <span>
-                      <strong>{o.title}</strong>
-                      <small>{o.form}</small>
+                      <strong>{item.title}</strong>
+                      <small>{item.form}</small>
                     </span>
-                    <span className="ww-chevron">›</span>
+                    <span className="ww-chevron" aria-hidden="true">
+                      ›
+                    </span>
                   </button>
                 ))}
-          {(filter === "concurrent" || filter === "correlation") &&
-            currentTask && (
-              <div
-                className="ww-concurrent-task-actions"
-                aria-label={`管理当前${taskLabel}任务`}
-                role="group"
-              >
+            {filter === "concurrent" && concurrentJob && (
+              <div className="ww-concurrent-task-actions">
                 <button type="button" onClick={() => editTask("rename")}>
                   编辑标题
                 </button>
@@ -518,7 +891,8 @@ export function ResultsWorkspace({
                 </button>
               </div>
             )}
-        </aside>
+          </nav>
+        )}
         <ChartTextScale.Provider value={reading.axis / 100}>
           <section
             className="ww-panel ww-chart-stage"
@@ -545,28 +919,36 @@ export function ResultsWorkspace({
             ) : filter === "correlation" ? (
               job ? (
                 <>
-                  <div className="ww-section-heading">
-                    <div>
-                      <h2>{job.title || "同期相关性散点图组"}</h2>
-                      <p>{job.sourceLabels.join(" ↔ ")}</p>
-                    </div>
-                  </div>
                   <div className="ww-correlation-caption">
                     <label>
-                      高度对（Y ↔ X）
+                      高度对
                       <select
-                        value={Math.min(pairIndex, job.pairs.length - 1)}
-                        onChange={(e) => setPairIndex(Number(e.target.value))}
+                        value={selectedHeight?.[0]}
+                        onChange={(event) => {
+                          const choice = heightChoices
+                            .get(event.target.value)
+                            ?.at(-1);
+                          if (choice) {
+                            setActiveId(choice.job.id);
+                            setPairIndex(choice.index);
+                          }
+                        }}
                       >
-                        {job.pairs.map(([a, b], i) => (
-                          <option key={i} value={i}>
-                            {a}m ↔ {b}m
+                        {[...heightChoices.keys()].map((label) => (
+                          <option key={label} value={label}>
+                            {label}
                           </option>
                         ))}
                       </select>
                     </label>
                     <span>
-                      {job.start} → {job.end}（终点不含）
+                      {job.start.replace("T", " ")} 至{" "}
+                      {job.end.replace("T", " ")}（终点不含）
+                    </span>
+                    <span>
+                      {job.sectors === 1
+                        ? "全风向"
+                        : `${job.sectors} 扇区 · 风向 ${direction ? `${direction.height} m · ${direction.name}` : job.directionHeight ? `${job.directionHeight} m` : "见运行记录"}`}
                     </span>
                   </div>
                   {pairRun ? (
@@ -599,20 +981,25 @@ export function ResultsWorkspace({
                   </button>
                 </div>
               )
+            ) : overview ? (
+              <GalleryOverview
+                run={state.analysisRuns[tower.id]}
+                referenceRun={state.longTermRuns[tower.id]}
+                hubHeight={tower.hubHeight}
+                densityMinimum={reading.densityMinimum}
+                roseStyle={reading.roseStyle}
+                onSelect={(id) => {
+                  const spec = OUTPUTS.find((item) => item.id === id);
+                  setFilter(spec?.kind ?? "all");
+                  setActiveId(id);
+                  showStage();
+                }}
+              />
             ) : active ? (
               <>
                 <div className="ww-section-heading">
                   <div>
-                    <span className={`ww-source-chip ${active.kind}`}>
-                      {
-                        SOURCE_TYPES.find((s) => s.id === active.kind)!
-                          .shortLabel
-                      }
-                    </span>
                     <h2>{active.title}</h2>
-                    <p>
-                      {tower.name} · {active.description}
-                    </p>
                   </div>
                 </div>
                 {run?.warnings?.map((warning, i) => (
@@ -632,6 +1019,19 @@ export function ResultsWorkspace({
                     run={run}
                     towerName={tower.name}
                     qcCompletenessOnly={filter === "qc"}
+                    roseStyle={reading.roseStyle}
+                    completenessChannels={
+                      active.id === "completeness" ||
+                      active.id === "raw-records"
+                        ? state.files.flatMap((file) =>
+                            file.dataset &&
+                            (file.dataset.id === run.config.raw_id ||
+                              file.dataset.id === run.config.qc_id)
+                              ? file.dataset.channels
+                              : [],
+                          )
+                        : undefined
+                    }
                   />
                 ) : (
                   <div className="ww-simple-empty">
@@ -642,9 +1042,7 @@ export function ResultsWorkspace({
                       className="ww-button"
                       onClick={() =>
                         onConfigure(
-                          active.kind === "reference"
-                            ? "long-term"
-                            : "analysis",
+                          active.kind === "reference" ? "long-term" : "period",
                         )
                       }
                     >
@@ -762,31 +1160,7 @@ export function ReportOutline({
       .sort(
         (a, b) => Number(b.height ?? 0) - Number(a.height ?? 0),
       )[0]?.representative;
-    const annual = ltRun?.outputs["reference-years"];
-    const ltRows = (annual?.rows ?? []) as Record<string, unknown>[];
-    const concurrentRow = ltRows.find((r) => r.concurrent === true);
-    const windowMeans = (
-      Array.isArray(annual?.summary?.means) ? annual.summary?.means : []
-    ) as { years: number; mean_speed: number | null }[];
-    const baseWin = windowMeans.find(
-      (m) => typeof m.mean_speed === "number" && m.mean_speed > 0,
-    );
-    const deviation =
-      typeof concurrentRow?.mean_speed === "number" &&
-      concurrentRow.complete === true &&
-      typeof baseWin?.mean_speed === "number"
-        ? ((concurrentRow.mean_speed - baseWin.mean_speed) /
-            baseWin.mean_speed) *
-          100
-        : undefined;
-    const windYear =
-      deviation === undefined
-        ? "—"
-        : Math.abs(deviation) <= 2
-          ? `平风年 (${deviation >= 0 ? "+" : ""}${deviation.toFixed(1)}%)`
-          : deviation > 2
-            ? `大风年 (+${deviation.toFixed(1)}%)`
-            : `小风年 (${deviation.toFixed(1)}%)`;
+    const { windYear } = referenceWindYear(ltRun?.outputs["reference-years"]);
     return {
       hasRun: Boolean(run || ltRun),
       height: topChannel?.height
@@ -806,7 +1180,7 @@ export function ReportOutline({
         typeof density === "number" ? `${density.toFixed(3)} kg/m³` : "—",
       alpha: typeof alpha === "number" ? alpha.toFixed(4) : "—",
       ti15: typeof ti15 === "number" ? ti15.toFixed(3) : "—",
-      windYear,
+      windYear: windYear ?? "—",
     };
   }
   const activeTower = state.towers.find((t) => t.id === state.activeTowerId)!;
@@ -940,11 +1314,13 @@ export function ReportOutline({
                 </table>
               </div>
             </div>
-            <WorkspaceReportExport
-              key={state.activeTowerId}
-              state={state}
-              projectName={projectName}
-            />
+            <ChartTextScale.Provider value={loadReadingSettings().axis / 100}>
+              <WorkspaceReportExport
+                key={state.activeTowerId}
+                state={state}
+                projectName={projectName}
+              />
+            </ChartTextScale.Provider>
             {(!state.analysisRuns[state.activeTowerId] ||
               state.analysisRuns[state.activeTowerId].config.aggregation ===
                 "hourly") && (

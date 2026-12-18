@@ -995,6 +995,30 @@ p {
 .profile-dialog h2 {
   margin-top: 0;
 }
+.profile-chart-reading {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+}
+.profile-chart-reading label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(64px, 1fr) 4ch;
+  align-items: center;
+  gap: 8px;
+}
+.profile-chart-reading input {
+  width: 100%;
+}
+.profile-chart-reading .profile-density-minimum {
+  grid-template-columns: minmax(0, 1fr) 5em;
+}
+.profile-chart-reading > button {
+  justify-self: start;
+}
 .profile-avatar-preview {
   display: flex;
   align-items: center;

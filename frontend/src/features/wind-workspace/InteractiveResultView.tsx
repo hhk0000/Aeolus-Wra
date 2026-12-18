@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import type { PointerEvent } from "react";
-import { api, downloadJson, runTowerName } from "./api";
-import type { Run, RunOutput } from "./api";
+import { api, runTowerName } from "./api";
+import type { Channel, Run, RunOutput } from "./api";
 import { BaseResultView, DataTable } from "./BaseResultView";
-import ReportExport from "./ReportExport";
 import { useChartTextSize } from "./chartText";
 import {
   EXCEL,
@@ -12,11 +11,8 @@ import {
   windAxisMaximum,
 } from "./chartTheme";
 import { RoseChart } from "./RoseChart";
-import { addReportCharts, removeReportCharts } from "./chartReports";
-import { reportSnapshot } from "./reportSnapshot";
 import { AxisRange } from "./AxisRangeControl";
 import { defaultAxisRange, getAxisRange } from "./axisRange";
-import { isHistoricalHourlyResult } from "./model";
 import { FrequencyAxisTicks, WindAxisTicks } from "./WindAxisTicks";
 import { weibullMethods } from "./weibullMethods";
 
@@ -25,12 +21,10 @@ type RoseMetric = "direction" | "energy" | "both";
 type RoseSession = {
   run: Run;
   metric: RoseMetric;
-  all: boolean;
+
   channel: string;
   measuredChannel: string;
   sectors: number;
-  rose: string;
-  zoom: string;
   month: string;
 };
 const roseSessions = new Map<string, RoseSession>();
@@ -92,6 +86,9 @@ const names: Record<string, string> = {
 export function Plot({
   rows,
   fields,
+  legendFields = fields,
+  onToggle,
+  hideCaption = false,
   title,
   density = false,
   densityMinimum = 0.5,
@@ -108,6 +105,9 @@ export function Plot({
 }: {
   rows: Row[];
   fields: string[];
+  legendFields?: string[];
+  onToggle?: (field: string) => void;
+  hideCaption?: boolean;
   title: string;
   density?: boolean;
   densityMinimum?: number;
@@ -530,8 +530,8 @@ export function Plot({
                           fill={seriesColor(f, j)}
                         >
                           <title>
-                            {Number(r[f]).toFixed(density ? 4 : 3)}
-                            {density ? " kg/m³" : "%"}
+                            {Number(r[f]).toFixed(density ? 4 : 3) +
+                              (density ? " kg/m³" : "%")}
                           </title>
                         </rect>
                       );
@@ -838,7 +838,8 @@ export function Plot({
             className={`ww-plot-legend${dualAxis ? " is-dual" : ""}`}
             aria-label="图例"
           >
-            {fields.map((f, j) => {
+            {legendFields.map((f, j) => {
+              const active = fields.includes(f);
               const box = isBar(f);
               const shape = dualAxis
                 ? j === 0
@@ -848,8 +849,8 @@ export function Plot({
                   ? "box"
                   : "";
               const color = seriesColor(f, j);
-              return (
-                <span key={f} style={{ color }}>
+              const label = (
+                <>
                   <i
                     className={shape}
                     style={
@@ -859,13 +860,30 @@ export function Plot({
                     }
                   />
                   {names[f] ?? f}
+                </>
+              );
+              return onToggle ? (
+                <button
+                  key={f}
+                  type="button"
+                  aria-pressed={active}
+                  disabled={active && fields.length === 1}
+                  onClick={() => onToggle(f)}
+                >
+                  <span style={{ color }}>{label}</span>
+                </button>
+              ) : (
+                <span key={f} style={{ color }}>
+                  {label}
                 </span>
               );
             })}
           </div>
         )}
       </div>
-      <figcaption className="ww-paper-caption">{title}</figcaption>
+      {!hideCaption && (
+        <figcaption className="ww-paper-caption">{title}</figcaption>
+      )}
     </figure>
   );
 }
@@ -877,6 +895,8 @@ export function InteractiveResultView({
   towerName,
   qcCompletenessOnly = false,
   exportMode = false,
+  roseStyle = "line",
+  completenessChannels = [],
 }: {
   run: Run;
   output: RunOutput;
@@ -884,6 +904,8 @@ export function InteractiveResultView({
   towerName?: string;
   qcCompletenessOnly?: boolean;
   exportMode?: boolean;
+  roseStyle?: "line" | "filled";
+  completenessChannels?: Channel[];
 }) {
   const turbulence = outputId === "turbulence";
   const localRose = ["annual-rose", "monthly-rose"].includes(outputId);
@@ -922,17 +944,11 @@ export function InteractiveResultView({
   const [run, setRun] = useState(remembered?.run ?? original),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const [reportNotice, setReportNotice] = useState("");
-  const [addedReportIds, setAddedReportIds] = useState<string[]>([]);
-  const [all, setAll] = useState(
-      remembered?.all ?? (exportMode && outputId !== "monthly-rose"),
-    ),
-    [channel, setChannel] = useState(remembered?.channel ?? "");
+  const all = exportMode && outputId !== "monthly-rose";
+  const [channel, setChannel] = useState(remembered?.channel ?? "");
   const [seriesVisibility, setSeriesVisibility] = useState<
       Record<string, boolean>
     >({}),
-    [rose, setRose] = useState(remembered?.rose ?? "line"),
-    [zoom, setZoom] = useState(remembered?.zoom ?? "1"),
     [month, setMonth] = useState(remembered?.month ?? "all");
   const [visibleIec, setVisibleIec] = useState(iecFields);
   const [densityAxis, setDensityAxis] = useState(defaultAxisRange);
@@ -998,26 +1014,13 @@ export function InteractiveResultView({
       rememberRose(roseSessions, roseKey, {
         run,
         metric: roseMetric,
-        all,
         channel,
         measuredChannel,
         sectors,
-        rose,
-        zoom,
+
         month,
       });
-  }, [
-    roseKey,
-    run,
-    roseMetric,
-    all,
-    channel,
-    measuredChannel,
-    sectors,
-    rose,
-    zoom,
-    month,
-  ]);
+  }, [roseKey, run, roseMetric, channel, measuredChannel, sectors, month]);
   useEffect(() => {
     if (
       !measured ||
@@ -1085,6 +1088,19 @@ export function InteractiveResultView({
   const channels = [
     ...new Set(rows.map((r) => String(r.channel ?? "")).filter(Boolean)),
   ];
+  const heights = new Map(
+    channels.map((c) => [c, rows.find((r) => r.channel === c)?.height]),
+  );
+  function heightLabel(c: string) {
+    const h = heights.get(c);
+    if (h == null || h === "") return c;
+    return channels.some((other) => other !== c && heights.get(other) === h)
+      ? h + " m · " + c
+      : h + " m";
+  }
+  channels.sort(
+    (a, b) => Number(heights.get(b) ?? 0) - Number(heights.get(a) ?? 0),
+  );
   const preferred = rows.reduce<Row>(
     (best, row) =>
       Number(row.height ?? 0) > Number(best.height ?? 0) ? row : best,
@@ -1143,7 +1159,8 @@ export function InteractiveResultView({
             ...(outputId === "weibull" ? ["fitted_frequency"] : []),
           ]
         : ["mean_speed", "power_density"];
-  const seriesKey = (c: string, f: string) => JSON.stringify([c, f]);
+  const seriesKey = (c: string, f: string) =>
+    JSON.stringify([turbulence ? "ti" : c, f]);
   const isVisible = (c: string, f: string) =>
     iecFields.includes(f)
       ? visibleIec.includes(f)
@@ -1167,8 +1184,8 @@ export function InteractiveResultView({
       setBusy(false);
     }
   }
-  async function calculateShear() {
-    if (shearMode === "profile") {
+  async function calculateShear(mode: string, a: string, b: string) {
+    if (mode === "profile") {
       if (originalShear.length < 2) {
         setError("请先在风资源分析配置中选择用于回归的实测高度。");
         return;
@@ -1176,96 +1193,67 @@ export function InteractiveResultView({
       await recalculate({ shear_channels: originalShear });
       return;
     }
-    const a = low,
-      b = high;
+    if (!a || !b) return;
     const ids = [a, b].map((z) => layers.filter((c) => c.height === Number(z)));
-    if (!a || !b || Number(a) >= Number(b) || ids.some((v) => v.length !== 1)) {
+    if (Number(a) >= Number(b) || ids.some((v) => v.length !== 1)) {
       setError("请选择低层小于高层、且每层通道唯一的组合。");
       return;
     }
     await recalculate({ shear_channels: ids.map((v) => v[0].id) });
   }
-  const config = {
-    outputId,
-    all,
-    channel: selected,
-    seriesVisibility,
-    visibleIec,
-    minimumSamples: run.config.turbulence_minimum_samples ?? 20,
-    rose,
-    month,
-    weibullMethod: String(run.config.weibull_method ?? "mle"),
-    sectors,
-    low,
-    high,
-    shearMode,
-    roseMetric,
-    runId: chartRun?.id ?? run.id,
-    sourceRunId: original.id,
-    resultAggregation: run.config.aggregation,
-  };
-  const historicalHourly = isHistoricalHourlyResult(run, outputId);
-  function exportReport() {
-    const charts = document
-      .getElementById(`interactive-${outputId}`)
-      ?.querySelectorAll("svg");
-    const html = `<!doctype html><meta charset="utf-8"><title>风资源图表报告</title><style>body{font-family:${EXCEL.font};margin:32px}svg{max-width:100%;page-break-inside:avoid}pre{white-space:pre-wrap}</style><h1>风资源图表报告</h1><p>当前配置；未调整选项使用默认值。统计基准365天/52560个十分钟格，实际日历时段另列。</p><pre>${JSON.stringify(config, null, 2).replaceAll("<", "&lt;")}</pre>${Array.from(
-      charts ?? [],
-    )
-      .filter((s) => s.getBoundingClientRect().height > 0)
-      .map((s) => s.outerHTML)
-      .join(
-        "",
-      )}<pre>${JSON.stringify(run.config, null, 2).replaceAll("<", "&lt;")}</pre>`;
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(
-      new Blob([html], { type: "text/html;charset=utf-8" }),
+  if (outputId === "turbulence-hourly" && output.status === "ready") {
+    const hourly = rows.filter((r) => r.channel === selected);
+    return (
+      <section className="ww-panel">
+        {channels.length > 1 && (
+          <label>
+            风速高度{" "}
+            <select
+              value={selected}
+              onChange={(e) => setChannel(e.target.value)}
+            >
+              {channels.map((c) => (
+                <option key={c} value={c}>
+                  {heightLabel(c)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <p className="ww-inline-note">
+          {heightLabel(selected)} · 每小时取有效 10
+          分钟湍流强度的最大值。仅供核查，不参与 15 m/s 风速档统计。
+        </p>
+        <DataTable
+          key={selected}
+          rows={hourly}
+          hiddenColumns={["height", "channel"]}
+        />
+      </section>
     );
-    a.download = `wind-report-${outputId}.html`;
-    a.click();
-    URL.revokeObjectURL(a.href);
   }
-  function addToReport() {
-    const root = document.getElementById(`interactive-${outputId}`);
-    if (!root) return;
-    const title = [
-      output.title,
-      outputId === "weibull" && config.weibullMethod,
-      (outputId === "correlation" || isRose) && `${sectors}扇区`,
-      isRose &&
-        outputId !== "reference-rose" &&
-        (rose === "line" ? "折线" : "填充"),
-      outputId === "monthly-rose" &&
-        (month === "all" ? "全年和各月" : `${month}月`),
-      all ? "全部高度" : custom && selected,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    try {
-      const peer = root.querySelector("[data-rose-energy-peer]");
-      const entries = [
-        {
-          title,
-          html: reportSnapshot(root, output.title, "[data-rose-energy-peer]"),
-          config: compareRose ? { ...config, roseMetric: "direction" } : config,
-        },
-      ];
-      if (peer && peerRows.length) {
-        entries.push({
-          title: energyTitle,
-          html: reportSnapshot(peer, energyTitle),
-          config: { ...config, roseMetric: "energy", runId: run.id },
-        });
-      }
-      setAddedReportIds(addReportCharts(entries));
-      setReportNotice("已加入报告，可在“报告导出配置”中选择。");
-    } catch {
-      setReportNotice("");
-      setError(
-        "浏览器未能保存图表配置，请在报告导出配置中移除不用的图表，或缩小当前图表选择后重试。",
-      );
-    }
-  }
+  const tiSummary = turbulence
+    ? channels.map((c) => {
+        const bin = rows.find((r) => r.channel === c && r.bin === 15);
+        const overall = (output.summary?.channels as Row[] | undefined)?.find(
+          (r) => r.channel === c,
+        );
+        return {
+          高度: heightLabel(c),
+          "全时段平均 TI": overall?.mean_ti ?? null,
+          "15 m/s 平均 TI": bin?.mean ?? null,
+          "15 m/s 代表 TI": bin?.representative ?? null,
+          "15 m/s 样本数": bin?.count ?? 0,
+          样本状态: !bin?.count
+            ? "无样本"
+            : bin.sufficient_samples === true
+              ? "充足"
+              : bin.sufficient_samples === false
+                ? "不足"
+                : "待核对",
+        };
+      })
+    : [];
   if (completeness && output.status === "ready") {
     const data = rawCompleteness
       ? rows
@@ -1296,11 +1284,41 @@ export function InteractiveResultView({
           : qcCompletenessOnly
             ? tables.slice(1, 2)
             : tables
-        ).map((t) => (
-          <section key={t.title}>
-            <h3>{t.title}</h3>
+        ).map((t) => {
+          const displayedRows =
+            !exportMode && t === tables[0]
+              ? data.filter((row) => {
+                  const channel = completenessChannels.find(
+                    (candidate) => candidate.name === row.channel,
+                  );
+                  const name = String(row.channel ?? "");
+                  const quantity = channel?.quantity ?? row.quantity;
+                  const statistic = channel?.statistic ?? row.statistic;
+                  const relevant =
+                    typeof quantity === "string"
+                      ? [
+                          "speed",
+                          "wind_energy",
+                          "power_density",
+                          "pressure",
+                          "temperature",
+                        ].includes(quantity)
+                      : /anem|wind.?speed|wind.?energy|power.?density|pressure|temperature|m\/s|kpa|hpa|\bpa\b|°c|风速|风能|气压|温度/i.test(
+                          name,
+                        );
+                  return (
+                    relevant &&
+                    (typeof statistic === "string"
+                      ? statistic === "mean"
+                      : !/(?:^|[\s_-])(?:sd|std(?:dev)?|stdev|min|max)(?:[\s_-]|$)/i.test(
+                          name,
+                        ))
+                  );
+                })
+              : data;
+          const table = (
             <DataTable
-              rows={data.map((r) => {
+              rows={displayedRows.map((r) => {
                 const expected = t.expected(r);
                 const valid = t.valid(r);
                 return {
@@ -1321,15 +1339,42 @@ export function InteractiveResultView({
                 };
               })}
             />
-          </section>
-        ))}
-        {!rawCompleteness && !qcCompletenessOnly && (
-          <p>
-            实测完整率使用原始有效数和应测数，实测有效完整率使用质控有效数和同期原始记录数。完整年按{" "}
-            {annualDays} 天及数据步长计数，10 分钟数据每天 144
-            条。缺少分析时段或有效分母的单元格显示为“—”。
-          </p>
-        )}
+          );
+          if (exportMode)
+            return (
+              <section key={t.title}>
+                <h3>{t.title}</h3>
+                {table}
+              </section>
+            );
+          const rates = displayedRows.flatMap((r) => {
+            const valid = t.valid(r),
+              expected = t.expected(r);
+            return typeof valid === "number" &&
+              typeof expected === "number" &&
+              expected > 0
+              ? [(100 * valid) / expected]
+              : [];
+          });
+          const low = Math.min(...rates).toFixed(2),
+            high = Math.max(...rates).toFixed(2);
+          return (
+            <details key={t.title} className="ww-chart-data ww-coverage">
+              <summary>
+                {t.title}{" "}
+                <small>
+                  {displayedRows.length} 个通道 ·{" "}
+                  {rates.length
+                    ? low === high
+                      ? low + "%"
+                      : low + "% – " + high + "%"
+                    : "暂无有效分母"}
+                </small>
+              </summary>
+              {table}
+            </details>
+          );
+        })}
       </div>
     );
   }
@@ -1344,401 +1389,306 @@ export function InteractiveResultView({
     "monthly-rose",
   ].includes(outputId);
   const hasChartSettings =
-    (custom && outputId !== "density") ||
+    (custom &&
+      outputId !== "density" &&
+      (channels.length > 1 ||
+        isRose ||
+        turbulence ||
+        outputId === "weibull")) ||
     ["correlation", "shear"].includes(outputId);
   return (
-    <div id={`interactive-${outputId}`}>
-      {!exportMode && (
-        <ReportExport
-          runs={[{ run: original }]}
-          renderOutput={(reportRun, id, entry) => (
-            <InteractiveResultView
-              run={reportRun}
-              towerName={towerName}
-              output={entry}
-              outputId={id}
-              exportMode
-            />
-          )}
-        />
-      )}
-      <div className="ww-panel ww-chart-controls">
-        <div className="ww-chart-actions">
-          <button
-            className="ww-button"
-            disabled={busy || output.status !== "ready" || historicalHourly}
-            onClick={addToReport}
-          >
-            加入报告
-          </button>
-          {addedReportIds.length > 0 && (
-            <button
-              className="ww-button"
-              onClick={() => {
-                try {
-                  removeReportCharts(addedReportIds);
-                  setAddedReportIds([]);
-                  setReportNotice("已撤销加入报告。");
-                } catch {
-                  setError("未能撤销，请在报告导出配置中重试。");
-                }
-              }}
-            >
-              撤销加入
-            </button>
-          )}
-          <details className="ww-details">
-            <summary>更多导出</summary>
-            <div className="ww-chart-actions">
-              <button
-                className="ww-button"
-                onClick={exportReport}
-                disabled={historicalHourly}
-              >
-                本图报告（HTML）
-              </button>
-              <button
-                className="ww-button"
-                onClick={() => downloadJson(config, `chart-${outputId}.json`)}
-              >
-                图表设置备份（JSON）
-              </button>
-            </div>
-          </details>
-        </div>
-        {reportNotice && <p role="status">{reportNotice}</p>}
-        {hasChartSettings && (
-          <div className="ww-fields ww-fields-three">
-            {localRose && (
-              <label>
-                显示内容
-                <select
-                  value={roseMetric}
-                  onChange={(event) => {
-                    const metric = event.target.value as typeof roseMetric;
-                    setRoseMetric(metric);
-                    if (metric === "both") setAll(false);
-                    if (
-                      metric !== "direction" &&
-                      sectors !== Number(run.config.sectors ?? 16)
-                    )
-                      void recalculate({ sectors });
-                  }}
-                >
-                  {outputId === "annual-rose" && (
-                    <option value="both">风向与风能对照</option>
-                  )}
-                  <option value="direction">实测风向</option>
-                  <option value="energy">风能分布</option>
-                </select>
-              </label>
-            )}
-            {localRose && !measured && (
-              <label>
-                风向高度
-                <select
-                  disabled={busy}
-                  value={String(run.config.direction_channel ?? "")}
-                  onChange={(e) =>
-                    void recalculate({ direction_channel: e.target.value })
-                  }
-                >
-                  {directions.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      WD-{c.height}m · {c.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {custom && channels.length > 1 && (
-              <label>
-                {measured
-                  ? "实测风向高度"
-                  : localRose
-                    ? "风能计算风速通道"
-                    : "通道"}
-                <select
-                  value={selected}
-                  disabled={all}
-                  onChange={(e) =>
-                    (measured ? setMeasuredChannel : setChannel)(e.target.value)
-                  }
-                >
-                  {channels.map((c) => (
-                    <option key={c} value={c}>
-                      {measured
-                        ? (() => {
-                            const row = rows.find(
-                              (entry) => entry.channel === c,
-                            );
-                            return `WD-${row?.height}m · ${row?.direction_name}`;
-                          })()
-                        : c}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {custom && outputId !== "density" && !compareRose && (
-              <label>
-                <input
-                  type="checkbox"
-                  checked={all}
-                  disabled={busy}
-                  onChange={(e) => {
-                    setAll(e.target.checked);
-                    if (measured) return;
-                    if (isRose && run.kind === "analysis") {
-                      void recalculate({
-                        result_channels: [],
-                        rose_all_directions: e.target.checked,
-                      });
-                      return;
-                    }
-                    if (
-                      e.target.checked &&
-                      run.kind === "analysis" &&
-                      Array.isArray(run.config.result_channels) &&
-                      run.config.result_channels.length > 0
-                    )
-                      void recalculate({ result_channels: [] });
-                  }}
-                />
-                {measured ? "全部实测风向高度" : "全部高度分图"}
-              </label>
-            )}
-            {turbulence && !exportMode && (
-              <>
-                <div
-                  className="ww-iec-options"
-                  role="group"
-                  aria-label="IEC 参考线（所有高度）"
-                >
-                  {iecFields.map((field) => (
-                    <label key={field}>
-                      <input
-                        type="checkbox"
-                        checked={visibleIec.includes(field)}
-                        onChange={(event) => {
-                          const checked = event.target.checked;
-                          setVisibleIec((previous) =>
-                            checked
-                              ? [...previous, field]
-                              : previous.filter((item) => item !== field),
-                          );
-                        }}
-                      />
-                      {names[field]}
-                    </label>
-                  ))}
-                </div>
-                <form
-                  className="ww-turbulence-threshold"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void recalculate({
-                      turbulence_minimum_samples: Number(minimumSamples),
-                    });
-                  }}
-                >
-                  <label>
-                    样本充足阈值（条/风速档）
-                    <input
-                      type="number"
-                      min={1}
-                      step={1}
-                      required
-                      value={minimumSamples}
-                      disabled={busy}
-                      onChange={(e) => setMinimumSamples(e.target.value)}
-                    />
-                  </label>
-                  <button type="submit" className="ww-button" disabled={busy}>
-                    应用阈值
-                  </button>
-                </form>
-              </>
-            )}
-            {outputId === "weibull" && (
-              <>
+    <div
+      data-active-run={chartRun?.id ?? run.id}
+      aria-busy={busy || !!error || output.status !== "ready"}
+    >
+      {(hasChartSettings ||
+        busy ||
+        error ||
+        (measured &&
+          !chartRun &&
+          measuredResponse?.sectors === sectors &&
+          measuredResponse.error)) && (
+        <div className="ww-panel ww-chart-controls">
+          {hasChartSettings && (
+            <div className="ww-fields ww-fields-three">
+              {localRose && (
                 <label>
-                  拟合算法
+                  显示内容
                   <select
-                    disabled={busy}
-                    value={method}
-                    onChange={(e) => {
-                      setMethod(e.target.value);
-                      setError("");
+                    value={roseMetric}
+                    onChange={(event) => {
+                      const metric = event.target.value as typeof roseMetric;
+                      setRoseMetric(metric);
+
+                      if (
+                        metric !== "direction" &&
+                        sectors !== Number(run.config.sectors ?? 16)
+                      )
+                        void recalculate({ sectors });
                     }}
                   >
-                    {Object.entries(weibullMethods).map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
+                    {outputId === "annual-rose" && (
+                      <option value="both">风向与风能对照</option>
+                    )}
+                    <option value="direction">实测风向</option>
+                    <option value="energy">风能分布</option>
+                  </select>
+                </label>
+              )}
+              {localRose && !measured && (
+                <label>
+                  风向高度
+                  <select
+                    disabled={busy}
+                    value={String(run.config.direction_channel ?? "")}
+                    onChange={(e) =>
+                      void recalculate({ direction_channel: e.target.value })
+                    }
+                  >
+                    {directions.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        WD-{c.height}m · {c.name}
                       </option>
                     ))}
                   </select>
                 </label>
-                <button
-                  type="button"
-                  className="ww-button"
-                  disabled={busy}
-                  onClick={() => void recalculate({ weibull_method: method })}
-                >
-                  开始计算
-                </button>
-              </>
-            )}
-            {(outputId === "correlation" || (isRose && custom)) && (
-              <label>
-                方位扇区
-                <select
-                  value={sectors}
-                  disabled={busy}
-                  onChange={(e) => {
-                    setSectors(Number(e.target.value));
-                    if (!measured || compareRose)
-                      void recalculate({ sectors: Number(e.target.value) });
-                  }}
-                >
-                  {[1, 8, 12, 16, 36]
-                    .filter((n) => !isRose || n > 1)
-                    .map((n) => (
-                      <option key={n}>{n}</option>
+              )}
+              {custom && !exportMode && channels.length > 1 && (
+                <label>
+                  {measured ? "风向高度" : "风速高度"}
+                  <select
+                    value={selected}
+                    onChange={(e) =>
+                      (measured ? setMeasuredChannel : setChannel)(
+                        e.target.value,
+                      )
+                    }
+                  >
+                    {channels.map((c) => (
+                      <option key={c} value={c} title={c}>
+                        {heightLabel(c)}
+                      </option>
                     ))}
-                </select>
-              </label>
-            )}
-            {isRose && (
-              <>
-                {custom && (
-                  <>
-                    <label>
-                      玫瑰图样式
-                      <select
-                        value={rose}
-                        onChange={(e) => setRose(e.target.value)}
-                      >
-                        <option value="line">雷达折线</option>
-                        <option value="filled">填充雷达</option>
-                      </select>
-                    </label>
-                    <label>
-                      图表缩放
-                      <select
-                        value={zoom}
-                        onChange={(e) => setZoom(e.target.value)}
-                      >
-                        <option value="1">100%</option>
-                        <option value="1.25">125%</option>
-                        <option value="1.5">150%</option>
-                        <option value="2">200%</option>
-                      </select>
-                    </label>
-                  </>
-                )}
-                {outputId === "monthly-rose" && (
+                  </select>
+                </label>
+              )}
+              {turbulence && !exportMode && (
+                <label className="ww-turbulence-threshold">
+                  样本阈值（条/风速档）
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    required
+                    value={minimumSamples}
+                    disabled={busy}
+                    onChange={(e) => setMinimumSamples(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        e.currentTarget.blur();
+                      }
+                      if (e.key === "Escape") {
+                        e.currentTarget.value = String(
+                          run.config.turbulence_minimum_samples ?? 20,
+                        );
+                        setMinimumSamples(e.currentTarget.value);
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    onBlur={(e) => {
+                      const input = e.currentTarget;
+                      const saved = Number(
+                        run.config.turbulence_minimum_samples ?? 20,
+                      );
+                      if (!input.validity.valid) {
+                        setMinimumSamples(String(saved));
+                        return;
+                      }
+                      if (input.valueAsNumber !== saved)
+                        void recalculate({
+                          turbulence_minimum_samples: input.valueAsNumber,
+                        });
+                    }}
+                  />
+                </label>
+              )}
+              {outputId === "weibull" && (
+                <>
                   <label>
-                    月份
+                    拟合算法
                     <select
-                      value={month}
-                      onChange={(e) => setMonth(e.target.value)}
+                      disabled={busy}
+                      value={method}
+                      onChange={(e) => {
+                        setMethod(e.target.value);
+                        setError("");
+                      }}
                     >
-                      <option value="all">全年及各月</option>
-                      {Array.from({ length: 12 }, (_, i) => (
-                        <option key={i} value={i + 1}>
-                          {i + 1}月
+                      {Object.entries(weibullMethods).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
                         </option>
                       ))}
                     </select>
                   </label>
-                )}
-              </>
-            )}
-            {outputId === "shear" && (
-              <>
-                <label>
-                  计算方法
-                  <select
+                  <button
+                    type="button"
+                    className="ww-button"
                     disabled={busy}
-                    value={shearMode}
-                    onChange={(e) => setShearMode(e.target.value)}
+                    onClick={() => void recalculate({ weibull_method: method })}
                   >
-                    <option value="profile">幂律回归（使用配置高度）</option>
-                    <option value="pair">两高度幂律（指定高度对）</option>
+                    开始计算
+                  </button>
+                </>
+              )}
+              {(outputId === "correlation" || (isRose && custom)) && (
+                <label>
+                  方位扇区
+                  <select
+                    value={sectors}
+                    disabled={busy}
+                    onChange={(e) => {
+                      setSectors(Number(e.target.value));
+                      if (!measured || compareRose)
+                        void recalculate({ sectors: Number(e.target.value) });
+                    }}
+                  >
+                    {[1, 8, 12, 16, 36]
+                      .filter((n) => !isRose || n > 1)
+                      .map((n) => (
+                        <option key={n}>{n}</option>
+                      ))}
                   </select>
                 </label>
-                {shearMode === "pair" && (
-                  <>
+              )}
+              {isRose && (
+                <>
+                  {outputId === "monthly-rose" && (
                     <label>
-                      低层（m）
+                      月份
                       <select
-                        disabled={busy}
-                        value={low}
-                        onChange={(e) => setLow(e.target.value)}
+                        value={month}
+                        onChange={(e) => setMonth(e.target.value)}
                       >
-                        <option value="">请选择高度</option>
-                        {[...new Set(layers.map((layer) => layer.height))].map(
-                          (height) => (
+                        <option value="all">全年及各月</option>
+                        {Array.from({ length: 12 }, (_, i) => (
+                          <option key={i} value={i + 1}>
+                            {i + 1}月
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </>
+              )}
+              {outputId === "shear" && (
+                <>
+                  <label>
+                    计算方法
+                    <select
+                      disabled={busy}
+                      value={shearMode}
+                      onChange={(event) => {
+                        const mode = event.target.value;
+                        setShearMode(mode);
+                        if (mode === "profile" || (low && high)) {
+                          void calculateShear(mode, low, high);
+                          return;
+                        }
+                        const heights = layers
+                          .filter(
+                            (layer) =>
+                              originalShear.includes(layer.id) &&
+                              layers.filter(
+                                (other) => other.height === layer.height,
+                              ).length === 1,
+                          )
+                          .map((layer) => layer.height)
+                          .sort((a, b) => a - b);
+                        if (heights.length > 1) {
+                          const a = String(heights[0]);
+                          const b = String(heights.at(-1));
+                          setLow(a);
+                          setHigh(b);
+                          void calculateShear(mode, a, b);
+                        } else setError("");
+                      }}
+                    >
+                      <option value="profile">幂律回归（使用配置高度）</option>
+                      <option value="pair">两高度幂律（指定高度对）</option>
+                    </select>
+                  </label>
+                  {shearMode === "pair" && (
+                    <>
+                      <label>
+                        低层（m）
+                        <select
+                          disabled={busy}
+                          value={low}
+                          onChange={(e) => {
+                            setLow(e.target.value);
+                            void calculateShear("pair", e.target.value, high);
+                          }}
+                        >
+                          <option value="">请选择高度</option>
+                          {[
+                            ...new Set(layers.map((layer) => layer.height)),
+                          ].map((height) => (
                             <option key={height} value={height}>
                               {height} m
                             </option>
-                          ),
-                        )}
-                      </select>
-                    </label>
-                    <label>
-                      高层（m）
-                      <select
-                        disabled={busy}
-                        value={high}
-                        onChange={(e) => setHigh(e.target.value)}
-                      >
-                        <option value="">请选择高度</option>
-                        {[...new Set(layers.map((layer) => layer.height))].map(
-                          (height) => (
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        高层（m）
+                        <select
+                          disabled={busy}
+                          value={high}
+                          onChange={(e) => {
+                            setHigh(e.target.value);
+                            void calculateShear("pair", low, e.target.value);
+                          }}
+                        >
+                          <option value="">请选择高度</option>
+                          {[
+                            ...new Set(layers.map((layer) => layer.height)),
+                          ].map((height) => (
                             <option key={height} value={height}>
                               {height} m
                             </option>
-                          ),
-                        )}
-                      </select>
-                    </label>
-                  </>
-                )}
-                <button
-                  type="button"
-                  className="ww-button"
-                  disabled={busy}
-                  onClick={() => void calculateShear()}
-                >
-                  开始计算
-                </button>
-              </>
-            )}
-          </div>
-        )}
-        {measured &&
-          !chartRun &&
-          measuredResponse?.sectors === sectors &&
-          measuredResponse.error && (
-            <div className="ww-chart-actions">
-              <p role="alert">{measuredResponse.error}</p>
-              <button
-                className="ww-button"
-                type="button"
-                onClick={() => {
-                  setMeasuredResponse(undefined);
-                  setRetry((previous) => previous + 1);
-                }}
-              >
-                重新载入风向
-              </button>
+                          ))}
+                        </select>
+                      </label>
+                    </>
+                  )}
+                </>
+              )}
             </div>
           )}
-        {busy && <p role="status">正在计算，完成后更新图表…</p>}
-        {error && <p role="alert">{error}</p>}
-      </div>
+          {measured &&
+            !chartRun &&
+            measuredResponse?.sectors === sectors &&
+            measuredResponse.error && (
+              <div className="ww-chart-actions">
+                <p role="alert">{measuredResponse.error}</p>
+                <button
+                  className="ww-button"
+                  type="button"
+                  onClick={() => {
+                    setMeasuredResponse(undefined);
+                    setRetry((previous) => previous + 1);
+                  }}
+                >
+                  重新载入风向
+                </button>
+              </div>
+            )}
+          {busy && <p role="status">正在计算，完成后更新图表…</p>}
+          {error && <p role="alert">{error}</p>}
+        </div>
+      )}
       {measured &&
       !chartRun &&
       !exportMode &&
@@ -1748,6 +1698,12 @@ export function InteractiveResultView({
         </div>
       ) : custom && output.status === "ready" ? (
         <>
+          {turbulence && (
+            <section className="ww-panel">
+              <h3>各高度湍流强度汇总</h3>
+              <DataTable rows={tiSummary} continuous />
+            </section>
+          )}
           {(all ? (channels.length ? channels : [""]) : [selected]).map((c) => {
             let subset = rows.filter(
               (r) =>
@@ -1811,16 +1767,27 @@ export function InteractiveResultView({
                     pressure_pa: meanOf("pressure_pa"),
                   }
                 : undefined;
+            const table = (
+              <DataTable
+                rows={subset}
+                footer={densityFooter}
+                highlightBin={turbulence ? 15 : undefined}
+              />
+            );
             return (
               <section className="ww-panel ww-tier-chart" key={c}>
-                <h3>
+                <h3 hidden={!exportMode && (!c || channels.length > 1)}>
                   {measured
                     ? String(subset[0]?.direction_name ?? output.title)
-                    : c || output.title}
+                    : !exportMode && c
+                      ? heightLabel(c)
+                      : c || output.title}
                 </h3>
                 <div
                   className={
-                    all && !showRoseYear ? "ww-chart-table-pair" : undefined
+                    all && !turbulence && !showRoseYear
+                      ? "ww-chart-table-pair"
+                      : undefined
                   }
                 >
                   <div>
@@ -1834,19 +1801,19 @@ export function InteractiveResultView({
                           key={`${chartRun?.id ?? original.id}:${outputId}:${month}:${roseMetric}`}
                           rows={showRoseYear ? yearRoseRows : subset}
                           title={showRoseYear ? `全年${roseLabel}` : roseLabel}
-                          rose={rose}
-                          zoom={zoom}
+                          rose={roseStyle}
+
                           energy={!measured}
                           radialMax={compareRose ? maxRose : undefined}
                         />
                         {compareRose && (
-                          <div data-rose-energy-peer>
+                          <div>
                             {peerRows.length ? (
                               <RoseChart
                                 rows={peerRows}
                                 title={energyTitle}
-                                rose={rose}
-                                zoom={zoom}
+                                rose={roseStyle}
+
                                 energy
                                 radialMax={maxRose}
                               />
@@ -1872,7 +1839,7 @@ export function InteractiveResultView({
                                   (row) => Number(row.month) === m,
                                 )}
                                 title={`${m}月 · ${roseLabel}`}
-                                rose={rose}
+                                rose={roseStyle}
                                 energy={!measured}
                               />
                             ))}
@@ -1881,32 +1848,6 @@ export function InteractiveResultView({
                       </div>
                     ) : (
                       <>
-                        {!exportMode && fields.length > 1 && (
-                          <div
-                            className="ww-result-toolbar ww-series-options"
-                            role="group"
-                            aria-label="图上线条"
-                          >
-                            {fields
-                              .filter((f) => !iecFields.includes(f))
-                              .map((f) => (
-                                <label key={f}>
-                                  <input
-                                    type="checkbox"
-                                    checked={isVisible(c, f)}
-                                    onChange={(event) => {
-                                      const checked = event.target.checked;
-                                      setSeriesVisibility((previous) => ({
-                                        ...previous,
-                                        [seriesKey(c, f)]: checked,
-                                      }));
-                                    }}
-                                  />
-                                  {names[f] ?? f.replace("_", " ")}
-                                </label>
-                              ))}
-                          </div>
-                        )}
                         {!exportMode &&
                           outputId === "density" &&
                           densityValues.length > 0 && (
@@ -1937,7 +1878,30 @@ export function InteractiveResultView({
                         <Plot
                           key={`${chartRun?.id ?? original.id}:${outputId}:${c}:${month}`}
                           rows={subset}
-                          fields={fields.filter((f) => isVisible(c, f))}
+                          fields={
+                            exportMode && turbulence
+                              ? ["mean", "representative", ...iecFields]
+                              : fields.filter((f) => isVisible(c, f))
+                          }
+                          hideCaption={!exportMode}
+                          legendFields={exportMode ? undefined : fields}
+                          onToggle={
+                            exportMode || fields.length < 2
+                              ? undefined
+                              : (f) => {
+                                  if (iecFields.includes(f))
+                                    setVisibleIec((prev) =>
+                                      prev.includes(f)
+                                        ? prev.filter((x) => x !== f)
+                                        : [...prev, f],
+                                    );
+                                  else
+                                    setSeriesVisibility((prev) => ({
+                                      ...prev,
+                                      [seriesKey(c, f)]: !isVisible(c, f),
+                                    }));
+                                }
+                          }
                           title={
                             fields.includes("mean_speed")
                               ? `WS-${height}m / WPD-${height}m`
@@ -1959,13 +1923,19 @@ export function InteractiveResultView({
                       </>
                     )}
                   </div>
-                  <div>
-                    <DataTable
-                      rows={subset}
-                      footer={densityFooter}
-                      highlightBin={turbulence ? 15 : undefined}
-                    />
-                  </div>
+                  {exportMode ? (
+                    turbulence ? null : (
+                      <div>{table}</div>
+                    )
+                  ) : (
+                    <details className="ww-chart-data">
+                      <summary>
+                        {turbulence ? "分风速档统计" : "统计表"} ·{" "}
+                        {subset.length} 条
+                      </summary>
+                      {table}
+                    </details>
+                  )}
                 </div>
               </section>
             );
@@ -1977,30 +1947,9 @@ export function InteractiveResultView({
           output={output}
           outputId={outputId}
           exportMode={exportMode}
+          roseStyle={roseStyle}
         />
       )}
-      {custom &&
-        (!localRose ? (
-          <details>
-            <summary>原始统计表、参数与SVG/CSV导出</summary>
-            <BaseResultView
-              run={chartRun ?? run}
-              output={output}
-              outputId={outputId}
-            />
-          </details>
-        ) : (
-          chartRun &&
-          output.status === "ready" &&
-          !exportMode && (
-            <a
-              className="ww-button"
-              href={`/api/v1/runs/${chartRun.id}/tables/${outputId}.csv`}
-            >
-              下载完整数据（CSV）
-            </a>
-          )
-        ))}
     </div>
   );
 }

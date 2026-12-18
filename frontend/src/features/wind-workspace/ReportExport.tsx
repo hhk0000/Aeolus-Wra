@@ -3,10 +3,16 @@ import type { ReactNode } from "react";
 import type { Run, RunOutput } from "./api";
 import { api } from "./api";
 import { ChartTextScale } from "./chartText";
-import { readCharts, removeReportChart } from "./chartReports";
+import {
+  readCharts,
+  removeReportChart,
+  cleanCharts,
+  previewFor,
+  uniqueCharts,
+} from "./chartReports";
 import { reportSnapshot } from "./reportSnapshot";
 import type { ReportSection } from "./reportSnapshot";
-import { downloadWord, downloadHtml } from "./reportDownload";
+import { downloadWord, downloadFigures } from "./reportDownload";
 import { isHistoricalHourlyResult, isResultWindOutput } from "./model";
 
 export interface ReportRun {
@@ -18,12 +24,10 @@ export default function ReportExport({
   runs,
   renderOutput,
   title = "风资源分析报告",
-  expanded = false,
 }: {
   runs: ReportRun[];
   renderOutput: (run: Run, id: string, output: RunOutput) => ReactNode;
   title?: string;
-  expanded?: boolean;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [template, setTemplate] = useState<File | null>(null);
@@ -32,7 +36,7 @@ export default function ReportExport({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
-  const [allSaved, setAllSaved] = useState(readCharts);
+  const [allSaved, setAllSaved] = useState(() => uniqueCharts(readCharts()));
   const textScale = useContext(ChartTextScale);
   const controlId = useId();
   const entries = runs.flatMap(({ run, label }) =>
@@ -40,6 +44,7 @@ export default function ReportExport({
       .filter(
         ([id, output]) =>
           output.status === "ready" &&
+          id !== "turbulence-hourly" &&
           !isHistoricalHourlyResult(run, id) &&
           !(
             id === "raw-records" && run.outputs.completeness?.status === "ready"
@@ -50,7 +55,12 @@ export default function ReportExport({
         run,
         outputId,
         output,
-        title: [label, output.title].filter(Boolean).join(" · "),
+        title: [
+          label,
+          outputId === "turbulence" ? "湍流强度分析" : output.title,
+        ]
+          .filter(Boolean)
+          .join(" · "),
       })),
   );
   const saved = allSaved.filter((chart) => {
@@ -58,7 +68,7 @@ export default function ReportExport({
     const source =
       exact ?? runs.find(({ run }) => run.id === chart.config.sourceRunId)?.run;
     const outputId = String(chart.config.outputId);
-    if (!source) return false;
+    if (!source || outputId === "turbulence-hourly") return false;
     if (chart.config.resultAggregation === "10min" && !exact) return true;
     return (
       !isHistoricalHourlyResult(source, outputId) &&
@@ -75,9 +85,11 @@ export default function ReportExport({
     ),
   );
   useEffect(() => {
-    const refresh = () => setAllSaved(readCharts());
-    window.addEventListener("aeolus-report-change", refresh);
-    return () => window.removeEventListener("aeolus-report-change", refresh);
+    try {
+      cleanCharts();
+    } catch {
+      /* Keep unreadable storage intact. */
+    }
   }, []);
 
   const chosenSaved = saved.filter((chart) => selected.includes(chart.id));
@@ -95,7 +107,7 @@ export default function ReportExport({
     setStatus("");
   }
 
-  async function save(format: "docx" | "html") {
+  async function save(format: "docx" | "zip") {
     setError("");
     setStatus("");
     if (format === "docx" && customTemplate && !template) {
@@ -128,6 +140,13 @@ export default function ReportExport({
         });
       }
       for (const { run, outputId, output, title: sectionTitle } of chosen) {
+        // A single-height preview omits the tower-wide TI summary.
+        const preview =
+          outputId === "turbulence" ? undefined : previewFor(run, outputId);
+        if (preview) {
+          sections.push({ ...preview, title: sectionTitle });
+          continue;
+        }
         if (
           run.kind === "analysis" &&
           ["annual-rose", "monthly-rose"].includes(outputId)
@@ -184,9 +203,11 @@ export default function ReportExport({
           figureWidthPercent,
           setStatus,
         );
-      else downloadHtml(title, sections);
+      else await downloadFigures(title, sections);
       setStatus(
-        `已生成 ${sections.length} 项成果的 ${format === "docx" ? "Word" : "HTML"} 报告。`,
+        format === "docx"
+          ? `已生成 ${sections.length} 项成果的 Word 报告。`
+          : "已生成图表压缩包。",
       );
     } catch (e) {
       setStatus("");
@@ -203,9 +224,7 @@ export default function ReportExport({
           有历史小时均值成果。请按十分钟序列重算后再纳入报告。
         </p>
       )}
-      <p>
-        默认导出当前范围内全部已计算成果。勾选后只导出所选项，可同时选择默认成果和图上保存的配置。
-      </p>
+      <p>默认导出全部已计算成果，勾选后仅导出所选项。</p>
       <div
         className="ww-report-actions"
         role="group"
@@ -246,6 +265,7 @@ export default function ReportExport({
               onChange={() => select(entry.id)}
             />
             {entry.title}
+            {previewFor(entry.run, entry.outputId) && " · 当前视图"}
           </label>
         ))}
         {saved.map((chart) => (
@@ -256,21 +276,25 @@ export default function ReportExport({
                 checked={selected.includes(chart.id)}
                 onChange={() => select(chart.id)}
               />
-              {chart.title}（图上保存的配置）
+              {chart.title}（已保存配置）
             </label>
             <button
               type="button"
               aria-label={`移除 ${chart.title}`}
-              onClick={() => removeReportChart(chart.id)}
+              onClick={() => {
+                try {
+                  setAllSaved(removeReportChart(chart.id));
+                } catch {
+                  setError("无法移除已保存配置。");
+                }
+              }}
             >
               移除
             </button>
           </div>
         ))}
       </div>
-      <p className="ww-inline-note">
-        分页统计表导出当前页并标明节选范围；完整明细可在图表中心下载 CSV。
-      </p>
+      <p className="ww-inline-note">分页统计表导出当前页并标明节选范围。</p>
       <div className="ww-report-template">
         <label htmlFor={controlId}>Word 模板</label>
         <select
@@ -330,9 +354,9 @@ export default function ReportExport({
           type="button"
           disabled={busy || !(chosen.length || chosenSaved.length)}
           className="ww-button"
-          onClick={() => void save("html")}
+          onClick={() => void save("zip")}
         >
-          导出 HTML 报告
+          批量下载图表（PNG）
         </button>
         <span>共 {chosen.length + chosenSaved.length} 项</span>
       </div>
@@ -348,18 +372,10 @@ export default function ReportExport({
       )}
     </>
   );
-  if (expanded)
-    return (
-      <div className="ww-page-enter">
-        {controls}
-        {feedback}
-      </div>
-    );
   return (
-    <details className="ww-panel">
-      <summary>报告导出配置（不勾选则使用全部默认成果）</summary>
+    <div className="ww-page-enter">
       {controls}
       {feedback}
-    </details>
+    </div>
   );
 }

@@ -4,9 +4,11 @@ import type { GalleryTarget } from "./ResultsWorkspace";
 type Row = Record<string, unknown>;
 export default function EngineeringResults({
   state,
+  review = false,
   go,
   onOpenGallery,
-}: WorkspaceViewProps & {
+}: Pick<WorkspaceViewProps, "state"> & {
+  review?: boolean;
   go: (id: WorkspaceTab) => void;
   onOpenGallery: (target?: GalleryTarget) => void;
 }) {
@@ -56,7 +58,7 @@ export default function EngineeringResults({
           : out.shear?.status === "ready" && out.turbulence?.status === "ready"
             ? "核对统计"
             : "核对质控资料",
-      "analysis",
+      "period",
     ],
     ...(path.compare
       ? [
@@ -75,11 +77,11 @@ export default function EngineeringResults({
     [path.hub, hub ? "已有月统计" : "核对高度与结果", "hub"],
     ["2.12 极限风速", "专项复核", "extreme"],
   ];
-  if (state.activeTab === "delivery")
+  if (review)
     return (
       <section className="ww-panel">
         <div className="eng-line">
-          <strong>{tower.name} · 第二章核对</strong>
+          <strong>{tower.name} · 第二章复核</strong>
           <button className="ww-text-button" onClick={() => onOpenGallery()}>
             图表中心 →
           </button>
@@ -107,8 +109,8 @@ export default function EngineeringResults({
         </button>
       </div>
       {!fresh ? (
-        <button className="ww-button" onClick={() => go("analysis")}>
-          进入基础统计计算 →
+        <button className="ww-button" onClick={() => go("period")}>
+          进入代表年分析并计算 →
         </button>
       ) : !hub ? (
         <p>

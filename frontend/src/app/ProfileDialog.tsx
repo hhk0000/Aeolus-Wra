@@ -3,8 +3,16 @@ import {
   defaultProfile,
   persistProfile,
   profileInitials,
+  themeOptions,
+  type ThemeId,
   type Profile,
 } from "./profile";
+
+import {
+  readingControls,
+  readingDefault,
+  type ReadingSettings,
+} from "./chartReading";
 
 const avatarFileTypes = ["image/jpeg", "image/png", "image/webp"];
 
@@ -35,17 +43,26 @@ async function avatarThumbnail(file: File) {
 
 export default function ProfileDialog({
   profile,
+  reading,
+  theme,
   onSave,
   onDismiss,
 }: {
   profile: Profile;
-  onSave: (profile: Profile) => void;
+  reading: ReadingSettings;
+  theme: ThemeId;
+  onSave: (profile: Profile, reading: ReadingSettings, theme: ThemeId) => void;
   onDismiss: () => void;
 }) {
   const avatarInput = useRef<HTMLInputElement>(null);
   const profileDialog = useRef<HTMLDialogElement>(null);
   const avatarRequest = useRef(0);
   const [draftProfile, setDraftProfile] = useState(profile);
+  const [draftReading, setDraftReading] = useState(reading);
+  const [densityMinimum, setDensityMinimum] = useState(
+    String(reading.densityMinimum),
+  );
+  const [draftTheme, setDraftTheme] = useState(theme);
   const [profileError, setProfileError] = useState("");
   const [profileBusy, setProfileBusy] = useState(false);
   useEffect(() => {
@@ -81,11 +98,15 @@ export default function ProfileDialog({
     const next = { ...draftProfile, nickname };
     try {
       persistProfile(next);
+      onSave(
+        next,
+        { ...draftReading, densityMinimum: Number(densityMinimum) },
+        draftTheme,
+      );
     } catch {
-      setProfileError("浏览器暂时无法保存个人信息，请重试。");
+      setProfileError("浏览器暂时无法保存设置，请重试。");
       return;
     }
-    onSave(next);
   }
   return (
     <dialog
@@ -94,7 +115,7 @@ export default function ProfileDialog({
       aria-labelledby="profile-title"
       onClose={onDismiss}
     >
-      <h2 id="profile-title">编辑个人信息</h2>
+      <h2 id="profile-title">设置</h2>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -157,6 +178,81 @@ export default function ProfileDialog({
             }}
           />
         </label>
+        <label className="field">
+          外观主题
+          <select
+            value={draftTheme}
+            onChange={(event) => {
+              const option = themeOptions.find(
+                ({ id }) => id === event.target.value,
+              );
+              if (option) setDraftTheme(option.id);
+            }}
+          >
+            {themeOptions.map(({ id, label }) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <fieldset className="profile-chart-reading">
+          <legend>图幅与字号</legend>
+          {readingControls.map(([key, label, min, max]) => (
+            <label key={key}>
+              <span>{label}</span>
+              <input
+                type="range"
+                aria-label={label}
+                min={min}
+                max={max}
+                value={draftReading[key]}
+                onChange={(event) =>
+                  setDraftReading({
+                    ...draftReading,
+                    [key]: Number(event.target.value),
+                  })
+                }
+              />
+              <output>{draftReading[key]}%</output>
+            </label>
+          ))}
+          <label className="profile-density-minimum">
+            <span>玫瑰图样式</span>
+            <select
+              value={draftReading.roseStyle}
+              onChange={(event) => {
+                const roseStyle = event.target.value;
+                if (roseStyle === "line" || roseStyle === "filled")
+                  setDraftReading({ ...draftReading, roseStyle });
+              }}
+            >
+              <option value="line">雷达折线</option>
+              <option value="filled">填充雷达</option>
+            </select>
+          </label>
+          <label className="profile-density-minimum">
+            <span>空气密度纵轴起点（kg/m³）</span>
+            <input
+              type="number"
+              min="0"
+              step="any"
+              required
+              value={densityMinimum}
+              onChange={(event) => setDensityMinimum(event.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            className="ww-button"
+            onClick={() => {
+              setDraftReading(readingDefault);
+              setDensityMinimum(String(readingDefault.densityMinimum));
+            }}
+          >
+            恢复默认
+          </button>
+        </fieldset>
         {profileError && (
           <p className="ww-field-error" role="alert">
             {profileError}

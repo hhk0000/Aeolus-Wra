@@ -1,0 +1,45 @@
+.ww-gallery-chart {
+  position: relative;
+  min-width: 0;
+}
+.ww-save-figure {
+  position: absolute;
+  z-index: 2;
+  opacity: 0;
+  pointer-events: none;
+  width: 86px;
+  padding: 5px;
+  border-radius: 6px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-bg, white);
+  color: inherit;
+  cursor: pointer;
+  font-size: 12px;
+}
+.ww-gallery-chart:hover .ww-save-figure.is-visible,
+.ww-save-figure:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .ww-save-figure {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.ww-gallery-chart .ww-coverage {
+  border-bottom: 1px solid var(--ui-line);
+}
+.ww-gallery-chart .ww-coverage > summary {
+  padding: 16px 4px;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+.ww-coverage > summary small {
+  float: right;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-ink-secondary);
+}

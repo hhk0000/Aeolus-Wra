@@ -53,7 +53,6 @@ export default function WorkspaceReportExport({
       title={[projectName, tower.name, "风资源分析报告"]
         .filter(Boolean)
         .join(" · ")}
-      expanded
       renderOutput={(run, id, output) => (
         <InteractiveResultView
           run={run}

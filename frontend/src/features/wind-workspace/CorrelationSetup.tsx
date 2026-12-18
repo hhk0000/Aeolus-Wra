@@ -27,6 +27,13 @@ export default function CorrelationSetup({
     .sort((a, b) => Number(b.kind === "qc") - Number(a.kind === "qc"));
   const dirs = all.filter((f) => means(f.dataset, "direction").length);
   const left = targets.find((f) => f.id === d.leftFileId) ?? targets[0];
+  const towerJobs = state.correlationJobs.filter((job) =>
+    state.files.some(
+      (file) =>
+        file.id === job.leftFileId && file.towerId === state.activeTowerId,
+    ),
+  );
+  const latestJob = towerJobs.at(-1);
   const same = d.mode === "same-tower";
   const others = speed.filter((f) =>
     d.mode === "reference"
@@ -213,18 +220,7 @@ export default function CorrelationSetup({
             sourceLabel(f, state),
           ),
           runs: [run],
-          title:
-            "Y " +
-            a.height +
-            "m " +
-            a.arm +
-            " / X " +
-            b.height +
-            "m " +
-            b.arm +
-            (dc
-              ? " · 风向 " + dc.height + "m " + dc.name + " · " + dir?.file.name
-              : " · 全风向"),
+          title: `Y ${a.height} m / X ${b.height} m`,
         };
         onChange((prev) => ({
           ...prev,
@@ -277,8 +273,8 @@ export default function CorrelationSetup({
     }
   const channelOptions = (cs: typeof ys) =>
     cs.map((c) => (
-      <option key={c.id} value={c.id}>
-        {c.height} m · {c.name} {c.arm}
+      <option key={c.id} value={c.id} title={c.name}>
+        {[c.height + " m", c.arm, c.id].filter(Boolean).join(" · ")}
       </option>
     ));
   const fileOptions = (fs: typeof all) =>
@@ -369,9 +365,9 @@ export default function CorrelationSetup({
           ) : (
             <>
               {rows.map((r, i) => (
-                <div className="eng-pair eng-row" key={i}>
+                <div className="eng-pair eng-row eng-correlation-pair" key={i}>
                   <label>
-                    目标风速 Y
+                    <span className="eng-pair-heading">目标风速 Y</span>
                     <select
                       value={r.y}
                       onChange={(e) => edit(i, { y: e.target.value })}
@@ -381,7 +377,7 @@ export default function CorrelationSetup({
                     </select>
                   </label>
                   <label>
-                    参考风速 X
+                    <span className="eng-pair-heading">参考风速 X</span>
                     <select
                       value={r.x}
                       onChange={(e) => edit(i, { x: e.target.value })}
@@ -394,7 +390,7 @@ export default function CorrelationSetup({
                     <>
                       {!same && (
                         <label>
-                          分区风向来源
+                          <span className="eng-pair-heading">分区风向来源</span>
                           <select
                             value={r.directionFile}
                             onChange={(e) => {
@@ -415,7 +411,7 @@ export default function CorrelationSetup({
                         </label>
                       )}{" "}
                       <label>
-                        风向高度
+                        <span className="eng-pair-heading">风向高度</span>
                         <select
                           value={r.direction}
                           onChange={(e) =>
@@ -611,104 +607,23 @@ export default function CorrelationSetup({
           {error}
         </p>
       )}
-      {state.correlationJobs.length > 0 &&
-        (() => {
-          const latestJob = state.correlationJobs.at(-1)!;
-          const firstRun = latestJob.runs?.[0]?.outputs?.["correlation"];
-          const rows = (firstRun?.rows ?? []) as Record<string, unknown>[];
-          const bestRow =
-            [...rows]
-              .filter((r) => typeof r.r === "number")
-              .sort((a, b) => Number(b.count ?? 0) - Number(a.count ?? 0))[0] ??
-            rows[0];
-          const pairedCount = firstRun?.summary?.paired_count;
-          return (
-            <div
-              className="ww-inline-feedback"
-              role="region"
-              aria-label="已生成相关性分析速览"
-            >
-              <div className="ww-inline-feedback-head">
-                <div>
-                  <strong>
-                    已完成 {state.correlationJobs.length} 项相关性分析任务
-                  </strong>
-                  <span>
-                    最近任务：
-                    {latestJob.title || latestJob.sourceLabels.join(" ↔ ")}{" "}
-                  </span>
-                </div>
-                {onOpenGallery && (
-                  <button
-                    type="button"
-                    className="ww-text-button"
-                    onClick={() =>
-                      onOpenGallery({
-                        filter: "correlation",
-                        activeId: latestJob.id,
-                        pairIndex: 0,
-                      })
-                    }
-                  >
-                    打开相关性图表 →
-                  </button>
-                )}
-              </div>
-              <div className="ww-inline-metrics">
-                <div>
-                  <span>同期有效配对样本</span>
-                  <strong>
-                    {typeof pairedCount === "number"
-                      ? `${pairedCount.toLocaleString()} 条`
-                      : "—"}
-                  </strong>
-                </div>
-                <div>
-                  <span>
-                    代表扇区相关系数 r
-                    {bestRow?.label ? ` (${String(bestRow.label)})` : ""}
-                  </span>
-                  <strong>
-                    {typeof bestRow?.r === "number"
-                      ? bestRow.r.toFixed(4)
-                      : "—"}
-                  </strong>
-                </div>
-                <div>
-                  <span>决定系数 R²</span>
-                  <strong>
-                    {typeof bestRow?.r_squared === "number"
-                      ? bestRow.r_squared.toFixed(4)
-                      : "—"}
-                  </strong>
-                </div>
-                <div>
-                  <span>回归斜率 / 扇区数</span>
-                  <strong>
-                    {typeof bestRow?.slope === "number"
-                      ? `k=${bestRow.slope.toFixed(3)} · ${latestJob.sectors}扇区`
-                      : `${latestJob.sectors} 扇区`}
-                  </strong>
-                </div>
-              </div>
-            </div>
-          );
-        })()}
       <div className="ww-save-bar">
         <p>
           {overlap ? rows.length : 0} 组配对 ·{" "}
           {sectors === 1 ? "全风向" : sectors + " 扇区"}
+          {latestJob &&
+            ` · 最近运行 ${latestJob.runs?.[0] ? new Date(latestJob.runs[0].created_at).toLocaleString() : (latestJob.title ?? "已保存")}`}
         </p>
         <div className="ww-save-actions">
           {onOpenGallery && (
             <button
               type="button"
               className="ww-button"
-              disabled={!state.correlationJobs.length}
+              disabled={!latestJob}
               onClick={() =>
                 onOpenGallery({
                   filter: "correlation",
-                  activeId: state.correlationJobs.at(-1)?.id,
+                  activeId: latestJob?.id,
                   pairIndex: 0,
                 })
               }

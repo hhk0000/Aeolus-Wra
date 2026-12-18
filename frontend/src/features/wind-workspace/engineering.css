@@ -35,6 +35,10 @@
   color: var(--ui-sage);
   background: var(--ui-sage-soft);
 }
+.ww-workspace-board.eng-board .ww-primary-tabs .eng-sub button[aria-current] {
+  color: var(--ui-ink);
+  font-weight: 700;
+}
 .eng-board [hidden] {
   display: none !important;
 }
@@ -183,6 +187,18 @@
   color: var(--ui-muted);
   font-size: 13px;
 }
+@media (min-width: 1150px) {
+  .eng-correlation-pair + .eng-correlation-pair .eng-pair-heading {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .eng-corr .eng-correlation-pair {
+    margin-bottom: 0;
+  }
+}
 .eng-pair :is(input, select) {
   display: block;
   width: 100%;
@@ -216,6 +232,16 @@
 }
 .eng-settings[open] summary {
   margin-bottom: 12px;
+}
+.eng-calculation-settings > summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.eng-calculation-settings > .eng-settings > summary {
+  cursor: pointer;
+}
+.ww-calculation-panel > .eng-line:last-child {
+  margin-top: 16px;
 }
 .eng-main .ww-fields > * {
   min-width: 0;

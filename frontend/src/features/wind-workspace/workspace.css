@@ -1096,6 +1096,104 @@
   font-size: 9px;
   color: var(--ui-muted);
 }
+.ww-results .ww-gallery-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ww-correlation-history,
+.ww-gallery-overview {
+  overflow-wrap: anywhere;
+}
+.ww-correlation-history {
+  padding: 10px 8px;
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+.ww-correlation-history summary {
+  cursor: pointer;
+}
+.ww-results .ww-correlation-caption {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.ww-correlation-caption label {
+  white-space: nowrap;
+}
+.ww-overview-previews {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(400px, calc(50% - 9px))), 1fr));
+  gap: 18px;
+  margin-top: 18px;
+}
+.ww-overview-previews section {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+}
+.ww-overview-previews section h3 {
+  margin: 0 0 8px;
+}
+.ww-overview-plot {
+  display: grid;
+  place-items: center;
+  block-size: clamp(210px, 56cqw, 320px);
+  margin-bottom: 10px;
+}
+.ww-overview-plot > figure {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+}
+.ww-results .ww-overview-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-width: 100%;
+  object-fit: contain;
+}
+.ww-overview-plot > .ww-rose-figure {
+  max-width: 390px;
+}
+.ww-overview-plot-note {
+  color: var(--ui-ink);
+  font-size: 13px;
+}
+.ww-overview-note-line {
+  display: block;
+  text-align: end;
+}
+.ww-overview-card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin-bottom: 8px;
+}
+.ww-chart-list .ww-overview-directory-marker {
+  visibility: hidden;
+}
+.ww-overview-previews section > .ww-text-button {
+  align-self: flex-start;
+  margin-top: auto;
+}
+.ww-overview-detail-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ww-overview-detail-links:not(:empty) {
+  margin-top: 16px;
+}
 .ww-correlation-caption select {
   max-width: 180px;
 }
@@ -2084,18 +2182,45 @@
   margin: 0;
   align-items: end;
 }
-.ww-iec-options,
-.ww-turbulence-threshold {
-  display: flex;
-  align-items: end;
-  flex-wrap: wrap;
-  gap: 8px 12px;
+.ww-chart-controls .ww-turbulence-threshold input {
+  width: 92px;
+  max-width: 100%;
 }
-.ww-turbulence-threshold {
-  grid-column: 1 / -1;
+.ww-plot-legend button {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  border: 0;
+  border-radius: 5px;
+  padding: 5px 3px;
+  cursor: pointer;
 }
-.ww-turbulence-threshold input {
-  width: 130px;
+.ww-plot-legend button:not(:disabled):hover {
+  background: var(--ui-table-head);
+}
+.ww-plot-legend button[aria-pressed="false"] span {
+  color: var(--ui-ink-secondary) !important;
+  text-decoration: line-through;
+}
+.ww-plot-legend button[aria-pressed="false"] i {
+  opacity: 0.35;
+}
+.ww-plot-legend button:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.ww-tier-chart > h3[hidden] {
+  display: none;
+}
+.ww-tier-chart .ww-chart-data {
+  margin-top: 12px;
+  border-top: 1px solid var(--ui-line);
+}
+.ww-chart-data summary {
+  padding: 12px 0 2px;
+  cursor: pointer;
+  color: var(--ui-ink-secondary);
+  font-size: 13px;
 }
 .ww-result-table tbody tr.ww-turbulence-reference-row > :is(th, td) {
   font-weight: 700;
@@ -2307,8 +2432,7 @@
   }
 }
 .ww-chart-actions,
-.ww-month-controls,
-.ww-series-options {
+.ww-month-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3409,76 +3533,25 @@
   display: grid;
   gap: 4px;
 }
+
 .ww-assessment-tree-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  font-weight: 600;
 }
 .ww-assessment-tree-caret {
-  font-style: normal;
-  font-size: 11px;
-  color: var(--ui-muted);
-  width: 12px;
-  display: inline-block;
-  text-align: center;
+  width: 7px;
+  height: 7px;
+  margin: 0 3px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+[aria-expanded="true"] > .ww-assessment-tree-caret {
+  transform: rotate(45deg);
 }
 .ww-assessment-tree-children {
-  position: relative;
   display: grid;
-  gap: 4px;
-  padding: 2px 0 4px 22px;
-}
-.ww-assessment-tree-children::before {
-  content: "";
-  position: absolute;
-  left: 11px;
-  top: 2px;
-  bottom: 14px;
-  width: 1.5px;
-  background: var(--ww-line);
-}
-.ww-workspace-board .ww-primary-tabs .ww-assessment-tree-item {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 36px;
-  padding: 7px 10px;
-  border-radius: 7px;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--ui-muted);
-  background: transparent;
-}
-.ww-workspace-board .ww-primary-tabs .ww-assessment-tree-item::before {
-  content: "";
-  position: absolute;
-  left: -11px;
-  top: 50%;
-  width: 9px;
-  height: 1.5px;
-  background: var(--ww-line);
-}
-.ww-workspace-board .ww-primary-tabs .ww-assessment-tree-item:hover {
-  color: var(--ui-ink);
-  background: var(--ui-soft);
-}
-.ww-workspace-board .ww-primary-tabs .ww-assessment-tree-item.active {
-  background: var(--ui-sage-soft);
-  color: var(--ui-on-selected);
-  font-weight: 600;
-  box-shadow: inset 2.5px 0 0 var(--ui-sage);
-}
-.ww-workspace-board .ww-primary-tabs .ww-assessment-tree-item span {
-  font-size: 12.5px;
-  margin-right: 0;
-  color: inherit;
-}
-.ww-assessment-tree-meta {
-  font-size: 11px;
-  color: var(--ui-muted);
-  font-variant-numeric: tabular-nums;
+  gap: 2px;
+  padding-left: 20px;
 }
 .ww-assessment-section-header {
   display: flex;
@@ -3519,25 +3592,12 @@
   font-size: 12.5px;
   color: var(--ui-muted);
 }
-.ww-longterm-quick-spans {
-  display: grid;
-  gap: 4px;
-  font-size: 12.5px;
-  color: var(--ui-muted);
-}
-.ww-longterm-quick-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.ww-longterm-period-inputs select {
+  min-width: 96px;
 }
 .ww-chip-button {
   padding: 6px 10px;
   font-size: 12.5px;
-}
-.ww-chip-button.is-selected {
-  background: var(--ui-sage-soft);
-  color: var(--ui-on-selected);
-  border-color: var(--ui-sage);
 }
 .ww-longterm-period-actions {
   display: flex;
@@ -3684,15 +3744,17 @@
   gap: 8px;
 }
 .ww-step-dot {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
+  background: #a1a1aa;
   border-radius: 50%;
   flex-shrink: 0;
 }
 .ww-step-dot-done {
   background: #16a34a;
 }
-.ww-step-dot-warn {
+.ww-step-dot-warn,
+.ww-step-dot-outdated {
   background: #d97706;
 }
 .ww-dropzone {
@@ -4021,6 +4083,31 @@
   font-size: 13.5px;
   color: inherit;
   margin-right: 0;
+}
+:root .ww-assessment .ww-workspace-board .ww-workspace-toolbar {
+  padding: 8px 0;
+  border: none;
+  background: transparent !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.ww-assessment .ww-primary-tabs button > .ww-assessment-tree-label:first-child {
+  margin-right: auto;
+  color: var(--ui-ink);
+  font-size: 14px;
+}
+.ww-assessment .ww-primary-tabs button.ww-assessment-tree-item {
+  min-height: 34px !important;
+  padding-block: 6px !important;
+}
+.ww-assessment .ww-primary-tabs .ww-assessment-tree-item > span:first-child {
+  font-size: 13px;
+}
+.ww-assessment .ww-primary-tabs button.active {
+  background: var(--ui-sage-soft) !important;
+  border-color: transparent !important;
+  box-shadow: inset 3px 0 var(--ui-sage) !important;
 }
 .ww-assessment .ww-panel {
   display: flex;
@@ -4455,10 +4542,6 @@
   tr:is(.ww-row-linked, .ww-row-pinned)
   > :first-child {
   box-shadow: inset 3.5px 0 0 var(--ui-sage);
-}
-
-[aria-expanded="true"] .ww-assessment-tree-label > .ww-assessment-tree-caret {
-  transform: rotate(90deg);
 }
 
 .ww-assessment-tree-collapse {

@@ -24,7 +24,7 @@ function chartCaption(svg: SVGSVGElement, title: string) {
 }
 
 /** Keep the HTML legend with its figure when the SVG becomes a standalone image. */
-function copyFigure(svg: SVGSVGElement, title: string) {
+export function copyFigure(svg: SVGSVGElement, title: string) {
   const figure = document.createElement("figure");
   const caption = document.createElement("figcaption");
   caption.textContent = chartCaption(svg, title);
@@ -50,6 +50,7 @@ function copyFigure(svg: SVGSVGElement, title: string) {
     const measure = document.createElement("canvas").getContext("2d");
     if (measure) measure.font = `15px ${EXCEL.font}`;
     for (const item of legend) {
+      if (item.closest('[aria-pressed="false"]')) continue;
       const label = item.textContent?.trim() ?? "";
       const width =
         (measure?.measureText(label).width ?? label.length * 15) + 55;
@@ -85,15 +86,10 @@ function copyFigure(svg: SVGSVGElement, title: string) {
   return figure;
 }
 
-export function reportSnapshot(
-  root: ParentNode,
-  title: string,
-  excluded?: string,
-): string {
+export function reportSnapshot(root: ParentNode, title: string): string {
   const snapshot = document.createElement("div");
   for (const item of root.querySelectorAll("svg,table")) {
-    if (item.closest("details") || (excluded && item.closest(excluded)))
-      continue;
+    if (item.closest("details:not(.ww-chart-data)")) continue;
     if (item instanceof SVGSVGElement) {
       snapshot.append(copyFigure(item, title));
       continue;

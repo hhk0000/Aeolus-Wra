@@ -8,7 +8,7 @@ import AlgorithmTools from "./AlgorithmTools";
 import LongTermSetup from "./LongTermSetup";
 import type { GalleryTarget } from "./ResultsWorkspace";
 import EngineeringResults from "./EngineeringResults";
-import { configurationSnapshot } from "./model";
+
 import type { WorkspaceTab, WorkspaceViewProps } from "./model";
 import "./workspace.css";
 import "./engineering.css";
@@ -20,7 +20,7 @@ interface Props extends WorkspaceViewProps {
 }
 
 export default function AnalysisWorkspace(props: Props) {
-  const { state, onChange, onNotice, projectName, onOpenGallery } = props;
+  const { state, onChange, onOpenGallery } = props;
   const pathInfo = projectPath(state);
   const groups = engineeringGroups(state);
   const steps = groups.flatMap((g) => g.steps);
@@ -33,32 +33,24 @@ export default function AnalysisWorkspace(props: Props) {
           ? "data"
           : state.activeTab === "review"
             ? "data"
-            : state.activeTab),
+            : state.activeTab === "delivery"
+              ? "hub"
+              : state.activeTab === "analysis"
+                ? "period"
+                : state.activeTab),
     ),
   );
   const current = steps[index];
   const path = guidedSteps(state);
-  const position = path.indexOf(current.id);
   const order = steps.filter((s) => s.id === current.id || path.includes(s.id));
   const cursor = order.indexOf(current);
   const next = order[cursor + 1];
   const go = (id: WorkspaceTab) =>
-    onChange((prev) => ({ ...prev, activeTab: id }));
+    onChange((prev) => ({
+      ...prev,
+      activeTab: id === "analysis" ? "period" : id,
+    }));
   const tower = state.towers.find((t) => t.id === state.activeTowerId)!;
-  function downloadConfiguration() {
-    const data = configurationSnapshot(state, projectName);
-    const blob = new Blob([JSON.stringify(data, null, 2)], {
-      type: "application/json;charset=utf-8",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${projectName.replace(/[\\/:*?"<>|]/g, "_")}_分析配置.json`;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    onNotice("分析配置已导出；数据和完整运行快照可在相应结果中单独导出。");
-  }
-
   return (
     <div className="ww-workspace ww-page-enter">
       <div className="ww-workspace-board eng-board">
@@ -97,14 +89,6 @@ export default function AnalysisWorkspace(props: Props) {
           </nav>
         </div>
         <div className="eng-main">
-          <div className="eng-line">
-            <strong>{current.title}</strong>
-            <small>
-              {position < 0
-                ? "专项分析"
-                : `第 ${cursor + 1} / ${order.length} 步`}
-            </small>
-          </div>
           {current.id !== "data" &&
             current.id !== "concurrent" &&
             state.towers.length > 1 && (
@@ -141,10 +125,8 @@ export default function AnalysisWorkspace(props: Props) {
           {current.id === "extreme" && (
             <AlgorithmTools key={tower.id + current.id} {...props} />
           )}
-          {(current.id === "delivery" || current.id === "hub") && (
-            <EngineeringResults {...props} go={go} />
-          )}
-          {(current.id === "analysis" || current.id === "period") && (
+          {current.id === "hub" && <EngineeringResults {...props} go={go} />}
+          {current.id === "period" && (
             <AnalysisSetup key={tower.id + current.id} {...props} />
           )}
           {current.id === "correlation" && <CorrelationSetup {...props} />}
@@ -179,11 +161,6 @@ export default function AnalysisWorkspace(props: Props) {
               <LongTermSetup key={tower.id} {...props} />
             ))}
 
-          {current.id === "delivery" && (
-            <button className="ww-text-button" onClick={downloadConfiguration}>
-              导出配置
-            </button>
-          )}
           <div className="eng-line">
             <button
               className="ww-button"

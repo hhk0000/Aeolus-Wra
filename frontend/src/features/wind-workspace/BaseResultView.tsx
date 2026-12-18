@@ -428,7 +428,7 @@ export function CartesianPlot({
           : ["mean_speed", ...(!isAnnual ? ["power_density"] : [])];
   const used = keys.filter((key) => rows.some((r) => numeric(r[key])));
   if (!used.length || !rows.length) return null;
-  const tickSize = 13;
+  const tickSize = compact ? 17 : 13;
   const axisSize = textSize(tickSize);
   const frequencyTop = isFrequency
     ? frequencyAxisMaximum(
@@ -494,7 +494,7 @@ export function CartesianPlot({
     String(row.period ?? row.bin ?? row.label ?? row.group ?? "");
   const labelInterval = Math.max(
     1,
-    Math.ceil(rows.length / (compact ? 6 : 13)),
+    Math.ceil(rows.length / (compact ? 8 : 13)),
   );
   return (
     <figure className="ww-plot-figure">
@@ -517,27 +517,18 @@ export function CartesianPlot({
         />
         {compact &&
           dual &&
-          rows.map(
-            (_, i) =>
-              i % labelInterval === 0 && (
-                <line
-                  key={`v-${i}`}
-                  x1={x(i)}
-                  x2={x(i)}
-                  y1={top}
-                  y2={bottom}
-                  stroke={EXCEL.grid}
-                />
-              ),
-          )}
+          rows.map((_, i) => (
+            <line
+              key={`v-${i}`}
+              x1={x(i)}
+              x2={x(i)}
+              y1={top}
+              y2={bottom}
+              stroke={EXCEL.grid}
+            />
+          ))}
         {dual ? (
-          <WindAxisTicks
-            left={left}
-            right={right}
-            maximum={maxFor}
-            y={y}
-            sparse={compact}
-          />
+          <WindAxisTicks left={left} right={right} maximum={maxFor} y={y} />
         ) : isFrequency ? (
           <FrequencyAxisTicks
             left={left}
@@ -667,19 +658,19 @@ export function CartesianPlot({
                     >
                       {k === 0 ? (
                         <rect
-                          x={cx - 3}
-                          y={cy - 3}
-                          width="6"
-                          height="6"
+                          x={cx - 6}
+                          y={cy - 6}
+                          width="12"
+                          height="12"
                           transform={`rotate(45 ${cx} ${cy})`}
                           fill={seriesColor(key, k)}
                         />
                       ) : (
                         <rect
-                          x={cx - 3}
-                          y={cy - 3}
-                          width="6"
-                          height="6"
+                          x={cx - 5}
+                          y={cy - 5}
+                          width="10"
+                          height="10"
                           fill={seriesColor(key, k)}
                         />
                       )}

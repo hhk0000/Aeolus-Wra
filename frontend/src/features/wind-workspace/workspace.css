@@ -972,20 +972,20 @@
   margin-top: 5px;
 }
 .ww-mini-source {
-  width: 5px;
-  height: 5px;
-  background: #98afc6;
+  width: 7px;
+  height: 7px;
+  background: #3977b6;
   border-radius: 50%;
   flex-shrink: 0;
 }
 .ww-mini-source.qc {
-  background: #8db49b;
+  background: #258257;
 }
 .ww-mini-source.result {
-  background: #d6b177;
+  background: #b67719;
 }
 .ww-mini-source.reference {
-  background: #aa9bc3;
+  background: #7956b3;
 }
 .ww-chevron {
   margin-left: auto;

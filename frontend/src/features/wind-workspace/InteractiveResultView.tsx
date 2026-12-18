@@ -1177,6 +1177,8 @@ export function InteractiveResultView({
       setRun(next);
     } catch (e) {
       setError((e as Error).message);
+      if (outputId === "weibull")
+        setMethod(String(run.config.weibull_method ?? "mle"));
       setMinimumSamples(String(run.config.turbulence_minimum_samples ?? 20));
 
       setSectors(Number(run.config.sectors ?? 16));
@@ -1521,8 +1523,9 @@ export function InteractiveResultView({
                       disabled={busy}
                       value={method}
                       onChange={(e) => {
-                        setMethod(e.target.value);
-                        setError("");
+                        const nextMethod = e.target.value;
+                        setMethod(nextMethod);
+                        void recalculate({ weibull_method: nextMethod });
                       }}
                     >
                       {Object.entries(weibullMethods).map(([value, label]) => (
@@ -1532,14 +1535,6 @@ export function InteractiveResultView({
                       ))}
                     </select>
                   </label>
-                  <button
-                    type="button"
-                    className="ww-button"
-                    disabled={busy}
-                    onClick={() => void recalculate({ weibull_method: method })}
-                  >
-                    开始计算
-                  </button>
                 </>
               )}
               {(outputId === "correlation" || (isRose && custom)) && (

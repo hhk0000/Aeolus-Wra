@@ -41,43 +41,37 @@ export function WindAxisTicks({
   right,
   maximum,
   y,
-  sparse = false,
 }: {
   left: number;
   right: number;
-  sparse?: boolean;
   maximum: (field: string) => number;
   y: (value: number, field: string) => number;
 }) {
   return windAxes.flatMap((field, side) => {
     const top = maximum(field);
     const step = windAxisStep(field, top);
-    const divisions = Math.round(top / step);
-    const stride = sparse ? Math.max(1, Math.ceil(divisions / 4)) : 1;
-    return Array.from({ length: divisions + 1 }, (_, i) => i)
-      .filter((i) => i % stride === 0)
-      .map((i) => {
-        const tick = i * step;
-        const position = y(tick, field);
-        return (
-          <g key={`${field}-${i}`} data-axis-tick={field}>
-            <line
-              x1={side ? right : left}
-              x2={side ? right + 4 : right}
-              y1={position}
-              y2={position}
-              stroke={side ? EXCEL.axis : EXCEL.grid}
-            />
-            <text
-              x={side ? right + 7 : left - 6}
-              y={position + 4}
-              textAnchor={side ? "start" : "end"}
-              fill={EXCEL.series[side]}
-            >
-              {tick}
-            </text>
-          </g>
-        );
-      });
+    return Array.from({ length: Math.round(top / step) + 1 }, (_, i) => {
+      const tick = i * step;
+      const position = y(tick, field);
+      return (
+        <g key={`${field}-${i}`} data-axis-tick={field}>
+          <line
+            x1={side ? right : left}
+            x2={side ? right + 4 : right}
+            y1={position}
+            y2={position}
+            stroke={side ? EXCEL.axis : EXCEL.grid}
+          />
+          <text
+            x={side ? right + 7 : left - 6}
+            y={position + 4}
+            textAnchor={side ? "start" : "end"}
+            fill={EXCEL.series[side]}
+          >
+            {tick}
+          </text>
+        </g>
+      );
+    });
   });
 }

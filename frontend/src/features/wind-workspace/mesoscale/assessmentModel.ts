@@ -35,6 +35,10 @@ export type Source = {
   year?: number;
   mean_speed?: number;
   annual?: number[];
+  monthly_labels?: string[];
+  annual_monthly?: (number | null)[][];
+  annual_monthly_variance?: (number | null)[];
+  long_term_monthly?: (number | null)[];
   deviation?: number;
   density_by_year?: Record<string, number>;
   density_constant?: number | null;

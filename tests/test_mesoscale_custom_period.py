@@ -240,3 +240,33 @@ def test_custom_period_rejects_invalid_ranges(tmp_path):
     for payload in cases:
         res = client.post(f"{base}/files/source/{source_id}/long-term", json=payload)
         assert res.status_code == 422, f"Expected 422 for {payload}, got {res.status_code}"
+
+
+def test_annual_monthly_variance_and_long_term_monthly(tmp_path):
+    client = TestClient(create_app(tmp_path))
+    base = "/api/v1/reports/assessment"
+
+    def speed_fn(stamp: datetime) -> float:
+        if stamp.year == 2020:
+            return 6.0
+        return 5.0 if stamp.month <= 6 else 7.0
+
+    txt = _make_hourly_txt(datetime(2020, 1, 1, 0), datetime(2022, 1, 1, 0), speed_fn)
+    body = client.post(
+        f"{base}/files/source", files={"file": ("variance.txt", txt.encode())}
+    ).json()
+
+    assert body["monthly_labels"] == [f"{m}月" for m in range(1, 13)]
+    assert len(body["annual_monthly"]) == 2
+    assert body["annual_monthly_variance"][0] == pytest.approx(0.0, abs=1e-9)
+    assert body["annual_monthly_variance"][1] == pytest.approx(1.0, abs=1e-9)
+    assert body["long_term_monthly"][0] == pytest.approx(5.5, abs=1e-6)
+    assert body["long_term_monthly"][6] == pytest.approx(6.5, abs=1e-6)
+
+    rolling = client.post(
+        f"{base}/files/source/{body['id']}/long-term",
+        json={"period_start": "2020-07-01", "period_end": "2021-07-01"},
+    ).json()
+    assert rolling["monthly_labels"][0] == "7月"
+    assert rolling["monthly_labels"][-1] == "6月"
+    assert rolling["annual_monthly_variance"][0] == pytest.approx(0.25, abs=1e-9)

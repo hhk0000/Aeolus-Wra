@@ -1121,7 +1121,10 @@
 }
 .ww-overview-previews {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(400px, calc(50% - 9px))), 1fr));
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(400px, calc(50% - 9px))), 1fr)
+  );
   gap: 18px;
   margin-top: 18px;
 }
@@ -3272,7 +3275,7 @@
 }
 .ww-longterm-bar-cell {
   display: inline-grid;
-  grid-template-columns: 3.4em 112px;
+  grid-template-columns: 3.4em 112px auto;
   gap: 10px;
   align-items: center;
   white-space: nowrap;
@@ -3552,24 +3555,6 @@
   display: grid;
   gap: 2px;
   padding-left: 20px;
-}
-.ww-assessment-section-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 12px;
-  margin-bottom: 14px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--ww-line);
-}
-.ww-assessment-section-header span {
-  font-size: 12px;
-  color: var(--ui-muted);
-}
-.ww-assessment-section-header h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
 }
 .ww-longterm-period-bar {
   display: grid;
@@ -4769,4 +4754,161 @@
       opacity: 1;
     }
   }
+}
+
+/* Typical-year monthly variance & comparison chart */
+.ww-variance-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ww-muted, #6b7280);
+}
+
+.ww-variance-cell.is-typical {
+  color: var(--ww-text, #111827);
+  font-weight: 600;
+}
+
+.ww-variance-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  border-radius: 999px;
+  background: rgba(5, 150, 105, 0.12);
+  color: #047857;
+}
+
+.ww-typical-monthly-chart {
+  margin-top: 20px;
+  padding: 16px 18px;
+  border: 1px solid var(--ww-border, #e5e7eb);
+  border-radius: 10px;
+  background: var(--ww-surface, #ffffff);
+}
+
+.ww-typical-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.ww-typical-chart-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.ww-typical-chart-reset {
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ui-ink-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ww-typical-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--ui-line);
+  margin-bottom: 8px;
+}
+
+.ww-typical-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ui-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ww-typical-legend-item[aria-pressed="true"],
+.ww-typical-legend-item:hover,
+.ww-typical-chart-reset:hover {
+  background: var(--ui-table-head);
+  color: var(--ui-ink);
+}
+
+.ww-typical-legend-item small {
+  color: var(--ui-muted);
+  font-size: 10px;
+}
+
+.ww-typical-legend-item[aria-pressed="false"] .ww-typical-swatch {
+  filter: grayscale(1);
+  opacity: 0.4;
+}
+
+.ww-typical-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.ww-typical-swatch.is-dashed {
+  height: 0;
+  border-top: 2px dashed #b91c1c;
+}
+
+.ww-typical-chart-stage {
+  position: relative;
+}
+
+.ww-typical-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ww-typical-month-hit:focus {
+  outline: none;
+}
+
+.ww-typical-chart-tooltip {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  min-width: 170px;
+  padding: 8px 10px;
+  font-size: 12px;
+  border: 1px solid var(--ww-border, #e5e7eb);
+  border-radius: 8px;
+  background: var(--ww-surface, rgba(255, 255, 255, 0.96));
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+  pointer-events: none;
+}
+
+.ww-typical-chart-tooltip strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.ww-typical-chart-tooltip > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.6;
+}
+
+.ww-typical-chart-tooltip b {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
 }

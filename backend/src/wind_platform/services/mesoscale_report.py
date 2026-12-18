@@ -303,6 +303,57 @@ def annual_observations(observations, boundary):
     return buckets
 
 
+def _annual_monthly_stats(records, start, end, boundary):
+    start_month = boundary.month if boundary is not None else 1
+    month_order = [((start_month - 1 + offset) % 12) + 1 for offset in range(12)]
+    monthly_labels = [f"{month}月" for month in month_order]
+    per_year_month: dict[tuple[int, int], list[float]] = {}
+    overall_month: dict[int, list[float]] = {m: [0.0, 0] for m in month_order}
+
+    for stamp, (speed, _) in records.items():
+        if not math.isfinite(speed):
+            continue
+        year = period_year(stamp, boundary)
+        if year < start or year > end:
+            continue
+        key = (year, stamp.month)
+        bucket = per_year_month.get(key)
+        if bucket is None:
+            per_year_month[key] = [speed, 1]
+        else:
+            bucket[0] += speed
+            bucket[1] += 1
+        overall_month[stamp.month][0] += speed
+        overall_month[stamp.month][1] += 1
+
+    annual_monthly = []
+    annual_monthly_variance = []
+    for year in range(start, end + 1):
+        row = []
+        valid_means = []
+        for month in month_order:
+            bucket = per_year_month.get((year, month))
+            if bucket and bucket[1] > 0:
+                mean_val = bucket[0] / bucket[1]
+                row.append(mean_val)
+                valid_means.append(mean_val)
+            else:
+                row.append(None)
+        annual_monthly.append(row)
+        if valid_means:
+            avg = sum(valid_means) / len(valid_means)
+            variance = sum((v - avg) ** 2 for v in valid_means) / len(valid_means)
+            annual_monthly_variance.append(variance)
+        else:
+            annual_monthly_variance.append(None)
+
+    long_term_monthly = [
+        (overall_month[month][0] / overall_month[month][1]) if overall_month[month][1] > 0 else None
+        for month in month_order
+    ]
+    return monthly_labels, annual_monthly, annual_monthly_variance, long_term_monthly
+
+
 def natural_window(coverage):
     complete_years = {
         row["year"] for row in coverage if row["dates_covered"] and row["valid_count"]
@@ -650,6 +701,12 @@ def assessment_source(
         return {**source, "window_years": 0, "coverage_error": coverage_error}
     _, _, _, _, _, start, annual, mean, year, _, _ = selection
     end = start + len(annual) - 1
+    (
+        monthly_labels,
+        annual_monthly,
+        annual_monthly_variance,
+        long_term_monthly,
+    ) = _annual_monthly_stats(records, start, end, boundary)
     return {
         **source,
         "start_year": start,
@@ -671,6 +728,10 @@ def assessment_source(
         "year": year,
         "mean_speed": mean,
         "annual": annual,
+        "monthly_labels": monthly_labels,
+        "annual_monthly": annual_monthly,
+        "annual_monthly_variance": annual_monthly_variance,
+        "long_term_monthly": long_term_monthly,
         "deviation": (annual[year - start] - mean) / mean * 100,
     }
 

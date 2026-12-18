@@ -8,6 +8,7 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 
+import numpy as np
 from pydantic import BaseModel, Field, model_validator
 
 from wind_platform.core.calculations import CalculationError
@@ -441,9 +442,7 @@ def parse_timestamp(text: str, timezone: str, format_: str, zone: tzinfo | None 
     return value.astimezone(UTC)
 
 
-def parse_dataset(content: bytes, options: ParseOptions) -> dict:
-    text, encoding = decode_text(content)
-    lines = text.splitlines()
+def _validate_layout(lines: list[str], options: ParseOptions):
     if options.data_line <= options.header_line or options.data_line > len(lines):
         raise CalculationError("数据起始行应晚于表头且在文件范围内。")
     if options.timestamp_position not in {"start", "end"}:
@@ -466,6 +465,13 @@ def parse_dataset(content: bytes, options: ParseOptions) -> dict:
             raise CalculationError(f"不支持的要素/单位：{channel.quantity}/{channel.unit}。")
         if channel.statistic not in {"mean", "sd", "max", "min"}:
             raise CalculationError("统计类型未确认。")
+    return headers, trailing_blanks
+
+
+def parse_dataset(content: bytes, options: ParseOptions) -> dict:
+    text, encoding = decode_text(content)
+    lines = text.splitlines()
+    headers, trailing_blanks = _validate_layout(lines, options)
     timestamps, values = [], [[] for _ in options.channels]
     missing = {x.casefold().strip() for x in options.missing_values}
     interval = timedelta(minutes=options.interval_minutes)
@@ -548,3 +554,107 @@ def dataset_summary(data: dict) -> dict:
             for c in data["channels"]
         ]
     }
+
+
+# Only unambiguous local ISO times are vectorised. The reference parser handles
+# explicit offsets, variable-width fields, DST and exact line diagnostics.
+_ISO_LOCAL = re.compile(r"[1-9][0-9]{3}[-/][0-9]{2}[-/][0-9]{2}[T ][0-9]{2}:[0-9]{2}(?::00)?")
+
+
+def _fast_arrays(content: bytes, options: ParseOptions):
+    sep = {"tab": "\t", "comma": ",", "semicolon": ";"}.get(options.delimiter)
+    if not sep or options.timestamp_format != "auto" or options.time_column is not None:
+        return None
+    if options.timezone not in {"UTC", "Etc/GMT-8", "Asia/Shanghai"}:
+        return None
+    text, encoding = decode_text(content)
+    lines = text.splitlines()
+    del text
+    headers, trailing = _validate_layout(lines, options)
+    start = options.data_line - 1
+    count = len(lines) - start
+    channels = options.channels
+    if count < 1000 or count * len(channels) > 15_000_000:
+        return None
+    offset = 0 if options.timezone == "UTC" else 28800
+    step = options.interval_minutes * 60
+    shift = offset + (step if options.timestamp_position == "end" else 0)
+    missing = {v.strip().casefold() for v in options.missing_values}
+    epoch = np.empty(count, dtype=np.int64)
+    arrays = {f"c{i}": np.empty(count, dtype=np.float64) for i in range(len(channels))}
+    ts = options.timestamp_column
+    width = len(headers)
+    pos = 0
+    for first in range(start, len(lines), 8192):
+        batch = []
+        for line in lines[first : first + 8192]:
+            if not line.strip():
+                continue
+            if '"' in line:
+                return None
+            row = line.split(sep)
+            if len(row) != width and len(normalize_record(row, width, trailing)) != width:
+                return None
+            batch.append(row)
+        if not batch:
+            continue
+        end = pos + len(batch)
+        stamps = [row[ts].strip().replace("/", "-") for row in batch]
+        if not all(map(_ISO_LOCAL.fullmatch, stamps)):
+            return None
+        if options.timezone == "Asia/Shanghai" and any(t[:4] < "1992" for t in stamps):
+            return None
+        epoch[pos:end] = np.asarray(stamps, dtype="datetime64[s]").astype(np.int64) - shift
+        for i, ch in enumerate(channels):
+            j = ch.index
+            values = arrays[f"c{i}"][pos:end]
+            values[:] = [
+                None if (v := row[j].strip()).casefold() in missing else float(v) for row in batch
+            ]
+            if not np.isfinite(values).all():
+                if any(
+                    row[j].strip().casefold() not in missing and not math.isfinite(value)
+                    for row, value in zip(batch, values, strict=True)
+                ):
+                    return None
+            scale, bias = UNITS[ch.quantity][ch.unit]
+            if scale != 1:
+                values *= scale
+            # Same addition as the scalar parser, including normalizing negative zero.
+            values += 0 if ch.statistic == "sd" else bias
+        pos = end
+    if not pos:
+        return None
+    epoch = epoch[:pos]
+    deltas = np.diff(epoch)
+    if np.any(deltas <= 0) or np.any(deltas % step):
+        return None
+    if step <= 3600 and np.any((epoch % 3600) % step):
+        return None
+    meta = {
+        "channels": [
+            dict(ch.model_dump(), id=f"c{i}", name=headers[ch.index])
+            for i, ch in enumerate(channels)
+        ],
+        "options": options.model_dump(),
+        "encoding": encoding,
+        "row_count": pos,
+        "start": datetime.fromtimestamp(int(epoch[0]), UTC).isoformat(),
+        "end_exclusive": datetime.fromtimestamp(int(epoch[-1]) + step, UTC).isoformat(),
+    }
+    return meta, epoch, {k: v[:pos] for k, v in arrays.items()}
+
+
+def parse_arrays(content: bytes, options: ParseOptions):
+    try:
+        result = _fast_arrays(content, options)
+        if result is not None:
+            return result
+    except (ValueError, OverflowError, OSError):
+        pass
+    data = parse_dataset(content, options)
+    epoch = np.fromiter(
+        (int(datetime.fromisoformat(v).timestamp()) for v in data.pop("timestamps")), dtype=np.int64
+    )
+    arrays = {c["id"]: np.asarray(c.pop("values"), dtype=np.float64) for c in data["channels"]}
+    return data, epoch, arrays

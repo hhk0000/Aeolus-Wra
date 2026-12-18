@@ -4,10 +4,12 @@ import hashlib
 import json
 import os
 import re
+from collections import OrderedDict
 from collections.abc import Collection
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from threading import Lock
 from uuid import uuid4
 
 import numpy as np
@@ -34,6 +36,10 @@ def atomic_write(path: Path, content: bytes) -> None:
 
 class LocalStore:
     def __init__(self, root: Path | None = None):
+        # Only cache IDs, never the large arrays. Each store owns its index.
+        self._imports: OrderedDict[tuple[str, str, str], str] = OrderedDict()
+        self._import_lock = Lock()
+        self._original_lock = Lock()
         configured = os.environ.get("AEOLUS_DATA_DIR")
         repository = Path(__file__).resolve().parents[4]
         default = (
@@ -205,7 +211,25 @@ class LocalStore:
     def get_run_meta(self, id_: str) -> dict:
         return self._read_record("runs", id_)
 
+    def cached_import(self, key: tuple[str, str, str]) -> str | None:
+        with self._import_lock:
+            if key not in self._imports:
+                return None
+            self._imports.move_to_end(key)
+            return self._imports[key]
+
+    def remember_import(self, key: tuple[str, str, str], dataset_id: str) -> None:
+        with self._import_lock:
+            self._imports[key] = dataset_id
+            self._imports.move_to_end(key)
+            if len(self._imports) > 128:
+                self._imports.popitem(last=False)
+
     def original(self, content: bytes) -> str:
+        with self._original_lock:
+            return self._store_original(content)
+
+    def _store_original(self, content: bytes) -> str:
         digest = hashlib.sha256(content).hexdigest()
         folder = self.root / "originals"
         folder.mkdir(parents=True, exist_ok=True)

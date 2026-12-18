@@ -567,6 +567,7 @@ export function useMesoscale({
       setResult(undefined);
       setResultError("");
       setState((current) => {
+        if (current.source?.id !== source.id) return current;
         const nextCombined =
           (fresh.window_years ?? 0) > 1 && (fresh.window_years ?? 0) < 5;
         const keepAnalysisYear =

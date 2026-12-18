@@ -113,7 +113,7 @@ export default function AssessmentChartPreview({
   const statistics =
     (active ? result?.tables?.[active] : undefined) ?? weibullTable;
   return (
-    <div className="ww-results ww-assessment">
+    <div className="ww-results ww-assessment ww-page-enter">
       {viewHistory && (runOutdated || visibleRunId !== state.runId) && (
         <p className="ww-recalc-banner" role="status">
           正在查看已保存的历史结果。使用当前配置或最新规则生成报告时，请重新运行风资源分析。
@@ -272,7 +272,10 @@ export default function AssessmentChartPreview({
               </button>
             </div>
           ) : !result ? (
-            <p role="status">正在读取计算结果…</p>
+            <div className="ww-chart-loading" role="status">
+              <span>正在读取计算结果…</span>
+              <div aria-hidden="true" />
+            </div>
           ) : active === "五十年极大风速" && result.extreme ? (
             <ExtremeWindResult result={result.extreme} />
           ) : !chart ? (
@@ -297,6 +300,7 @@ export default function AssessmentChartPreview({
                   <div className="ww-assessment-plot">
                     {chart.rows && chart.plot === "rose" ? (
                       <RoseChart
+                        key={syncKey}
                         rows={chart.rows}
                         title={chart.title}
                         energy={chart.energy}
@@ -310,6 +314,7 @@ export default function AssessmentChartPreview({
                       />
                     ) : chart.rows && chart.fields ? (
                       <Plot
+                        key={`${syncKey}:${chart.plot === "weibull" ? method : ""}`}
                         rows={chart.rows}
                         fields={chart.fields}
                         title={chart.title}
@@ -354,7 +359,7 @@ export default function AssessmentChartPreview({
                           ? "各月风能频率玫瑰图"
                           : "各月风向频率玫瑰图"}
                       </h3>
-                      <div className="ww-rose-month-grid">
+                      <div className="ww-rose-month-grid" key={syncKey}>
                         {result.monthly_roses[
                           chart.energy ? "energy_frequency" : "frequency"
                         ].map((rows, i) =>

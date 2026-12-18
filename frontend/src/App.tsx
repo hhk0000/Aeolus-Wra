@@ -589,7 +589,7 @@ function WorkspaceApp() {
         />
         <div className="content">
           {(page === 0 || page === 5) && (
-            <div className="page-heading">
+            <div className="page-heading ww-page-enter" key={page}>
               <div>
                 <h1>{sections[page]}</h1>
               </div>

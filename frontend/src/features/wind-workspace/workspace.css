@@ -4456,3 +4456,234 @@
   > :first-child {
   box-shadow: inset 3.5px 0 0 var(--ui-sage);
 }
+
+[aria-expanded="true"] .ww-assessment-tree-label > .ww-assessment-tree-caret {
+  transform: rotate(90deg);
+}
+
+.ww-assessment-tree-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.ww-assessment-tree-collapse[data-expanded="false"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.ww-assessment-tree-collapse > .ww-assessment-tree-children {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ww-busy-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ww-busy-label::before {
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  flex: 0 0 14px;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  content: "";
+}
+
+.ww-chart-loading > div {
+  max-height: 420px;
+  margin-top: 12px;
+  border-radius: 8px;
+  aspect-ratio: 2 / 1;
+  background: var(--ui-sage-soft);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --ww-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .ww-page-enter {
+    animation: ww-content-enter 190ms var(--ww-ease-out);
+    --ww-enter-offset: 6px;
+  }
+
+  .ww-panel-enter {
+    animation: ww-content-enter 180ms var(--ww-ease-out);
+    --ww-enter-offset: 4px;
+  }
+
+  .ww-assessment-tree-collapse {
+    transition:
+      grid-template-rows 180ms var(--ww-ease-out),
+      opacity 180ms ease;
+  }
+
+  .ww-assessment-tree-caret {
+    transition: transform 180ms var(--ww-ease-out);
+  }
+
+  .ww-busy-label::before {
+    animation: spin 700ms linear infinite;
+  }
+
+  .ww-chart-loading > div {
+    animation: ww-loading-pulse 1.4s ease-in-out infinite alternate;
+  }
+
+  [data-chart-motion="line"] {
+    animation: ww-line-enter 400ms var(--ww-ease-out);
+  }
+
+  [data-chart-motion="marker"] {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: ww-marker-enter 180ms var(--ww-ease-out)
+      calc(60ms + min(var(--ww-point-index), 14) * 10ms) backwards;
+  }
+
+  [data-chart-motion="bar"] {
+    transform-box: fill-box;
+    transform-origin: center bottom;
+    animation: ww-bar-enter 320ms var(--ww-ease-out)
+      calc(min(var(--ww-bar-index), 24) * 10ms) backwards;
+  }
+
+  [data-chart-motion="mean"] {
+    transform-box: fill-box;
+    transform-origin: left center;
+    animation: ww-scale-x-enter 280ms var(--ww-ease-out) 120ms backwards;
+  }
+
+  [data-chart-motion="rose"] {
+    transform-origin: var(--ww-rose-origin);
+    animation: ww-rose-enter 360ms var(--ww-ease-out);
+  }
+
+  .ww-year-bar i {
+    transform-origin: left center;
+    animation: ww-scale-x-enter 320ms var(--ww-ease-out);
+  }
+
+  .ww-year-bar.lower i {
+    transform-origin: right center;
+  }
+
+  .ww-rose-month-grid > * {
+    --ww-enter-offset: 5px;
+    animation: ww-content-enter 200ms var(--ww-ease-out)
+      var(--ww-month-delay, 0ms) backwards;
+  }
+
+  .ww-rose-month-grid > :nth-child(2) {
+    --ww-month-delay: 14ms;
+  }
+  .ww-rose-month-grid > :nth-child(3) {
+    --ww-month-delay: 28ms;
+  }
+  .ww-rose-month-grid > :nth-child(4) {
+    --ww-month-delay: 42ms;
+  }
+  .ww-rose-month-grid > :nth-child(5) {
+    --ww-month-delay: 56ms;
+  }
+  .ww-rose-month-grid > :nth-child(6) {
+    --ww-month-delay: 70ms;
+  }
+  .ww-rose-month-grid > :nth-child(7) {
+    --ww-month-delay: 84ms;
+  }
+  .ww-rose-month-grid > :nth-child(8) {
+    --ww-month-delay: 98ms;
+  }
+  .ww-rose-month-grid > :nth-child(9) {
+    --ww-month-delay: 112ms;
+  }
+  .ww-rose-month-grid > :nth-child(10) {
+    --ww-month-delay: 126ms;
+  }
+  .ww-rose-month-grid > :nth-child(11) {
+    --ww-month-delay: 140ms;
+  }
+  .ww-rose-month-grid > :nth-child(12) {
+    --ww-month-delay: 154ms;
+  }
+
+  .ww-chart-hover,
+  .ww-plot-tooltip {
+    animation: ww-fade-enter 120ms ease-out;
+  }
+
+  .ww-chart-hover-point {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: ww-marker-enter 120ms var(--ww-ease-out);
+  }
+
+  .ww-result-table .ww-row-interactive > :is(th, td),
+  .ww-longterm-table tr[data-year-selectable] > :is(th, td) {
+    transition:
+      background-color 140ms ease,
+      box-shadow 140ms ease;
+  }
+
+  @keyframes ww-content-enter {
+    from {
+      opacity: 0;
+      transform: translateY(var(--ww-enter-offset));
+    }
+  }
+
+  @keyframes ww-line-enter {
+    from {
+      clip-path: inset(0 100% 0 0) view-box;
+    }
+    to {
+      clip-path: inset(0) view-box;
+    }
+  }
+
+  @keyframes ww-marker-enter {
+    from {
+      opacity: 0;
+      transform: scale(0.7);
+    }
+  }
+
+  @keyframes ww-bar-enter {
+    from {
+      transform: scaleY(0);
+    }
+  }
+
+  @keyframes ww-scale-x-enter {
+    from {
+      transform: scaleX(0);
+    }
+  }
+
+  @keyframes ww-rose-enter {
+    from {
+      opacity: 0;
+      transform: scale(0.25);
+    }
+  }
+
+  @keyframes ww-fade-enter {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes ww-loading-pulse {
+    from {
+      opacity: 0.5;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}

@@ -251,7 +251,7 @@ export default function ProjectArchiveCenter({
   const engineeringEntries = filesDetail?.engineering_files ?? [];
 
   return (
-    <div className="pac-shell">
+    <div className="pac-shell ww-page-enter">
       <div className="pac-stat-band" aria-label="项目与归档概览">
         <button
           type="button"

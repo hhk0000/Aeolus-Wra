@@ -69,7 +69,7 @@ export default function MesoscaleWorkspace({
 
   if (page === 1)
     return (
-      <div className="ww-workspace ww-assessment">
+      <div className="ww-workspace ww-assessment ww-page-enter">
         <div className="ww-workspace-board">
           <div className="ww-workspace-toolbar">
             <div
@@ -129,7 +129,7 @@ export default function MesoscaleWorkspace({
                             className="ww-assessment-tree-caret"
                             aria-hidden="true"
                           >
-                            {windExpanded ? "▾" : "▸"}
+                            ▸
                           </i>
                           {index + 1}. {title}
                         </span>
@@ -140,7 +140,11 @@ export default function MesoscaleWorkspace({
                           />
                         )}
                       </button>
-                      {windExpanded && (
+                      <div
+                        className="ww-assessment-tree-collapse"
+                        data-expanded={windExpanded}
+                        inert={!windExpanded}
+                      >
                         <div
                           className="ww-assessment-tree-children"
                           role="group"
@@ -175,7 +179,7 @@ export default function MesoscaleWorkspace({
                             );
                           })}
                         </div>
-                      )}
+                      </div>
                     </div>
                   );
                 }
@@ -211,7 +215,8 @@ export default function MesoscaleWorkspace({
             id="assessment-panel"
             role="tabpanel"
             aria-labelledby={"assessment-tab-" + tab}
-            className="ww-panel"
+            className={`ww-panel${tab === WIND ? "" : " ww-panel-enter"}`}
+            key={tab}
           >
             {tab === DATA && <AssessmentDataPanel {...model} />}
             {tab === WIND && (
@@ -228,6 +233,9 @@ export default function MesoscaleWorkspace({
                   id="assessment-wind-subpanel-long-term"
                   role="tabpanel"
                   aria-labelledby="assessment-wind-subtab-long-term"
+                  className={
+                    windSubTab === "long-term" ? "ww-panel-enter" : undefined
+                  }
                   hidden={windSubTab !== "long-term"}
                 >
                   <AssessmentLongTermPanel {...model} />
@@ -236,6 +244,11 @@ export default function MesoscaleWorkspace({
                   id="assessment-wind-subpanel-representative"
                   role="tabpanel"
                   aria-labelledby="assessment-wind-subtab-representative"
+                  className={
+                    windSubTab === "representative"
+                      ? "ww-panel-enter"
+                      : undefined
+                  }
                   hidden={windSubTab !== "representative"}
                 >
                   <AssessmentWindPanel {...model} onNavigate={onNavigate} />

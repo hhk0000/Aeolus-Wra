@@ -467,7 +467,11 @@ export default function AssessmentWindPanel({
 
         <div className="ww-report-actions">
           <button className="ww-button primary" disabled={!canRun || busy}>
-            {busy ? "正在计算…" : "开启代表年分析"}
+            {busy ? (
+              <span className="ww-busy-label">正在计算…</span>
+            ) : (
+              "开启代表年分析"
+            )}
           </button>
           {state.runId && (
             <button

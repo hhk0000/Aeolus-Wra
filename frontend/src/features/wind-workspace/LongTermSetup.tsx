@@ -397,7 +397,11 @@ export default function LongTermSetup({
             disabled={busy}
             onClick={() => void run()}
           >
-            {busy ? "正在统计周年与长期窗口…" : "执行长期参考分析 →"}
+            {busy ? (
+              <span className="ww-busy-label">正在统计周年与长期窗口…</span>
+            ) : (
+              "执行长期参考分析 →"
+            )}
           </button>
         </div>
       </div>

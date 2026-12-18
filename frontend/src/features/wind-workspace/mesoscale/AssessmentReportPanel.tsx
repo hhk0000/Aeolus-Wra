@@ -51,7 +51,7 @@ export default function AssessmentReportPanel({
   children,
 }: Props) {
   return (
-    <section className="ww-panel ww-assessment ww-assessment-export-card">
+    <section className="ww-panel ww-assessment ww-assessment-export-card ww-page-enter">
       <div className="ww-assessment-export-header">
         <div>
           <h2>风资源评估报告</h2>
@@ -132,7 +132,11 @@ export default function AssessmentReportPanel({
           }
           onClick={() => void download()}
         >
-          {busy ? "正在生成报告…" : "生成 Word 评估报告"}
+          {busy ? (
+            <span className="ww-busy-label">正在生成报告…</span>
+          ) : (
+            "生成 Word 评估报告"
+          )}
         </button>
         {savedNotice && (
           <span className="ww-inline-note" role="status">

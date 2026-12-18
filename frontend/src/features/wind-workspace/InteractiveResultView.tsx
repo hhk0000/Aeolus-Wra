@@ -303,6 +303,7 @@ export function Plot({
           }}
         >
           <text
+            data-hover-overlay="true"
             x={(L + R) / 2}
             y={dualAxis ? axisSize + 2 : 20}
             textAnchor="middle"
@@ -510,6 +511,12 @@ export function Plot({
                       return (
                         <rect
                           key={`bar-${i}`}
+                          data-chart-motion="bar"
+                          style={
+                            {
+                              "--ww-bar-index": i * 2 + j,
+                            } as React.CSSProperties
+                          }
                           x={
                             density
                               ? x(i) - barW / 2
@@ -532,6 +539,7 @@ export function Plot({
                   {!isBar(f) && (
                     <>
                       <polyline
+                        data-chart-motion="line"
                         points={rows
                           .map((r, i) =>
                             r[f] != null ? `${x(i)},${y(Number(r[f]), f)}` : "",
@@ -557,6 +565,10 @@ export function Plot({
                           (dualAxis ? (
                             <g
                               key={i}
+                              data-chart-motion="marker"
+                              style={
+                                { "--ww-point-index": i } as React.CSSProperties
+                              }
                               onMouseEnter={() => setHover(formatHover(r, f))}
                             >
                               {j === 0 ? (
@@ -588,6 +600,10 @@ export function Plot({
                           ) : (
                             <circle
                               key={i}
+                              data-chart-motion="marker"
+                              style={
+                                { "--ww-point-index": i } as React.CSSProperties
+                              }
                               cx={x(i)}
                               cy={y(Number(r[f]), f)}
                               r={EXCEL.marker}
@@ -712,7 +728,11 @@ export function Plot({
                 </text>
               )}
               {effectiveIndex !== null && activeRow && (
-                <g data-hover-overlay="true" pointerEvents="none">
+                <g
+                  className="ww-chart-hover"
+                  data-hover-overlay="true"
+                  pointerEvents="none"
+                >
                   <rect
                     x={x(effectiveIndex) - activeBandW / 2}
                     y={T}
@@ -740,6 +760,7 @@ export function Plot({
                     return (
                       <g key={f}>
                         <circle
+                          className="ww-chart-hover-point"
                           cx={x(effectiveIndex)}
                           cy={cyVal}
                           r="9"
@@ -1810,6 +1831,7 @@ export function InteractiveResultView({
                         }
                       >
                         <RoseChart
+                          key={`${chartRun?.id ?? original.id}:${outputId}:${month}:${roseMetric}`}
                           rows={showRoseYear ? yearRoseRows : subset}
                           title={showRoseYear ? `全年${roseLabel}` : roseLabel}
                           rose={rose}
@@ -1913,6 +1935,7 @@ export function InteractiveResultView({
                             </div>
                           )}
                         <Plot
+                          key={`${chartRun?.id ?? original.id}:${outputId}:${c}:${month}`}
                           rows={subset}
                           fields={fields.filter((f) => isVisible(c, f))}
                           title={

@@ -24,7 +24,7 @@ export function StandardsLibrary() {
     };
   }, []);
   return (
-    <div className="ww-workspace">
+    <div className="ww-workspace ww-page-enter">
       <div className="ww-section-heading">
         <div>
           <h2>规范与算法依据</h2>

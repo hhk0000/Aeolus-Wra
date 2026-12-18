@@ -562,6 +562,12 @@ export function CartesianPlot({
                   (!isAnnual || showConcurrent || !row.concurrent) && (
                     <rect
                       key={i}
+                      data-chart-motion="bar"
+                      style={
+                        {
+                          "--ww-bar-index": i * (isFrequency ? 2 : 1) + k,
+                        } as React.CSSProperties
+                      }
                       x={
                         x(i) -
                         ((right - left) / rows.length) * 0.35 +
@@ -603,6 +609,7 @@ export function CartesianPlot({
             ) : (
               <>
                 <polyline
+                  data-chart-motion="line"
                   fill="none"
                   stroke={seriesColor(key, k)}
                   strokeWidth={compact && dual ? 2.5 : EXCEL.lineWidth}
@@ -627,7 +634,11 @@ export function CartesianPlot({
                   const cx = x(i),
                     cy = y(Number(row[key]), key);
                   return compact && dual ? (
-                    <g key={i}>
+                    <g
+                      key={i}
+                      data-chart-motion="marker"
+                      style={{ "--ww-point-index": i } as React.CSSProperties}
+                    >
                       {k === 0 ? (
                         <rect
                           x={cx - 6}
@@ -653,6 +664,8 @@ export function CartesianPlot({
                   ) : (
                     <circle
                       key={i}
+                      data-chart-motion="marker"
+                      style={{ "--ww-point-index": i } as React.CSSProperties}
                       cx={cx}
                       cy={cy}
                       r={EXCEL.marker}
@@ -673,6 +686,7 @@ export function CartesianPlot({
           .map((m, i) => (
             <g key={String(m.years ?? i)}>
               <line
+                data-chart-motion="mean"
                 x1={left}
                 x2={right}
                 y1={y(Number(m.mean_speed), "mean_speed")}

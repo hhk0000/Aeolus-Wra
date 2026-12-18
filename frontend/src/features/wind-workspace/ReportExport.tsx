@@ -350,7 +350,7 @@ export default function ReportExport({
   );
   if (expanded)
     return (
-      <div>
+      <div className="ww-page-enter">
         {controls}
         {feedback}
       </div>

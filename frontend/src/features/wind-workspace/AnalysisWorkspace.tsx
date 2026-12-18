@@ -60,7 +60,7 @@ export default function AnalysisWorkspace(props: Props) {
   }
 
   return (
-    <div className="ww-workspace">
+    <div className="ww-workspace ww-page-enter">
       <div className="ww-workspace-board eng-board">
         <div className="ww-workspace-toolbar">
           <nav className="ww-primary-tabs" aria-label="可研初设分析流程">

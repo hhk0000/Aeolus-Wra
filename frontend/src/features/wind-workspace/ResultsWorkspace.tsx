@@ -329,7 +329,7 @@ export function ResultsWorkspace({
         ? state.correlationJobs.length
         : filtered.length;
   return (
-    <div className="ww-results" ref={gallery} style={styles}>
+    <div className="ww-results ww-page-enter" ref={gallery} style={styles}>
       <section className="ww-results-hero">
         <div className="ww-results-hero-copy">
           <h2>风资源计算成果</h2>
@@ -812,7 +812,7 @@ export function ReportOutline({
   const activeTower = state.towers.find((t) => t.id === state.activeTowerId)!;
   const activeSummary = summarizeTower(activeTower.id, activeTower.hubHeight);
   return (
-    <div className="ww-report-layout">
+    <div className="ww-report-layout ww-page-enter">
       <aside className="ww-panel ww-report-navigation">
         <h2>章节与模板</h2>
         <button

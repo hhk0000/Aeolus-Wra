@@ -32,6 +32,11 @@ function copyFigure(svg: SVGSVGElement, title: string) {
   copy
     .querySelectorAll("[data-hover-overlay]")
     .forEach((node) => node.remove());
+  // Entrance effects are presentation-only. Export the untouched SVG geometry.
+  copy.querySelectorAll("[data-chart-motion]").forEach((node) => {
+    node.removeAttribute("data-chart-motion");
+    node.removeAttribute("style");
+  });
   copy.removeAttribute("style");
   copy.setAttribute("font-family", EXCEL.font);
   const box = copy.viewBox.baseVal;

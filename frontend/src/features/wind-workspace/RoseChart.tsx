@@ -194,45 +194,56 @@ export function RoseChart({
               </text>
             );
           })}
-          <polygon
-            points={rows
-              .map((r) =>
-                point(angleOf(r), (Number(r[key]) / max) * maxR).join(","),
-              )
-              .join(" ")}
-            fill={rose === "filled" ? color : "none"}
-            fillOpacity={rose === "filled" ? 0.25 : 0}
-            stroke={color}
-            strokeWidth="2"
-          />
-          {!!overlay?.rows.length && (
+          <g
+            data-chart-motion={compact ? undefined : "rose"}
+            style={
+              { "--ww-rose-origin": `${cx}px ${cy}px` } as React.CSSProperties
+            }
+          >
             <polygon
-              points={overlay.rows
+              points={rows
                 .map((r) =>
                   point(angleOf(r), (Number(r[key]) / max) * maxR).join(","),
                 )
                 .join(" ")}
-              fill="none"
-              stroke={overlay.color}
-              strokeWidth="4"
-              strokeDasharray="10 5"
+              fill={rose === "filled" ? color : "none"}
+              fillOpacity={rose === "filled" ? 0.25 : 0}
+              stroke={color}
+              strokeWidth="2"
             />
-          )}
-          {rows.map((r, i) => {
-            const a = angleOf(r);
-            const p = point(a, (Number(r[key]) / max) * maxR);
-            return (
-              <circle
-                key={`marker-${i}`}
-                cx={p[0]}
-                cy={p[1]}
-                r={3}
-                fill={color}
+            {!!overlay?.rows.length && (
+              <polygon
+                points={overlay.rows
+                  .map((r) =>
+                    point(angleOf(r), (Number(r[key]) / max) * maxR).join(","),
+                  )
+                  .join(" ")}
+                fill="none"
+                stroke={overlay.color}
+                strokeWidth="4"
+                strokeDasharray="10 5"
               />
-            );
-          })}
+            )}
+            {rows.map((r, i) => {
+              const a = angleOf(r);
+              const p = point(a, (Number(r[key]) / max) * maxR);
+              return (
+                <circle
+                  key={`marker-${i}`}
+                  cx={p[0]}
+                  cy={p[1]}
+                  r={3}
+                  fill={color}
+                />
+              );
+            })}
+          </g>
           {activePoint && activeRayEnd && (
-            <g data-hover-overlay="true" pointerEvents="none">
+            <g
+              className="ww-chart-hover"
+              data-hover-overlay="true"
+              pointerEvents="none"
+            >
               <line
                 x1={cx}
                 y1={cy}
@@ -244,6 +255,7 @@ export function RoseChart({
                 opacity="0.65"
               />
               <circle
+                className="ww-chart-hover-point"
                 cx={activePoint[0]}
                 cy={activePoint[1]}
                 r={compact ? 11 : 8}

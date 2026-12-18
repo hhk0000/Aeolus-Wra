@@ -157,7 +157,11 @@ export default function AssessmentLongTermPanel({
                     void updateLongTermPeriod(startValue, endValue)
                   }
                 >
-                  {busy ? "正在计算…" : "应用时期"}
+                  {busy ? (
+                    <span className="ww-busy-label">正在计算…</span>
+                  ) : (
+                    "应用时期"
+                  )}
                 </button>
                 {(hasCustomActive || isDirty) && (
                   <button
@@ -234,6 +238,7 @@ export default function AssessmentLongTermPanel({
             >
               <h3>年际平均风速</h3>
               <CartesianPlot
+                key={syncKey}
                 rows={(source.annual ?? []).map((mean_speed, index) => ({
                   period: (source.start_year ?? 0) + index,
                   mean_speed,
@@ -331,6 +336,7 @@ export default function AssessmentLongTermPanel({
                             >
                               <span className={barClass}>
                                 <i
+                                  key={syncKey}
                                   style={{
                                     width: `${(100 * Math.abs(dev)) / maxAbsDev}%`,
                                   }}

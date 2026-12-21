@@ -95,6 +95,12 @@ export default function AssessmentLongTermPanel({
     updateDraft(start, shiftAnniversaryDate(start, years) ?? "", years);
   };
 
+  const canSelect = !combinedWindow && windowYears >= 5;
+  const chooseYear = (year: number) => {
+    if (canSelect && !busy && state.analysisYear !== year)
+      selectAnalysisYear(year);
+  };
+
   return (
     <div className="ww-assessment-longterm">
       {!source?.year ? (
@@ -272,6 +278,7 @@ export default function AssessmentLongTermPanel({
                   },
                 ]}
                 selectedAnnualYear={analysisYear}
+                onAnnualYearSelect={canSelect && !busy ? chooseYear : undefined}
               />
             </section>
           )}
@@ -365,12 +372,8 @@ export default function AssessmentLongTermPanel({
                         const { year, value, dev, kind, variance } = item;
                         const isSelected =
                           !combinedWindow && year === analysisYear;
-                        const canSelect = !combinedWindow && windowYears >= 5;
                         const label = rollingWindow ? yearLabel(year) : year;
-                        const pickYear = () => {
-                          if (!busy && state.analysisYear !== year)
-                            selectAnalysisYear(year);
-                        };
+                        const pickYear = () => chooseYear(year);
                         const isTypical = kind === "平风年";
                         const isMinTypical =
                           isTypical &&
@@ -431,7 +434,7 @@ export default function AssessmentLongTermPanel({
                                 </span>
                                 {Math.abs(Math.abs(dev) - minAbsDev) < 1e-9 && (
                                   <span className="ww-variance-badge">
-                                    偏差最小
+                                    最小
                                   </span>
                                 )}
                               </span>

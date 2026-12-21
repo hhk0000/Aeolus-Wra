@@ -393,6 +393,7 @@ export function CartesianPlot({
   annualCustomAxis = false,
   showMeanLabel = false,
   selectedAnnualYear,
+  onAnnualYearSelect,
 }: {
   rows: Record<string, unknown>[];
   outputId: string;
@@ -407,6 +408,7 @@ export function CartesianPlot({
   annualCustomAxis?: boolean;
   showMeanLabel?: boolean;
   selectedAnnualYear?: number;
+  onAnnualYearSelect?: (year: number) => void;
 }) {
   const textSize = useChartTextSize();
   const isAnnual = outputId === "reference-years";
@@ -500,7 +502,7 @@ export function CartesianPlot({
     <figure className="ww-plot-figure">
       <svg
         viewBox={`0 0 ${w} ${h}`}
-        role="img"
+        role={onAnnualYearSelect ? "group" : "img"}
         aria-label="真实计算结果图"
         fontFamily={EXCEL.font}
         fontWeight={compact ? 400 : 700}
@@ -580,6 +582,20 @@ export function CartesianPlot({
                     <rect
                       key={i}
                       data-chart-motion="bar"
+                      {...(isAnnual && onAnnualYearSelect && {
+                        role: "button",
+                        tabIndex: 0,
+                        cursor: "pointer",
+                        "aria-label": `将 ${label(row)} 设为分析年`,
+                        "aria-pressed": Number(label(row)) === selectedAnnualYear,
+                        onClick: () => onAnnualYearSelect(Number(label(row))),
+                        onKeyDown: (event: React.KeyboardEvent) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            onAnnualYearSelect(Number(label(row)));
+                          }
+                        },
+                      })}
                       style={
                         {
                           "--ww-bar-index": i * (isFrequency ? 2 : 1) + k,
@@ -607,7 +623,8 @@ export function CartesianPlot({
                           ? "#163f6b"
                           : undefined
                       }
-                      strokeWidth={2}
+                      strokeWidth={1}
+                      vectorEffect="non-scaling-stroke"
                       opacity={
                         isAnnual && Number(label(row)) === selectedAnnualYear
                           ? 1
@@ -717,6 +734,7 @@ export function CartesianPlot({
             <g key={String(m.years ?? i)}>
               <line
                 data-chart-motion="mean"
+                pointerEvents={onAnnualYearSelect ? "none" : undefined}
                 x1={left}
                 x2={right}
                 y1={y(Number(m.mean_speed), "mean_speed")}

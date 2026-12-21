@@ -582,20 +582,22 @@ export function CartesianPlot({
                     <rect
                       key={i}
                       data-chart-motion="bar"
-                      {...(isAnnual && onAnnualYearSelect && {
-                        role: "button",
-                        tabIndex: 0,
-                        cursor: "pointer",
-                        "aria-label": `将 ${label(row)} 设为分析年`,
-                        "aria-pressed": Number(label(row)) === selectedAnnualYear,
-                        onClick: () => onAnnualYearSelect(Number(label(row))),
-                        onKeyDown: (event: React.KeyboardEvent) => {
-                          if (event.key === "Enter" || event.key === " ") {
-                            event.preventDefault();
-                            onAnnualYearSelect(Number(label(row)));
-                          }
-                        },
-                      })}
+                      {...(isAnnual &&
+                        onAnnualYearSelect && {
+                          role: "button",
+                          tabIndex: 0,
+                          cursor: "pointer",
+                          "aria-label": `将 ${label(row)} 设为分析年`,
+                          "aria-pressed":
+                            Number(label(row)) === selectedAnnualYear,
+                          onClick: () => onAnnualYearSelect(Number(label(row))),
+                          onKeyDown: (event: React.KeyboardEvent) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault();
+                              onAnnualYearSelect(Number(label(row)));
+                            }
+                          },
+                        })}
                       style={
                         {
                           "--ww-bar-index": i * (isFrequency ? 2 : 1) + k,
@@ -866,7 +868,7 @@ export function CartesianPlot({
   );
 }
 
-export function ScatterPlot({ row }: { row: Record<string, unknown> }) {
+export function ScatterPlot({ row, compact }: { row: Record<string, unknown>; compact?: boolean }) {
   const textSize = useChartTextSize();
   const points = (row.points ?? []) as number[][];
   if (!points.length)
@@ -879,9 +881,9 @@ export function ScatterPlot({ row }: { row: Record<string, unknown> }) {
     h = 430,
     L = 70,
     R = 610,
-    T = Math.max(78, textSize(68) + 8),
+    T = compact ? Math.max(60, textSize(50) + 8) : Math.max(78, textSize(68) + 8),
     B = 366;
-  const max = Math.max(1, ...points.flat()) * 1.08;
+  const max = points.reduce((m,[a,b]) => Math.max(m,a,b),1) * 1.08;
   const x = (v: number) => L + (v / max) * (R - L);
   const y = (v: number) => B - (v / max) * (B - T);
   return (
@@ -966,8 +968,8 @@ export function ScatterPlot({ row }: { row: Record<string, unknown> }) {
           />
           <text
             x={L}
-            y={textSize(23) + 3}
-            fontSize={textSize(23)}
+            y={textSize(compact ? 19 : 23) + 3}
+            fontSize={textSize(compact ? 19 : 23)}
             fontWeight="700"
             fill={EXCEL.text}
           >
@@ -976,15 +978,15 @@ export function ScatterPlot({ row }: { row: Record<string, unknown> }) {
           </text>
           <text
             x={L}
-            y={textSize(45) + 5}
+            y={textSize(compact ? 39 : 45) + 5}
             fontSize={textSize(16)}
             fill={EXCEL.text}
           >
             <tspan>r = {display(row.r)}</tspan>
             <tspan dx="20">R² = {display(row.r_squared)}</tspan>
-            <tspan x={L} dy={textSize(19)}>
+            {!compact && <tspan x={L} dy={textSize(19)}>
               p = {display(row.p_value)}
-            </tspan>
+            </tspan>}
             <tspan dx="20">n = {display(row.count)}</tspan>
           </text>
         </>
@@ -1395,19 +1397,25 @@ export function BaseResultView({
               role="group"
               aria-label="长期窗口与图形"
             >
-              <span>统计窗口</span>
-              <div className="ww-lt-windows">
-                {means.map((m) => (
-                  <button
-                    type="button"
-                    key={String(m.years)}
-                    className={activeWindow === String(m.years) ? "active" : ""}
-                    onClick={() => setLtWindow(String(m.years))}
-                  >
-                    {String(m.years)} 年
-                  </button>
-                ))}
-              </div>
+              {(means.length > 1 || exportMode) && (
+                <>
+                  <span>统计窗口</span>
+                  <div className="ww-lt-windows">
+                    {means.map((m) => (
+                      <button
+                        type="button"
+                        key={String(m.years)}
+                        className={
+                          activeWindow === String(m.years) ? "active" : ""
+                        }
+                        onClick={() => setLtWindow(String(m.years))}
+                      >
+                        {String(m.years)} 年
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
               {!exportMode && annualValues.length > 0 && (
                 <AxisRange
                   setting={annualAxis}

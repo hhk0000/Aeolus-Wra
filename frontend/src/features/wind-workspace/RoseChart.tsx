@@ -16,6 +16,8 @@ export function RoseChart({
   rose = "line",
   zoom = "1",
   compact = false,
+  miniature = false,
+  comparison = false,
   radialMax,
   lineColor,
   overlay,
@@ -28,6 +30,8 @@ export function RoseChart({
   rose?: string;
   zoom?: string;
   compact?: boolean;
+  miniature?: boolean;
+  comparison?: boolean;
   radialMax?: number;
   lineColor?: string;
   overlay?: { rows: Row[]; color: string };
@@ -37,11 +41,15 @@ export function RoseChart({
   const textSize = useChartTextSize();
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const w = 900,
-    h = 680,
+    h = comparison ? 850 : 680,
     cx = 450,
-    cy = 340;
-  const compassSize = textSize(compact ? 34 : 18);
-  const percentageSize = textSize(compact ? (overlay ? 22 : 30) : 17);
+    cy = h / 2;
+  const compassSize = textSize(
+    miniature ? 54 : comparison ? 25 : compact ? 34 : 18,
+  );
+  const percentageSize = textSize(
+    comparison ? (miniature ? 45 : 22) : compact ? (overlay ? 22 : 30) : 17,
+  );
   const labelGap = Math.max(36, Math.ceil(compassSize * 0.85));
   const longestLabel = Math.max(
     1,
@@ -49,9 +57,15 @@ export function RoseChart({
   );
   const framePadding = 16;
   const labelR = Math.min(
-    316,
+    comparison ? 395 : 316,
     cy - Math.ceil(compassSize * 0.7) - framePadding,
-    cx - Math.ceil((longestLabel * compassSize) / 2) - framePadding,
+    cx -
+      (comparison
+        ? miniature
+          ? compassSize
+          : compassSize * longestLabel * 0.34
+        : Math.ceil((longestLabel * compassSize) / 2)) -
+      framePadding,
   );
   const maxR = labelR - labelGap;
   const key = energy ? "energy_frequency" : "frequency";
@@ -152,14 +166,21 @@ export function RoseChart({
                 stroke={EXCEL.grid}
                 strokeWidth="1"
               />
-              <text
-                x={cx + 6}
-                y={cy - (value / max) * maxR + (overlay ? 10 : 4)}
-                fontSize={percentageSize}
-                fill={EXCEL.text}
-              >
-                {value.toFixed(0)}%
-              </text>
+              {(!miniature || value === max) && (
+                <text
+                  textAnchor={comparison ? "middle" : "start"}
+                  x={comparison ? point(-18, (value / max) * maxR)[0] : cx + 6}
+                  y={
+                    comparison
+                      ? point(-18, (value / max) * maxR)[1] + 5
+                      : cy - (value / max) * maxR + (overlay ? 10 : 4)
+                  }
+                  fontSize={percentageSize}
+                  fill={EXCEL.text}
+                >
+                  {value.toFixed(0)}%
+                </text>
+              )}
             </g>
           ))}
           {rows.map((r, i) => {
@@ -181,6 +202,20 @@ export function RoseChart({
             const a = angleOf(r);
             const label = point(a, labelR);
             const isHighlighted = effectiveIndex === i;
+            if (
+              miniature &&
+              i %
+                (rows.length === 16
+                  ? 2
+                  : rows.length === 36
+                    ? 9
+                    : rows.length === 12
+                      ? 3
+                      : 1)
+            )
+              return null;
+            if (!miniature && compact && rows.length === 36 && i % 3)
+              return null;
             return (
               <text
                 key={i}
@@ -206,10 +241,10 @@ export function RoseChart({
                   point(angleOf(r), (Number(r[key]) / max) * maxR).join(","),
                 )
                 .join(" ")}
-              fill={rose === "filled" ? color : "none"}
-              fillOpacity={rose === "filled" ? 0.25 : 0}
+              fill={comparison || rose === "filled" ? color : "none"}
+              fillOpacity={rose === "filled" ? 0.25 : comparison ? 0.16 : 0}
               stroke={color}
-              strokeWidth="2"
+              strokeWidth={comparison ? (miniature ? 7 : 3.5) : 2}
             />
             {!!overlay?.rows.length && (
               <polygon
@@ -290,7 +325,7 @@ export function RoseChart({
               </circle>
             );
           })}
-          {hoverText && (
+          {!comparison && hoverText && (
             <text
               data-hover-overlay="true"
               x={framePadding}
@@ -301,15 +336,17 @@ export function RoseChart({
               {hoverText}
             </text>
           )}
-          <rect
-            x="1"
-            y="1"
-            width={w - 2}
-            height={h - 2}
-            fill="none"
-            stroke={EXCEL.axis}
-            strokeWidth="2"
-          />
+          {!comparison && (
+            <rect
+              x="1"
+              y="1"
+              width={w - 2}
+              height={h - 2}
+              fill="none"
+              stroke={EXCEL.axis}
+              strokeWidth="2"
+            />
+          )}
         </svg>
       </div>
     </figure>

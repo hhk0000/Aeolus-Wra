@@ -191,6 +191,39 @@ def test_stage_enforcement_and_timestamp_duplicates(client):
     assert client.get("/api/v1/datasets/../../secrets").status_code == 404
 
 
+@pytest.mark.parametrize("sectors", [8, 12, 16, 36])
+def test_rose_periods_group_samples_before_normalizing(client, sectors):
+    csv = (
+        b"Date,WS,WD,WD2\n"
+        b"2024-01-31 23:40,2,0,180\n"
+        b"2024-01-31 23:50,2,0,180\n"
+        b"2024-02-01 00:00,4,90,270\n"
+    )
+    _, data = import_csv(client, "result", csv, [
+        {"index": 1, "quantity": "speed", "height": 80, "unit": "m/s"},
+        {"index": 2, "quantity": "direction", "height": 80, "unit": "deg"},
+        {"index": 3, "quantity": "direction", "height": 60, "unit": "deg"},
+    ])
+    run = client.post("/api/v1/analysis", json={
+        "result_id": data["id"], "start": "2024-01-31", "end": "2024-02-02",
+        "direction_channel": "c1", "density_method": "manual", "manual_density": 1.2,
+    })
+    assert run.status_code == 200, run.text
+    url = f"/api/v1/runs/{run.json()['id']}/rose-periods"
+    params = {"speed": "c0", "direction": "c1", "sectors": sectors}
+    response = client.get(url, params=params)
+    assert response.status_code == 200, response.text
+    periods = response.json()
+    assert set(periods) == {"year", "q1", "m1", "m2"}
+    assert len(periods["year"]["rows"]) == sectors
+    north = periods["q1"]["rows"][0]
+    assert north["frequency"] == pytest.approx(200 / 3)
+    assert north["energy_frequency"] == pytest.approx(20)
+    other = client.get(url, params={**params, "direction": "c2"}).json()
+    assert other["m1"]["rows"][sectors // 2]["count"] == 2
+    assert client.get(url, params={**params, "sectors": 0}).status_code == 422
+
+
 def test_measured_direction_uses_observed_heights_without_wind_speed(client):
     stamps = ("2024-01-31 23:50", "2024-02-01 00:00")
     raw = f"Date,WD100m,WD10m\n{stamps[0]},180,90\n{stamps[1]},180,270"

@@ -31,6 +31,8 @@ from wind_platform.services.analysis import (
     run_long_term,
 )
 from wind_platform.services.comparison import ComparisonOptions, compare_towers
+from wind_platform.services.rose_periods import rose_periods
+from wind_platform.services.feasibility_extreme import FeasibilityExtreme, compare_extremes
 from wind_platform.services.concurrent import (
     ConcurrentOptions,
     ConcurrentWindow,
@@ -256,6 +258,11 @@ class ExtremeOptions(BaseModel):
     homogeneous_annual_maxima_confirmed: bool = False
 
 
+@router.post("/feasibility/extremes")
+def feasibility_extremes(config: FeasibilityExtreme):
+    return compare_extremes(config)
+
+
 @router.post("/extremes")
 def extremes(config: ExtremeOptions, request: Request):
     if len(config.years) != len(config.annual_maxima) or any(
@@ -327,6 +334,13 @@ class MeasuredDirectionOptions(BaseModel):
 @router.post("/runs/{id_}/measured-direction")
 def measured_direction(id_: str, config: MeasuredDirectionOptions, request: Request):
     return run_measured_direction(store(request), id_, config.sectors)
+
+
+@router.get("/runs/{id_}/rose-periods")
+def get_rose_periods(
+    id_: str, request: Request, speed: str, direction: str, sectors: int = 16, window: int = 1
+):
+    return rose_periods(store(request), id_, speed, direction, sectors, window)
 
 
 @router.get("/runs/{id_}/reference-monthly-rose")

@@ -17,6 +17,9 @@ import type {
 } from "./model";
 import { CartesianPlot, WindProfilePlot } from "./BaseResultView";
 import { RoseChart } from "./RoseChart";
+import { RoseComparison } from "./RoseComparison";
+import { ExtremeTable } from "./FeasibilityExtreme";
+import { useReferenceWindow } from "./useReferenceWindow";
 import { ResultView } from "./ResultView";
 import WorkspaceReportExport from "./WorkspaceReportExport";
 import { ChartTextScale } from "./chartText";
@@ -24,6 +27,14 @@ import { api, type Run, type RunOutput } from "./api";
 import { ConcurrentCharts } from "./ConcurrentCharts";
 import type { ConcurrentComparison } from "./ConcurrentCharts";
 import "./workspace.css";
+
+function changeLabel(id: string) {
+  return id === "monthly"
+    ? "月变化"
+    : id === "hourly"
+      ? "日变化"
+      : "各月日内变化";
+}
 
 export type GalleryFilter = SourceKind | "all" | "correlation" | "concurrent";
 export type GalleryTarget = {
@@ -511,17 +522,29 @@ export function ResultsWorkspace({
         "ready",
   );
   const groups = selected;
-  const views: OutputSpec[] = [...groups];
+  const views: OutputSpec[] = groups
+    .filter(
+      (item) =>
+        item.id !== "monthly-rose" ||
+        !groups.some((other) => other.id === "annual-rose"),
+    )
+    .map((item) =>
+      item.id === "annual-rose" || item.id === "monthly-rose"
+        ? { ...item, title: "风向与风能玫瑰图", form: "全年、季度与月份" }
+        : item.id === "reference-rose"
+          ? { ...item, title: "长期累计风向与风能" }
+          : item,
+    );
   const monthlyRoseIndex = views.findIndex(
-    (item) => item.id === "monthly-rose",
+    (item) => item.id === "monthly-rose" || item.id === "annual-rose",
   );
   views.splice(monthlyRoseIndex < 0 ? views.length : monthlyRoseIndex + 1, 0, {
-    id: "extreme-wind-placeholder",
+    id: "feasibility-extreme",
     title: "五十年极大风速",
-    description: "待接入计算算法",
+    description: "可研第 2.12 节 · 50 年一遇风速估算",
     kind: "result",
     required: [],
-    form: "待接入",
+    form: "极值Ⅰ型 · 风压法",
   });
   const overviewViews = [
     ...views.filter((item) => item.kind === "reference"),
@@ -581,13 +604,40 @@ export function ResultsWorkspace({
         top: panel.getBoundingClientRect().top - navigationBottom - 12,
       });
   }
-  const selectedOutput = filtered.find((o) => o.id === activeId);
+  const changes = filtered.filter((item) =>
+    ["monthly", "hourly", "monthly-hourly"].includes(item.id),
+  );
+  const directory = filtered.filter(
+    (item) =>
+      (!changes.includes(item) || item === changes[0]) &&
+      (item.id !== "turbulence-hourly" ||
+        !filtered.some((other) => other.id === "turbulence")),
+  );
+  const selectedOutput =
+    (activeId === "turbulence-hourly"
+      ? directory.find((item) => item.id === "turbulence")
+      : undefined) ??
+    filtered.find((o) => o.id === activeId) ??
+    (activeId === "monthly-rose"
+      ? filtered.find((o) => o.id === "annual-rose")
+      : undefined);
   const overview = filter === "all" && !selectedOutput;
-  const active = selectedOutput ?? (overview ? undefined : filtered[0]);
+  const active = selectedOutput ?? (overview ? undefined : directory[0]);
+  const showChanges = !!active && changes.includes(active);
+  const directoryId = showChanges ? changes[0].id : active?.id;
   const tower = state.towers.find((t) => t.id === state.activeTowerId)!;
-  const run =
-    active?.kind === "reference"
-      ? state.longTermRuns[tower.id]
+  const source = state.longTermRuns[tower.id];
+  const isLongTerm =
+    active?.id === "reference-years" || active?.id === "reference-rose";
+  const windowView = useReferenceWindow(
+    isLongTerm ? source : undefined,
+    state.files.find((f) => f.dataset?.id === source?.config.reference_id)
+      ?.dataset,
+  );
+  const run = isLongTerm
+    ? windowView.run
+    : active?.kind === "reference"
+      ? source
       : state.analysisRuns[tower.id];
   const output = active && run?.outputs[active.id];
   const correlationJobs = state.correlationJobs.filter((job) => {
@@ -600,7 +650,7 @@ export function ResultsWorkspace({
   >();
   for (const entry of correlationJobs) {
     entry.pairs.forEach(([y, x], index) => {
-      const label = `Y ${y} m / X ${x} m`;
+      const label = `测风塔 ${y} m / 参考站 ${x} m`;
       const choices = heightChoices.get(label) ?? [];
       choices.push({ job: entry, index });
       heightChoices.set(label, choices);
@@ -746,7 +796,7 @@ export function ResultsWorkspace({
             className="ww-button ww-configure-jump"
             onClick={() =>
               onConfigure(
-                filter === "correlation"
+                active?.id === "feasibility-extreme" && (filter === "all" || filter === "result") ? "extreme" : filter === "correlation"
                   ? "correlation"
                   : filter === "concurrent"
                     ? "concurrent"
@@ -788,12 +838,7 @@ export function ResultsWorkspace({
                       {choices.length > 1 ? ` · 运行 ${i + 1}` : ""}
                     </strong>
                     <small>
-                      {choice.job.runs?.[choice.index]?.created_at
-                        ? new Date(
-                            choice.job.runs[choice.index].created_at,
-                          ).toLocaleString()
-                        : choice.job.start.slice(0, 10)}{" "}
-                      ·{" "}
+                      {choice.job.start.slice(0, 7)} 至 {choice.job.end.slice(0, 7)} ·{" "}
                       {choice.job.sectors === 1
                         ? "全风向"
                         : `${choice.job.sectors} 扇区`}
@@ -805,6 +850,9 @@ export function ResultsWorkspace({
             <details className="ww-correlation-history">
               <summary>当前运行详情</summary>
               <p>{job.title}</p>
+              {pairRun?.created_at && <p>计算时间 {new Date(pairRun.created_at).toLocaleString()}</p>}
+              <p>{job.start.replace("T"," ")} 至 {job.end.replace("T"," ")}（终点不含）</p>
+              {job.sectors > 1 && <p>风向 {direction ? `${direction.height} m · ${direction.name}` : job.directionHeight ? `${job.directionHeight} m` : "见运行记录"}</p>}
               <p>{job.sourceLabels.join(" ↔ ")}</p>
             </details>
             <div className="ww-concurrent-task-actions">
@@ -860,12 +908,12 @@ export function ResultsWorkspace({
                     </span>
                   </button>
                 ))
-              : filtered.map((item) => (
+              : directory.map((item) => (
                   <button
                     type="button"
                     key={item.id}
-                    className={active?.id === item.id ? "active" : ""}
-                    aria-current={active?.id === item.id ? "true" : undefined}
+                    className={directoryId === item.id ? "active" : ""}
+                    aria-current={directoryId === item.id ? "true" : undefined}
                     onClick={() => {
                       setActiveId(item.id);
                       showStage();
@@ -873,8 +921,14 @@ export function ResultsWorkspace({
                   >
                     <span className={`ww-mini-source ${item.kind}`} />
                     <span>
-                      <strong>{item.title}</strong>
-                      <small>{item.form}</small>
+                      <strong>
+                        {item === changes[0] ? "风速和风功率变化" : item.title}
+                      </strong>
+                      <small>
+                        {item === changes[0]
+                          ? changes.map((c) => changeLabel(c.id)).join(" · ")
+                          : item.form}
+                      </small>
                     </span>
                     <span className="ww-chevron" aria-hidden="true">
                       ›
@@ -919,38 +973,6 @@ export function ResultsWorkspace({
             ) : filter === "correlation" ? (
               job ? (
                 <>
-                  <div className="ww-correlation-caption">
-                    <label>
-                      高度对
-                      <select
-                        value={selectedHeight?.[0]}
-                        onChange={(event) => {
-                          const choice = heightChoices
-                            .get(event.target.value)
-                            ?.at(-1);
-                          if (choice) {
-                            setActiveId(choice.job.id);
-                            setPairIndex(choice.index);
-                          }
-                        }}
-                      >
-                        {[...heightChoices.keys()].map((label) => (
-                          <option key={label} value={label}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <span>
-                      {job.start.replace("T", " ")} 至{" "}
-                      {job.end.replace("T", " ")}（终点不含）
-                    </span>
-                    <span>
-                      {job.sectors === 1
-                        ? "全风向"
-                        : `${job.sectors} 扇区 · 风向 ${direction ? `${direction.height} m · ${direction.name}` : job.directionHeight ? `${job.directionHeight} m` : "见运行记录"}`}
-                    </span>
-                  </div>
                   {pairRun ? (
                     <ResultView
                       key={pairRun.id}
@@ -999,18 +1021,73 @@ export function ResultsWorkspace({
               <>
                 <div className="ww-section-heading">
                   <div>
-                    <h2>{active.title}</h2>
+                    <h2>{showChanges ? "风速和风功率变化" : active.title}</h2>
                   </div>
+                  {isLongTerm && windowView.options.length > 0 && (
+                    <div className="ww-reference-window">
+                      <span>{windowView.label}</span>
+                      <label>
+                        统计窗口
+                        <select
+                          value={windowView.years}
+                          onChange={(e) =>
+                            windowView.select(Number(e.target.value))
+                          }
+                        >
+                          {windowView.options.map((n) => (
+                            <option key={n} value={n}>
+                              {n} 年
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  )}
                 </div>
+                {showChanges && (
+                  <div
+                    className="ww-change-tabs"
+                    role="group"
+                    aria-label="风速和风功率变化"
+                  >
+                    {changes.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        aria-pressed={active.id === c.id}
+                        onClick={() => setActiveId(c.id)}
+                      >
+                        {changeLabel(c.id)}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {run?.warnings?.map((warning, i) => (
                   <p key={i} className="ww-callout">
                     {warning}
                   </p>
                 ))}
-                {active.id === "extreme-wind-placeholder" ? (
-                  <div className="ww-simple-empty">
-                    <h3>待接入计算算法</h3>
-                  </div>
+                {isLongTerm && source && !run ? (
+                  windowView.error ? (
+                    <p role="alert">{windowView.error}</p>
+                  ) : (
+                    <p role="status">正在计算 {windowView.years} 年统计结果…</p>
+                  )
+                ) : active.id === "feasibility-extreme" ? (
+                  <ExtremeTable
+                    record={state.feasibilityByTower?.[tower.id]?.runId === run?.id ? state.feasibilityByTower?.[tower.id] : undefined}
+                    configure={() => onConfigure("extreme")}
+                  />
+                ) : run &&
+                  (active.id === "annual-rose" ||
+                    active.id === "monthly-rose" ||
+                    (active.id === "reference-rose" &&
+                      output?.status === "ready")) ? (
+                  <RoseComparison
+                    key={run.id}
+                    run={run}
+                    rose={reading.roseStyle}
+                  />
                 ) : output && run ? (
                   <ResultView
                     key={`${run.id}-${active.id}-${filter === "qc" ? "qc" : ""}`}

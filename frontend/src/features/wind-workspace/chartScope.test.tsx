@@ -57,7 +57,7 @@ it("shows summary metrics on gallery entry and still opens a specific chart", ()
   expect(chart).not.toContain("<h2>基础统计</h2>");
 });
 
-it("offers height pairs from separate correlation jobs in the same selector", () => {
+it("offers height pairs from separate correlation jobs only in the task list", () => {
   const state = createWorkspace();
   state.correlationJobs = [
     {
@@ -82,8 +82,9 @@ it("offers height pairs from separate correlation jobs in the same selector", ()
       galleryTarget={{ filter: "correlation", activeId: "second" }}
     />,
   );
-  expect(html).toContain('<option value="Y 100 m / X 90 m">');
-  expect(html).toContain('<option value="Y 70 m / X 50 m" selected="">');
+  expect(html).toContain('测风塔 100 m / 参考站 90 m');
+  expect(html).toContain("测风塔 70 m / 参考站 50 m");
+  expect(html).not.toContain("高度对");
   expect(html).toContain('aria-label="相关性运行记录"');
 });
 it.each(["monthly", "hourly", "weibull"])(
@@ -211,7 +212,13 @@ it("uses a single turbulence legend and keeps all height tables in report output
   const view = renderToStaticMarkup(<InteractiveResultView {...props} />);
   expect(view.match(/aria-pressed="true"/g)).toHaveLength(4);
   expect(view.match(/aria-pressed="false"/g)).toHaveLength(3);
-  expect(view).not.toContain("逐小时最大湍流");
+  expect(view.indexOf("逐小时最大湍流")).toBeGreaterThan(
+    view.indexOf("分风速档统计"),
+  );
+  expect(view.indexOf("各高度湍流强度汇总")).toBeLessThan(
+    view.indexOf("样本阈值"),
+  );
+  expect(view).not.toContain("每小时取有效");
   expect(view).toContain("各高度湍流强度汇总");
   const hourly = renderToStaticMarkup(
     <InteractiveResultView
@@ -236,8 +243,41 @@ it("uses a single turbulence legend and keeps all height tables in report output
   expect(report).toContain("0.1234");
   expect(report).toContain("不足");
   expect(report).toContain("15 m/s 代表 TI");
+  expect(report).not.toContain("逐小时最大湍流");
   expect(report).not.toContain("ww-chart-data");
   expect(report).not.toContain("aria-pressed");
+});
+
+it("restricts both effective coverage tables to five mean quantities", () => {
+  const run = fixture("completeness");
+  const output = run.outputs.completeness;
+  output.rows = [
+    "speed",
+    "direction",
+    "temperature",
+    "humidity",
+    "pressure",
+    "power_density",
+    "speed",
+  ].map((quantity, i) => ({
+    quantity,
+    channel: "test-" + i,
+    statistic: i === 6 ? "std" : "mean",
+    raw_records: 100,
+    qc_valid: 80,
+    annual_expected: 100,
+    annual_valid: 70,
+  }));
+  const html = renderToStaticMarkup(
+    <InteractiveResultView run={run} output={output} outputId="completeness" />,
+  );
+  const effective = html.split("</details>").slice(1, 3);
+  expect(effective).toHaveLength(2);
+  for (const part of effective) {
+    expect(part).toContain("5 个通道");
+    expect(part).toContain("test-3");
+    expect(part).not.toMatch(/test-[56]/);
+  }
 });
 
 it("collapses coverage summaries but exports all three tables", () => {
@@ -261,4 +301,63 @@ it("collapses coverage summaries but exports all three tables", () => {
   );
   expect(report).not.toContain("<details");
   expect(report.match(/<table/g)).toHaveLength(3);
+});
+
+it("keeps feasibility inputs out of charts and isolates saved estimates by tower and run", () => {
+  const state = createWorkspace();
+  const id = state.activeTowerId;
+  state.analysisRuns[id] = fixture("monthly");
+  const record = {
+    runId: "scope-test",
+    fields: {},
+    pressure: true,
+    station: true,
+    place: "",
+    wind: "",
+    origin: "",
+    result: {
+      station: null,
+      bases: {},
+      rows: [
+        {
+          height: 90,
+          methods: { 极值Ⅰ型: 31.21, 风压法: 34.76 },
+          method: "风压法",
+          maximum: 34.76,
+          gust: null,
+          standard: 34.76,
+          wind_class: "III",
+        },
+      ],
+    },
+  };
+  const render = () =>
+    renderToStaticMarkup(
+      <ResultsWorkspace
+        state={state}
+        onChange={vi.fn()}
+        onNotice={vi.fn()}
+        onConfigure={vi.fn()}
+        galleryTarget={{ filter: "all", activeId: "feasibility-extreme" }}
+      />,
+    );
+  state.feasibilityByTower = { other: record };
+  expect(render()).not.toContain("34.76");
+  state.feasibilityByTower[id] = record;
+  const html = render();
+  expect(html).toContain("31.21");
+  expect(html).toContain("34.76");
+  expect(html).not.toContain("查询风压库");
+  record.runId = "old";
+  expect(render()).not.toContain("34.76");
+});
+
+it("uses sector and layout dropdowns without zoom or axis controls", async () => {
+  const { CorrelationBoard } = await import("./CorrelationBoard");
+  const html = renderToStaticMarkup(<CorrelationBoard rows={[]} sectors={16} busy={false} change={vi.fn()} />);
+  expect(html.match(/<select/g)).toHaveLength(2);
+  expect(html).toContain('value="compact" selected="">紧凑');
+  expect(html).toContain("全风向");
+  expect(html).not.toContain('type="range"');
+  expect(html).not.toContain("统一坐标轴");
 });

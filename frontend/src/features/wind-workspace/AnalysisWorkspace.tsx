@@ -1,3 +1,4 @@
+import { FeasibilityExtreme } from "./FeasibilityExtreme";
 import { engineeringGroups, guidedSteps, projectPath } from "./engineeringFlow";
 import { activateTower } from "./autoSetup";
 import AnalysisSetup from "./AnalysisSetup";
@@ -51,6 +52,8 @@ export default function AnalysisWorkspace(props: Props) {
       activeTab: id === "analysis" ? "period" : id,
     }));
   const tower = state.towers.find((t) => t.id === state.activeTowerId)!;
+  const run = state.analysisRuns[tower.id];
+  const saved = state.feasibilityByTower?.[tower.id];
   return (
     <div className="ww-workspace ww-page-enter">
       <div className="ww-workspace-board eng-board">
@@ -123,7 +126,31 @@ export default function AnalysisWorkspace(props: Props) {
             )}
           <DataSources {...props} visible={current.id === "data"} />
           {current.id === "extreme" && (
-            <AlgorithmTools key={tower.id + current.id} {...props} />
+            <>
+              <FeasibilityExtreme
+                key={JSON.stringify([tower.id, run?.id])}
+                tower={tower.name}
+                height={tower.hubHeight}
+                density={run?.outputs.density?.summary?.density}
+                saved={saved?.runId === run?.id ? saved : undefined}
+                save={(record) =>
+                  onChange((prev) => ({
+                    ...prev,
+                    feasibilityByTower: {
+                      ...prev.feasibilityByTower,
+                      [tower.id]: { ...record, runId: run?.id },
+                    },
+                  }))
+                }
+                open={() =>
+                  onOpenGallery({
+                    filter: "all",
+                    activeId: "feasibility-extreme",
+                  })
+                }
+              />
+              <AlgorithmTools key={tower.id + current.id} {...props} />
+            </>
           )}
           {current.id === "hub" && <EngineeringResults {...props} go={go} />}
           {current.id === "period" && (

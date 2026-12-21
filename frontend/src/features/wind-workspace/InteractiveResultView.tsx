@@ -1,3 +1,4 @@
+import { CorrelationBoard } from "./CorrelationBoard";
 import { useEffect, useState } from "react";
 import type { PointerEvent } from "react";
 import { api, runTowerName } from "./api";
@@ -1287,17 +1288,28 @@ export function InteractiveResultView({
             ? tables.slice(1, 2)
             : tables
         ).map((t) => {
-          const displayedRows =
-            !exportMode && t === tables[0]
-              ? data.filter((row) => {
-                  const channel = completenessChannels.find(
-                    (candidate) => candidate.name === row.channel,
-                  );
-                  const name = String(row.channel ?? "");
-                  const quantity = channel?.quantity ?? row.quantity;
-                  const statistic = channel?.statistic ?? row.statistic;
-                  const relevant =
-                    typeof quantity === "string"
+          const displayedRows = !exportMode
+            ? data.filter((row) => {
+                const channel = completenessChannels.find(
+                  (candidate) => candidate.name === row.channel,
+                );
+                const name = String(row.channel ?? "");
+                const quantity = channel?.quantity ?? row.quantity;
+                const statistic = channel?.statistic ?? row.statistic;
+                const relevant =
+                  t !== tables[0]
+                    ? typeof quantity === "string"
+                      ? [
+                          "speed",
+                          "direction",
+                          "temperature",
+                          "humidity",
+                          "pressure",
+                        ].includes(quantity)
+                      : /anem|vane|wind.?speed|wind.?dir|temperature|humidity|pressure|\b(?:ws|wd|rh)\d*|m\/s|kpa|hpa|\bpa\b|°c|风速|风向|气压|温度|湿度/i.test(
+                          name,
+                        )
+                    : typeof quantity === "string"
                       ? [
                           "speed",
                           "wind_energy",
@@ -1308,16 +1320,16 @@ export function InteractiveResultView({
                       : /anem|wind.?speed|wind.?energy|power.?density|pressure|temperature|m\/s|kpa|hpa|\bpa\b|°c|风速|风能|气压|温度/i.test(
                           name,
                         );
-                  return (
-                    relevant &&
-                    (typeof statistic === "string"
-                      ? statistic === "mean"
-                      : !/(?:^|[\s_-])(?:sd|std(?:dev)?|stdev|min|max)(?:[\s_-]|$)/i.test(
-                          name,
-                        ))
-                  );
-                })
-              : data;
+                return (
+                  relevant &&
+                  (typeof statistic === "string"
+                    ? statistic === "mean"
+                    : !/(?:^|[\s_-])(?:sd|std(?:dev)?|stdev|min|max)(?:[\s_-]|$)/i.test(
+                        name,
+                      ))
+                );
+              })
+            : data;
           const table = (
             <DataTable
               rows={displayedRows.map((r) => {
@@ -1380,6 +1392,12 @@ export function InteractiveResultView({
       </div>
     );
   }
+  if (outputId === "correlation" && !exportMode && output.status === "ready")
+    return <div data-active-run={run.id} aria-busy={busy || !!error}>
+      <CorrelationBoard rows={output.rows ?? []} sectors={sectors} busy={busy}
+        change={(n) => {setSectors(n); void recalculate({sectors:n});}} />
+      {error && <p role="alert">{error}</p>}
+    </div>;
   const custom = [
     "monthly",
     "hourly",
@@ -1403,6 +1421,12 @@ export function InteractiveResultView({
       data-active-run={chartRun?.id ?? run.id}
       aria-busy={busy || !!error || output.status !== "ready"}
     >
+      {turbulence && output.status === "ready" && (
+        <section className="ww-panel">
+          <h3>各高度湍流强度汇总</h3>
+          <DataTable rows={tiSummary} continuous />
+        </section>
+      )}
       {(hasChartSettings ||
         busy ||
         error ||
@@ -1693,12 +1717,6 @@ export function InteractiveResultView({
         </div>
       ) : custom && output.status === "ready" ? (
         <>
-          {turbulence && (
-            <section className="ww-panel">
-              <h3>各高度湍流强度汇总</h3>
-              <DataTable rows={tiSummary} continuous />
-            </section>
-          )}
           {(all ? (channels.length ? channels : [""]) : [selected]).map((c) => {
             let subset = rows.filter(
               (r) =>
@@ -1935,6 +1953,15 @@ export function InteractiveResultView({
               </section>
             );
           })}
+          {turbulence &&
+            !exportMode &&
+            run.outputs["turbulence-hourly"]?.status === "ready" && (
+              <HourlyReview
+                channel={selected}
+                height={heightLabel(selected)}
+                rows={run.outputs["turbulence-hourly"].rows ?? []}
+              />
+            )}
         </>
       ) : (
         <BaseResultView
@@ -1946,5 +1973,37 @@ export function InteractiveResultView({
         />
       )}
     </div>
+  );
+}
+
+function HourlyReview({
+  channel,
+  height,
+  rows,
+}: {
+  channel: string;
+  height: string;
+  rows: Row[];
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      className="ww-panel ww-chart-data"
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary>逐小时最大湍流 · {height} · 仅供核查</summary>
+      {open && (
+        <>
+          <p className="ww-inline-note">
+            每小时取有效 10 分钟湍流强度的最大值，不参与 15 m/s 风速档统计。
+          </p>
+          <DataTable
+            key={channel}
+            rows={rows.filter((row) => row.channel === channel)}
+            hiddenColumns={["channel", "height"]}
+          />
+        </>
+      )}
+    </details>
   );
 }

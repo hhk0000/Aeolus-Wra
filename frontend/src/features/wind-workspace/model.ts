@@ -175,6 +175,7 @@ export interface WorkspaceState {
     sectors: number;
     calmThreshold: string;
   };
+  feasibilityByTower?: Record<string, import("./FeasibilityExtreme").ExtremeRecord>;
   analysisRuns: Record<string, Run>;
   longTermRuns: Record<string, Run>;
   toolRuns: Run[];

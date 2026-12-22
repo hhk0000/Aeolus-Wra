@@ -1,3 +1,4 @@
+import { readingDefault } from "../../app/chartReading";
 import { CorrelationBoard } from "./CorrelationBoard";
 import { useEffect, useState } from "react";
 import type { PointerEvent } from "react";
@@ -92,7 +93,7 @@ export function Plot({
   hideCaption = false,
   title,
   density = false,
-  densityMinimum = 0.5,
+  densityMinimum = readingDefault.densityMinimum,
   densityMaximum,
   densityBars = false,
   rose = "",
@@ -895,6 +896,7 @@ export function InteractiveResultView({
   outputId,
   towerName,
   qcCompletenessOnly = false,
+  densityStart = readingDefault.densityMinimum,
   exportMode = false,
   roseStyle = "line",
   completenessChannels = [],
@@ -904,6 +906,7 @@ export function InteractiveResultView({
   outputId: string;
   towerName?: string;
   qcCompletenessOnly?: boolean;
+  densityStart?: number;
   exportMode?: boolean;
   roseStyle?: "line" | "filled";
   completenessChannels?: Channel[];
@@ -1373,7 +1376,11 @@ export function InteractiveResultView({
           const low = Math.min(...rates).toFixed(2),
             high = Math.max(...rates).toFixed(2);
           return (
-            <details key={t.title} className="ww-chart-data ww-coverage">
+            <details
+              key={t.title}
+              open={t !== tables[2]}
+              className="ww-chart-data ww-coverage"
+            >
               <summary>
                 {t.title}{" "}
                 <small>
@@ -1751,14 +1758,15 @@ export function InteractiveResultView({
             const densityValues = subset
               .map((r) => (r.density == null ? NaN : Number(r.density)))
               .filter((v) => Number.isFinite(v));
+            const densityDefaultLower = Math.min(densityStart, ...densityValues);
             const densityDefaultUpper = Math.max(
-              0.51,
+              densityDefaultLower + 0.01,
               Math.ceil(Math.max(...densityValues) * 20) / 20,
             );
             const densityRange = getAxisRange(
               densityAxis,
               densityValues,
-              0.5,
+              densityDefaultLower,
               densityDefaultUpper,
             );
             const meanOf = (key: string) => {
@@ -1869,7 +1877,7 @@ export function InteractiveResultView({
                                 setting={densityAxis}
                                 onChange={setDensityAxis}
                                 unit="kg/m³"
-                                lowerDefault={0.5}
+                                lowerDefault={densityDefaultLower}
                                 upperDefault={densityDefaultUpper}
                                 invalid={densityRange.invalid}
                               />

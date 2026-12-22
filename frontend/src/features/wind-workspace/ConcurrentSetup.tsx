@@ -1,29 +1,19 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "./api";
-import type { Channel, Dataset } from "./api";
+import {
+  channels,
+  concurrentSources,
+  quantities,
+  type Choice,
+} from "./concurrentSources";
 import { localInput } from "./autoSetup";
 import { ConcurrentCharts } from "./ConcurrentCharts";
 import type { ConcurrentComparison } from "./ConcurrentCharts";
 import { sourceLabel } from "./model";
 import type { WorkspaceViewProps } from "./model";
 
-type Quantity = "speed" | "direction";
-type Choice = { fileId?: string; speed?: string; direction?: string };
-const quantities: Quantity[] = ["speed", "direction"];
 const captions = { speed: "风速", direction: "风向" };
-
-function channels(dataset: Dataset | undefined, quantity: Quantity) {
-  return (dataset?.channels ?? [])
-    .filter((c) => c.quantity === quantity && c.statistic === "mean")
-    .sort((a, b) => b.height - a.height);
-}
-
-function resolve(available: Channel[], picked: string | undefined) {
-  return picked === "" || available.some((channel) => channel.id === picked)
-    ? picked
-    : (available[0]?.id ?? "");
-}
 
 export default function ConcurrentSetup({
   state,
@@ -31,12 +21,6 @@ export default function ConcurrentSetup({
   onNotice,
   onViewResult,
 }: WorkspaceViewProps & { onViewResult: (id: string) => void }) {
-  const files = state.files.filter(
-    (file) =>
-      file.dataset &&
-      file.towerId &&
-      (state.scenario !== "virtual" || file.kind === "result"),
-  );
   const [a, setA] = useState<Choice>({});
   const [b, setB] = useState<Choice>({});
   const [start, setStart] = useState("");
@@ -56,22 +40,27 @@ export default function ConcurrentSetup({
         if (resultId) onViewResult(resultId);
       }}
     >
-      查看同期结果 →
+      {result ? "查看本次同期结果" : "查看最近同期结果"} →
     </button>
   );
-  const fileA =
-    files.find((f) => f.id === a.fileId) ??
-    files.find((f) => f.towerId === state.activeTowerId && f.kind === "qc") ??
-    files.find((f) => f.towerId === state.activeTowerId && f.kind === "raw") ??
-    files.find((f) => f.towerId === state.activeTowerId) ??
-    files[0];
-  const fileB =
-    files.find((f) => f.id === b.fileId && f.towerId !== fileA?.towerId) ??
-    files.find((f) => f.towerId !== fileA?.towerId && f.kind === "qc") ??
-    files.find((f) => f.towerId !== fileA?.towerId && f.kind === "raw") ??
-    files.find((f) => f.towerId !== fileA?.towerId) ??
-    files.find((f) => f.id !== fileA?.id) ??
-    fileA;
+  const {
+    first,
+    second,
+    left: fileA,
+    right: fileB,
+    chosen,
+    compare,
+  } = concurrentSources(state, a, b);
+  const common = quantities.filter((q) => chosen[q].a && chosen[q].b);
+  const changed = () => {
+    setResult(undefined);
+    setError("");
+  };
+  function resetDates() {
+    setStart("");
+    setEnd("");
+    changed();
+  }
   const datasetA = fileA?.dataset;
   const datasetB = fileB?.dataset;
   const timezone = datasetA?.options.timezone ?? "Asia/Shanghai";
@@ -100,22 +89,33 @@ export default function ConcurrentSetup({
     validPeriod && timestamps
       ? localInput(new Date(timestamps[key]).toISOString(), timezone)
       : "";
-  const channelConfig = (dataset: Dataset, choice: Choice) => ({
-    dataset_id: dataset.id,
-    speed_channel: resolve(channels(dataset, "speed"), choice.speed) || null,
-    direction_channel:
-      resolve(channels(dataset, "direction"), choice.direction) || null,
+  const validSelection =
+    validPeriod && (start || dateValue("start")) < (end || dateValue("end"));
+  const channelConfig = (dataset_id: string, side: "a" | "b") => ({
+    dataset_id,
+    speed_channel: common.includes("speed") ? chosen.speed[side] : null,
+    direction_channel: common.includes("direction")
+      ? chosen.direction[side]
+      : null,
   });
   async function calculate(event: FormEvent) {
     event.preventDefault();
-    if (!fileA || !fileB || !datasetA || !datasetB) return;
+    if (
+      !fileA ||
+      !fileB ||
+      !datasetA ||
+      !datasetB ||
+      !common.length ||
+      !validSelection
+    )
+      return;
     setBusy(true);
     setError("");
     try {
       const requestedStart = start || dateValue("start");
       const requestedEnd = end || dateValue("end");
-      const target = channelConfig(datasetA, a);
-      const reference = channelConfig(datasetB, b);
+      const target = channelConfig(datasetA.id, "a");
+      const reference = channelConfig(datasetB.id, "b");
       const comparison = await api<ConcurrentComparison>("/concurrent", {
         a: target,
         b: reference,
@@ -165,11 +165,16 @@ export default function ConcurrentSetup({
   return (
     <div className="ww-concurrent-analysis">
       <section className="ww-panel">
-        {new Set(files.map((f) => f.towerId)).size < 2 ? (
-          <p>请先导入两个不同点位的资料。</p>
-        ) : files.length ? (
-          <form onSubmit={(event) => void calculate(event)}>
+        <h2>{compare ? "同期对比" : "同期对比分析"}</h2>
+        {fileA && fileB ? (
+          <form onChange={changed} onSubmit={(event) => void calculate(event)}>
             <fieldset disabled={busy} className="ww-report-controls">
+              {!compare && (
+                <p className="ww-inline-note">
+                  A 选当前测点，B
+                  可选共享参考资料、同一测点的其他文件或不同测层。
+                </p>
+              )}
               <div className="ww-concurrent-grid">
                 {[
                   { side: "A", file: fileA, choice: a, set: setA },
@@ -181,31 +186,37 @@ export default function ConcurrentSetup({
                       数据源 {side}
                       <select
                         value={file?.id ?? ""}
-                        onChange={(event) =>
-                          set({ fileId: event.target.value })
-                        }
+                        onChange={(event) => {
+                          resetDates();
+                          if (side === "A") setB({});
+                          set({ fileId: event.target.value });
+                        }}
                       >
-                        {files
-                          .filter(
-                            (item) =>
-                              side === "A" || item.towerId !== fileA?.towerId,
-                          )
-                          .map((item) => (
-                            <option key={item.id} value={item.id}>
-                              {sourceLabel(item, state)}
-                            </option>
-                          ))}
+                        {(side === "A" ? first : second).map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {sourceLabel(item, state)}
+                          </option>
+                        ))}
                       </select>
                     </label>
                     {quantities.map((quantity) => {
-                      const options = channels(file?.dataset, quantity);
+                      const options = channels(file?.dataset, quantity).filter(
+                        (c) =>
+                          side === "A" ||
+                          datasetA?.id !== datasetB?.id ||
+                          c.id !== chosen[quantity].a,
+                      );
                       return (
                         <label key={quantity}>
                           {captions[quantity]}高度 {side}
                           <select
-                            value={resolve(options, choice[quantity])}
+                            value={chosen[quantity][side === "A" ? "a" : "b"]}
                             onChange={(event) =>
-                              set({ ...choice, [quantity]: event.target.value })
+                              set({
+                                ...choice,
+                                fileId: file.id,
+                                [quantity]: event.target.value,
+                              })
                             }
                           >
                             <option value="">
@@ -255,19 +266,50 @@ export default function ConcurrentSetup({
                   </select>
                 </label>
               </div>
+              {common.map((q) => {
+                const x = channels(datasetA, q).find(
+                  (c) => c.id === chosen[q].a,
+                );
+                const y = channels(datasetB, q).find(
+                  (c) => c.id === chosen[q].b,
+                );
+                return x && y && x.height !== y.height ? (
+                  <p key={q} className="ww-inline-note">
+                    {captions[q]}对比高度不同（A {x.height} m、B {y.height}{" "}
+                    m），按原测层比较。
+                  </p>
+                ) : null;
+              })}
               <p className="ww-inline-note">
                 时间按 {timezone} 显示。不同数据步长按完整小时对齐。
+              </p>
+              <p role="status">
+                {!validPeriod
+                  ? "两份资料没有重叠时段，请更换数据源。"
+                  : !validSelection
+                    ? "结束时间应晚于开始时间。"
+                    : !common.length
+                      ? "请选择两组可比较的风速或风向通道。同一文件需选择不同通道。"
+                      : "对比要素 · " +
+                        common.map((q) => captions[q]).join("、")}
               </p>
               <div className="ww-chart-actions">
                 <label>
                   <input
                     type="checkbox"
                     checked={paired}
-                    onChange={(e) => setPaired(e.target.checked)}
+                    onChange={(e) => {
+                      resetDates();
+                      setPaired(e.target.checked);
+                    }}
                   />
                   仅显示双方同时有数据的时刻
                 </label>
-                <button type="submit" className="ww-button primary">
+                <button
+                  type="submit"
+                  disabled={!validSelection || !common.length}
+                  className="ww-button primary"
+                >
                   开始同期分析
                 </button>
                 {viewResult}
@@ -276,7 +318,20 @@ export default function ConcurrentSetup({
           </form>
         ) : (
           <>
-            <p>请先在数据资料中导入并识别所需文件。</p>
+            <p>
+              {compare
+                ? "请先导入两个不同点位的资料。"
+                : "请先导入测风数据，可对比长期参考、同塔不同文件或不同测层。"}
+            </p>
+            <button
+              type="button"
+              className="ww-button"
+              onClick={() =>
+                onChange((prev) => ({ ...prev, activeTab: "data" }))
+              }
+            >
+              导入资料 →
+            </button>
             {viewResult}
           </>
         )}

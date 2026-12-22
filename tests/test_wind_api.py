@@ -104,10 +104,16 @@ def test_concurrent_uses_shared_hours_without_filling_gaps(client):
         {
             key: value
             for key, value in snapshot.items()
-            if key not in {"summary", "monthly_metrics"}
+            if key not in {"summary", "monthly_metrics", "monthly_roses"}
         },
     )
     restored_legacy = client.get(f"/api/v1/concurrent/{legacy['id']}").json()
+    roses = snapshot["monthly_roses"]
+    assert len(roses) == 12
+    assert restored_legacy["monthly_roses"] == roses
+    for name in ("direction", "energy"):
+        assert roses[0][name] == summary[name]
+        assert all(m[name] == [[], []] for m in roses[1:])
     assert restored_legacy["summary"] == summary
     assert restored_legacy["monthly_metrics"] == monthly
     assert summary["stages"] == ["qc", "reference"]

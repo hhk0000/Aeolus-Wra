@@ -43,9 +43,14 @@ export function engineeringGroups(state: WorkspaceState) {
       title: site.split(" ")[1],
       steps: [
         ...(manual ? [step("correlation", "相关性分析")] : []),
-        ...(compare
-          ? [step("concurrent", virtual ? "多点同期对比" : "多塔同期对比")]
-          : []),
+        step(
+          "concurrent",
+          compare
+            ? virtual
+              ? "多点同期对比"
+              : "多塔同期对比"
+            : "同期对比分析",
+        ),
         step("period", "代表年分析"),
       ],
     },
@@ -77,6 +82,7 @@ export function guidedSteps(state: WorkspaceState) {
     .flatMap((g) => g.steps.map((s) => s.id))
     .filter((id) => {
       if (id === "extreme") return false;
+      if (id === "concurrent") return projectPath(state).compare;
       if (id === "correlation") return !processedMode(state);
       if (id === "long-term")
         return (

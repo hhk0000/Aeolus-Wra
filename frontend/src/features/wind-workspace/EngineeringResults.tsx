@@ -13,6 +13,10 @@ export default function EngineeringResults({
   onOpenGallery: (target?: GalleryTarget) => void;
 }) {
   const tower = state.towers.find((t) => t.id === state.activeTowerId)!;
+  const hasResult = state.files.some(
+    (file) =>
+      file.kind === "result" && file.towerId === tower.id && file.dataset,
+  );
   const run = state.analysisRuns[tower.id];
   const fresh = run && state.analysisKeys?.[tower.id] === analysisKey(state);
   const out = fresh ? run.outputs : {};
@@ -108,9 +112,17 @@ export default function EngineeringResults({
           修改代表年与高度
         </button>
       </div>
-      {!fresh ? (
+      {!hasResult && !hub ? (
+        <div className="eng-line">
+          <small>当前{path.virtual ? "虚拟点" : "测风塔"}缺少结果数据。</small>
+          <button className="ww-button" onClick={() => go("data")}>
+            导入结果数据 →
+          </button>
+        </div>
+      ) : !fresh ? (
         <button className="ww-button" onClick={() => go("period")}>
-          进入代表年分析并计算 →
+          {run ? "计算条件已变化，返回代表年分析重算" : "进入代表年分析并计算"}{" "}
+          →
         </button>
       ) : !hub ? (
         <p>

@@ -129,6 +129,7 @@ def compare_concurrent(store, config: ConcurrentOptions, window: ConcurrentWindo
     }
     if not window:
         output["summary"] = summarize(visible_series, config, datasets)
+        output["monthly_roses"] = monthly_roses(visible_series, config)
         output["monthly_metrics"] = monthly_metrics(visible_series, start, end, config.timezone)
     return output
 
@@ -195,6 +196,26 @@ def summarize(visible, config, datasets):
             [fsum(values) / len(values) if values else None for values in months]
             + [fsum(speed.values()) / len(speed) if speed else None]
         )
+    return {
+        "stages": [dataset["stage"] for dataset in datasets],
+        "monthly_speed": monthly,
+        **rose_pair(speeds, directions, config.paired_only),
+    }
+
+
+def monthly_roses(visible, config):
+    """Group the full aligned observations by local calendar month across years."""
+    zone = resolve_timezone(config.timezone)
+    months = [{"speed": [{}, {}], "direction": [{}, {}]} for _ in range(12)]
+    for quantity in ("speed", "direction"):
+        for side, series in enumerate(visible.get(quantity, [])):
+            for stamp, value in series.items():
+                month = stamp.astimezone(zone).month
+                months[month - 1][quantity][side][stamp] = value
+    return [rose_pair(m["speed"], m["direction"], config.paired_only) for m in months]
+
+
+def rose_pair(speeds, directions, paired_only):
     wind_direction, wind_energy = [], []
     for direction in directions:
         bins = Counter(sector_index(value) for value in direction.values() if 0 <= value <= 360)
@@ -215,7 +236,7 @@ def summarize(visible, config, datasets):
         }
         for speed, direction in zip(speeds, directions, strict=True)
     ]
-    if config.paired_only:
+    if paired_only:
         valid = [valid[0] & valid[1]] * 2
     for speed, direction, stamps in zip(speeds, directions, valid, strict=True):
         paired_stamps = sorted(stamps)
@@ -234,8 +255,6 @@ def summarize(visible, config, datasets):
             else []
         )
     return {
-        "stages": [dataset["stage"] for dataset in datasets],
-        "monthly_speed": monthly,
         "direction": wind_direction,
         "energy": wind_energy,
     }

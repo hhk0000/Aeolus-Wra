@@ -1096,6 +1096,7 @@ export function ResultsWorkspace({
                     run={run}
                     towerName={tower.name}
                     qcCompletenessOnly={filter === "qc"}
+                    densityStart={reading.densityMinimum}
                     roseStyle={reading.roseStyle}
                     completenessChannels={
                       active.id === "completeness" ||

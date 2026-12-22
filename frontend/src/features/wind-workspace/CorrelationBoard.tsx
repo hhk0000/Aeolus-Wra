@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import {regressionEquation} from "./resultFormatting";
 import { DataTable, ScatterPlot } from "./BaseResultView";
 
 type Row = Record<string, unknown>;
@@ -72,7 +73,7 @@ export function CorrelationBoard({
           {rows.map((row, i) => (
             <article key={i}>
               <strong>{String(row.label)}</strong>
-              {Boolean((row.points as number[][])?.length) ? (
+              {(row.points as number[][])?.length ? (
                 <div
                   className="ww-fit-open"
                   role="button"
@@ -104,6 +105,9 @@ export function CorrelationBoard({
       </div>
       <details className="ww-chart-data">
         <summary>相关性汇总表 · {rows.length} 组</summary>
+        <p className="ww-inline-note">
+          x 为参考风速，y 为目标风速，单位均为 m/s。
+        </p>
         <DataTable
           continuous
           rows={rows.map((r) => ({
@@ -111,6 +115,7 @@ export function CorrelationBoard({
             样本数: r.count,
             斜率: r.slope,
             截距: r.intercept,
+            回归方程: regressionEquation(r),
             r: r.r,
             "R²": r.r_squared,
             "P 值": r.p_value,

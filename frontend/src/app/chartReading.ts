@@ -1,12 +1,15 @@
+import { createContext } from "react";
+
 export const readingKey = "aeolus.chartReading";
 export const readingDefault = {
   chart: 100,
   axis: 125,
   table: 110,
-  densityMinimum: 0.5,
+  densityMinimum: 0.7,
   roseStyle: "line" as "line" | "filled",
 };
 export type ReadingSettings = typeof readingDefault;
+export const RoseStyleContext = createContext(readingDefault.roseStyle);
 export const readingControls = [
   ["chart", "图幅", 60, 160],
   ["axis", "坐标轴与图内字号", 75, 220],

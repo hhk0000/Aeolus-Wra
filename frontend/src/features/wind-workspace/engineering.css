@@ -20,25 +20,6 @@
   border-top: 1px solid var(--ui-line);
   overflow-wrap: anywhere;
 }
-.eng-board .eng-sub {
-  margin: 6px 0 4px 15px;
-  border-left: 1px solid var(--ui-line);
-  padding-left: 6px;
-}
-.ww-workspace-board.eng-board .ww-primary-tabs .eng-sub button {
-  min-height: 34px;
-  font-size: 13px;
-  font-weight: 400;
-  padding: 6px 9px;
-}
-.eng-sub [aria-current] {
-  color: var(--ui-sage);
-  background: var(--ui-sage-soft);
-}
-.ww-workspace-board.eng-board .ww-primary-tabs .eng-sub button[aria-current] {
-  color: var(--ui-ink);
-  font-weight: 700;
-}
 .eng-board [hidden] {
   display: none !important;
 }

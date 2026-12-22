@@ -25,6 +25,7 @@ import { Sidebar, Topbar } from "./app/WorkspaceChrome";
 import {
   loadReadingSettings,
   readingKey,
+  RoseStyleContext,
   type ReadingSettings,
 } from "./app/chartReading";
 import ProfileDialog from "./app/ProfileDialog";
@@ -731,36 +732,38 @@ function WorkspaceApp() {
                       viewHistory={viewHistory}
                     />
                   )}
-                {reportType && reportType !== "风资源评估" && page === 1 && (
-                  <AnalysisWorkspace
-                    onReport={() => go(3)}
-                    key={workspaceId}
-                    projectName={current?.name ?? reportType + "工作区"}
-                    state={workspace}
-                    onChange={updateWorkspace}
-                    onNotice={setNotice}
-                    onOpenGallery={(target) => go(2, target)}
-                  />
-                )}
-                {reportType && reportType !== "风资源评估" && page === 2 && (
-                  <ResultsWorkspace
-                    key={workspaceId}
-                    projectId={workspaceId}
-                    concurrentJobId={galleryJobId}
-                    galleryTarget={galleryTarget}
-                    reading={chartReading}
-                    state={workspace}
-                    onChange={updateWorkspace}
-                    onNotice={setNotice}
-                    onConfigure={(tab) => {
-                      updateWorkspace((current) => ({
-                        ...current,
-                        activeTab: tab,
-                      }));
-                      go(1);
-                    }}
-                  />
-                )}
+                <RoseStyleContext.Provider value={chartReading.roseStyle}>
+                  {reportType && reportType !== "风资源评估" && page === 1 && (
+                    <AnalysisWorkspace
+                      onReport={() => go(3)}
+                      key={workspaceId}
+                      projectName={current?.name ?? reportType + "工作区"}
+                      state={workspace}
+                      onChange={updateWorkspace}
+                      onNotice={setNotice}
+                      onOpenGallery={(target) => go(2, target)}
+                    />
+                  )}
+                  {reportType && reportType !== "风资源评估" && page === 2 && (
+                    <ResultsWorkspace
+                      key={workspaceId}
+                      projectId={workspaceId}
+                      concurrentJobId={galleryJobId}
+                      galleryTarget={galleryTarget}
+                      reading={chartReading}
+                      state={workspace}
+                      onChange={updateWorkspace}
+                      onNotice={setNotice}
+                      onConfigure={(tab) => {
+                        updateWorkspace((current) => ({
+                          ...current,
+                          activeTab: tab,
+                        }));
+                        go(1);
+                      }}
+                    />
+                  )}
+                </RoseStyleContext.Provider>
                 {reportType && reportType !== "风资源评估" && page === 3 && (
                   <ReportOutline
                     key={workspaceId}

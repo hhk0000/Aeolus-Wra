@@ -27,7 +27,7 @@ function file(
     },
   } as SourceFile;
 }
-it("only offers multi-tower concurrency for distinct measured towers", () => {
+it("offers optional single-mast comparison and guides distinct measured towers", () => {
   const state = createWorkspace();
   const steps = () =>
     engineeringGroups(state).flatMap((g) => g.steps.map((s) => s.id));
@@ -35,7 +35,8 @@ it("only offers multi-tower concurrency for distinct measured towers", () => {
     file("a", state.activeTowerId, [100, 80]),
     file("ref", null, [120, 80]),
   ];
-  expect(steps()).not.toContain("concurrent");
+  expect(steps()).toContain("concurrent");
+  expect(guidedSteps(state)).not.toContain("concurrent");
   expect(suggestPairs(state, "reference")).toMatchObject([
     { x: "80", y: "80" },
   ]);

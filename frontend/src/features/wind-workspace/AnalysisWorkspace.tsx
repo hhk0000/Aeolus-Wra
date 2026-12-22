@@ -1,5 +1,8 @@
 import { FeasibilityExtreme } from "./FeasibilityExtreme";
-import { engineeringGroups, guidedSteps, projectPath } from "./engineeringFlow";
+import { useRef } from "react";
+import EngineeringNavigation from "./EngineeringNavigationView";
+import { engineeringNavigation } from "./engineeringNavigation";
+import { projectPath } from "./engineeringFlow";
 import { activateTower } from "./autoSetup";
 import AnalysisSetup from "./AnalysisSetup";
 import CorrelationSetup from "./CorrelationSetup";
@@ -23,34 +26,17 @@ interface Props extends WorkspaceViewProps {
 export default function AnalysisWorkspace(props: Props) {
   const { state, onChange, onOpenGallery } = props;
   const pathInfo = projectPath(state);
-  const groups = engineeringGroups(state);
-  const steps = groups.flatMap((g) => g.steps);
-  const index = Math.max(
-    0,
-    steps.findIndex(
-      (x) =>
-        x.id ===
-        (state.activeTab === "tools" || state.activeTab === "quality"
-          ? "data"
-          : state.activeTab === "review"
-            ? "data"
-            : state.activeTab === "delivery"
-              ? "hub"
-              : state.activeTab === "analysis"
-                ? "period"
-                : state.activeTab),
-    ),
-  );
-  const current = steps[index];
-  const path = guidedSteps(state);
-  const order = steps.filter((s) => s.id === current.id || path.includes(s.id));
-  const cursor = order.indexOf(current);
-  const next = order[cursor + 1];
-  const go = (id: WorkspaceTab) =>
+  const navigation = engineeringNavigation(state);
+  const { current, previous, next } = navigation;
+  const main = useRef<HTMLDivElement>(null);
+  const go = (id: WorkspaceTab) => {
     onChange((prev) => ({
       ...prev,
       activeTab: id === "analysis" ? "period" : id,
     }));
+    main.current?.focus({ preventScroll: true });
+    main.current?.scrollIntoView({ block: "start" });
+  };
   const tower = state.towers.find((t) => t.id === state.activeTowerId)!;
   const run = state.analysisRuns[tower.id];
   const saved = state.feasibilityByTower?.[tower.id];
@@ -58,40 +44,20 @@ export default function AnalysisWorkspace(props: Props) {
     <div className="ww-workspace ww-page-enter">
       <div className="ww-workspace-board eng-board">
         <div className="ww-workspace-toolbar">
-          <nav className="ww-primary-tabs" aria-label="可研初设分析流程">
-            {groups.map(({ title, steps: list }, i) => {
-              const active = list.some((x) => x.id === current.id);
-              return (
-                <div key={title}>
-                  <button
-                    className={active ? "active" : ""}
-                    aria-expanded={list.length > 1 ? active : undefined}
-                    onClick={() => go(list[0].id)}
-                  >
-                    <span>0{i + 1}</span>
-                    {title}
-                  </button>
-                  {active && list.length > 1 && (
-                    <div className="eng-sub">
-                      {list.map((x, j) => (
-                        <button
-                          key={x.id}
-                          aria-current={
-                            x.id === current.id ? "step" : undefined
-                          }
-                          onClick={() => go(x.id)}
-                        >
-                          {i + 1}.{j + 1} {x.title}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </nav>
+          <EngineeringNavigation
+            state={state}
+            navigation={navigation}
+            go={go}
+          />
         </div>
-        <div className="eng-main">
+        <div
+          className="eng-main"
+          ref={main}
+          tabIndex={-1}
+          role="region"
+          aria-label={current.title}
+        >
+          {" "}
           {current.id !== "data" &&
             current.id !== "concurrent" &&
             state.towers.length > 1 && (
@@ -114,12 +80,7 @@ export default function AnalysisWorkspace(props: Props) {
                     ))}
                   </select>
                 </label>
-                <button
-                  className="ww-text-button"
-                  onClick={() =>
-                    onChange((current) => ({ ...current, activeTab: "data" }))
-                  }
-                >
+                <button className="ww-text-button" onClick={() => go("data")}>
                   管理数据资料 →
                 </button>
               </div>
@@ -187,15 +148,19 @@ export default function AnalysisWorkspace(props: Props) {
             ) : (
               <LongTermSetup key={tower.id} {...props} />
             ))}
-
           <div className="eng-line">
             <button
               className="ww-button"
-              disabled={!cursor}
-              onClick={() => go(order[cursor - 1].id)}
+              disabled={!previous}
+              onClick={() => previous && go(previous.id)}
             >
-              上一步
+              上一步{previous && " · " + previous.title}
             </button>
+            {current.id === "hub" && (
+              <button className="ww-text-button" onClick={() => go("extreme")}>
+                极限风速估算 →
+              </button>
+            )}
             {next ? (
               <button className="ww-button primary" onClick={() => go(next.id)}>
                 下一步 · {next.title} →

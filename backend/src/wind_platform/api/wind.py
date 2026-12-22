@@ -313,10 +313,11 @@ def concurrent(config: ConcurrentOptions, request: Request):
 def get_concurrent(id_: str, request: Request):
     local = store(request)
     snapshot = local.get("concurrent", id_)
-    if "summary" not in snapshot or "monthly_metrics" not in snapshot:
+    fields = ("summary", "monthly_metrics", "monthly_roses")
+    if any(key not in snapshot for key in fields):
         calculated = compare_concurrent(local, ConcurrentOptions.model_validate(snapshot["config"]))
-        snapshot.setdefault("summary", calculated["summary"])
-        snapshot.setdefault("monthly_metrics", calculated["monthly_metrics"])
+        for key in fields:
+            snapshot.setdefault(key, calculated[key])
     return snapshot
 
 

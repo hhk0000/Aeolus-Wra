@@ -242,7 +242,15 @@ export function RoseChart({
                 )
                 .join(" ")}
               fill={comparison || rose === "filled" ? color : "none"}
-              fillOpacity={rose === "filled" ? 0.25 : comparison ? 0.16 : 0}
+              fillOpacity={
+                rose === "filled"
+                  ? overlay
+                    ? 0.18
+                    : 0.25
+                  : comparison
+                    ? 0.16
+                    : 0
+              }
               stroke={color}
               strokeWidth={comparison ? (miniature ? 7 : 3.5) : 2}
             />
@@ -253,10 +261,10 @@ export function RoseChart({
                     point(angleOf(r), (Number(r[key]) / max) * maxR).join(","),
                   )
                   .join(" ")}
-                fill="none"
+                fill={rose === "filled" ? overlay.color : "none"}
+                fillOpacity={rose === "filled" ? 0.18 : 0}
                 stroke={overlay.color}
                 strokeWidth="4"
-                strokeDasharray="10 5"
               />
             )}
             {rows.map((r, i) => {

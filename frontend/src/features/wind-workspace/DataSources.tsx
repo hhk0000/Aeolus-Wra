@@ -111,15 +111,11 @@ export default function DataSources({
   }
 
   const [filter, setFilter] = useState("");
-  const [issues, setIssues] = useState(false);
   const saved = state.files.filter(
     (f) => f.towerId === tower.id || f.kind === "reference",
   );
   const shown = saved
-    .filter(
-      (f) =>
-        (!filter || f.kind === filter) && (!issues || !f.dataset || f.warning),
-    )
+    .filter((f) => !filter || f.kind === filter)
     .sort((a, b) => Number(!!a.dataset) - Number(!!b.dataset));
   const { type, virtual } = projectPath(state);
   const locked = busy || batch.length > 0;
@@ -323,7 +319,6 @@ export default function DataSources({
           );
         });
         setFilter("");
-        setIssues(false);
       }
       setBatch((current) =>
         current
@@ -508,15 +503,7 @@ export default function DataSources({
                   >
                     <option value="">全部类型</option>
                     {kinds}
-                  </select>{" "}
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={issues}
-                      onChange={(e) => setIssues(e.target.checked)}
-                    />{" "}
-                    仅看异常
-                  </label>
+                  </select>
                 </div>
               </div>
               <div className="eng-table">

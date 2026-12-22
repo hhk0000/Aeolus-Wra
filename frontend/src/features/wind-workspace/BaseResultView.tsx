@@ -1,3 +1,4 @@
+import { display, numeric, regressionEquation } from "./resultFormatting";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import type { Run, RunOutput } from "./api";
@@ -84,20 +85,6 @@ const labels: Record<string, string> = {
   quantity: "要素",
   meets_90_percent_at_selected_step: "本步长完整率≥90%",
 };
-function display(value: unknown): string {
-  if (value === null || value === undefined) return "—";
-  if (typeof value === "boolean") return value ? "是" : "否";
-  if (typeof value === "number")
-    return Number.isInteger(value)
-      ? String(value)
-      : Math.abs(value) < 0.0001 && value !== 0
-        ? value.toExponential(3)
-        : value.toFixed(4).replace(/0+$/, "").replace(/\.$/, "");
-  return typeof value === "object" ? JSON.stringify(value) : String(value);
-}
-const numeric = (value: unknown): value is number =>
-  typeof value === "number" && Number.isFinite(value);
-
 export function DataTable({
   rows,
   footer,
@@ -973,8 +960,7 @@ export function ScatterPlot({ row, compact }: { row: Record<string, unknown>; co
             fontWeight="700"
             fill={EXCEL.text}
           >
-            y = {display(row.slope)}x {Number(row.intercept) < 0 ? "−" : "+"}{" "}
-            {display(Math.abs(Number(row.intercept)))}
+            {regressionEquation(row)}
           </text>
           <text
             x={L}
@@ -1378,11 +1364,9 @@ export function BaseResultView({
             </label>
           )}
         </div>
-        <span
-          className={`ww-status ${output.status === "ready" ? "ready" : "pending"}`}
-        >
-          {output.status === "ready" ? "真实计算成果" : "待补充条件"}
-        </span>
+        {output.status !== "ready" && (
+          <span className="ww-status pending">待补充条件</span>
+        )}
       </div>
       {output.status !== "ready" ? (
         <div className="ww-simple-empty">

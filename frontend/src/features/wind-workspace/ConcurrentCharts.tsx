@@ -4,7 +4,12 @@ import { api } from "./api";
 import { localInput } from "./autoSetup";
 import { useChartTextSize } from "./chartText";
 import { EXCEL, excelSvgProps } from "./chartTheme";
-import { RoseChart } from "./RoseChart";
+import {
+  ConcurrentRoses,
+  SourceLegend,
+  type Legend,
+  type Roses,
+} from "./ConcurrentRoses";
 
 type Quantity = "speed" | "direction";
 type PlotMode = "full" | "monthly";
@@ -21,25 +26,16 @@ type Timeline = Range & {
   timezone: string;
   metrics: Partial<Record<Quantity, Series>>;
 };
-type RoseRow = {
-  label: string;
-  degrees: number;
-  frequency: number;
-  energy_frequency?: number | null;
-};
 export type ConcurrentComparison = Timeline & {
   id: string;
   monthly_metrics: Timeline["metrics"];
   config: { paired_only: boolean; aggregation: "hourly" | "native" };
-  summary: {
+  monthly_roses?: Roses[];
+  summary: Roses & {
     stages: string[];
     monthly_speed: (number | null)[][];
-    direction: RoseRow[][];
-    energy: RoseRow[][];
   };
 };
-type Legend = { name: string; color: string; dash?: string }[];
-
 function nearestPoint(points: Point[], time: number) {
   let left = 0;
   let right = points.length - 1;
@@ -53,34 +49,20 @@ function nearestPoint(points: Point[], time: number) {
     : left;
 }
 
-function SourceLegend({ items }: { items: Legend }) {
-  return (
-    <div className="ww-plot-legend" aria-label="数据来源">
-      {items.map(({ name, color, dash }) => (
-        <span key={name}>
-          <i
-            style={{
-              borderColor: color,
-              borderTopStyle: dash ? "dashed" : undefined,
-            }}
-          />
-          {name}
-        </span>
-      ))}
-    </div>
-  );
-}
-
 function ConcurrentChart({
   metric,
   view,
   legend,
+  hidden,
+  onToggle,
   onZoom,
   monthly,
 }: {
   metric: Quantity;
   view: Timeline;
   legend: Legend;
+  hidden: number | null;
+  onToggle: (side: number) => void;
   onZoom: (range: Range) => void;
   monthly: boolean;
 }) {
@@ -192,7 +174,6 @@ function ConcurrentChart({
             ` · 绘图抽样 ${points.length} 点`}
         </p>
       )}
-      <SourceLegend items={legend} />
       {points.length > 0 ? (
         <>
           <div
@@ -202,17 +183,20 @@ function ConcurrentChart({
             {cursor ? (
               <>
                 <strong>{cursorDate}</strong>
-                {cursorValues.map((value, side) => (
-                  <span key={side} style={{ color: legend[side].color }}>
-                    {legend[side].name}{" "}
-                    {value === null ? "—" : `${value.toFixed(2)} ${unit}`}
-                  </span>
-                ))}
+                {cursorValues.map((value, side) =>
+                  side === hidden ? null : (
+                    <span key={side} style={{ color: legend[side].color }}>
+                      {legend[side].name}{" "}
+                      {value === null ? "—" : `${value.toFixed(2)} ${unit}`}
+                    </span>
+                  ),
+                )}
               </>
             ) : (
-              <span>移动鼠标查看两侧数值，键盘可用方向键逐点查看。</span>
+              <span>移动鼠标查看数值，键盘可用方向键逐点查看。</span>
             )}
           </div>
+          <SourceLegend items={legend} hidden={hidden} onToggle={onToggle} />
           <div
             className="ww-plot-scroll"
             tabIndex={0}
@@ -225,13 +209,14 @@ function ConcurrentChart({
               cursor
                 ? [
                     cursorDate,
-                    ...cursorValues.map(
-                      (value, side) =>
-                        legend[side].name +
-                        " " +
-                        (value === null
-                          ? "缺测"
-                          : value.toFixed(2) + " " + unit),
+                    ...cursorValues.flatMap((value, side) =>
+                      side === hidden
+                        ? []
+                        : legend[side].name +
+                          " " +
+                          (value === null
+                            ? "缺测"
+                            : value.toFixed(2) + " " + unit),
                     ),
                   ].join("，")
                 : undefined
@@ -297,6 +282,7 @@ function ConcurrentChart({
                 );
               })}
               {([1, 0] as const).map((side) => {
+                if (side === hidden) return null;
                 return (
                   <g key={side}>
                     <path
@@ -306,7 +292,6 @@ function ConcurrentChart({
                       stroke={legend[side].color}
                       strokeWidth={side === 0 ? 1.6 : 2}
                       strokeLinecap="round"
-                      strokeDasharray={legend[side].dash}
                       opacity="0.87"
                     />
                     {monthly &&
@@ -365,7 +350,7 @@ function ConcurrentChart({
                     strokeDasharray="5 4"
                   />
                   {cursorValues.map((value, side) =>
-                    value === null ? null : (
+                    side === hidden || value === null ? null : (
                       <circle
                         key={side}
                         cx={x(cursor[0])}
@@ -478,22 +463,26 @@ export function ConcurrentCharts({ result }: { result: ConcurrentComparison }) {
         ),
       }
     : range;
-  const span = view.end - view.start;
   const stages = result.summary.stages;
-  const sameStage = (stages[0] === "reference") === (stages[1] === "reference");
   const names = stages.map(
     (stage, index) =>
       `${stage === "reference" ? "中尺度" : "测风塔"}（${index === 0 ? "A" : "B"}）`,
   );
-  function legendFor(mast: string): Legend {
-    return names.map((name, index) => ({
-      name,
-      color: stages[index] === "reference" ? "#bd4038" : mast,
-      dash: sameStage && index === 1 ? "7 4" : undefined,
-    }));
+  const legend = names.map((name, index) => ({
+    name,
+    color: index === 0 ? "#2563AC" : "#C36116",
+  }));
+  const [hidden, setHidden] = useState<Record<string, number | null>>({});
+  function visibility(chart: string) {
+    return {
+      hidden: hidden[chart] ?? null,
+      onToggle: (side: number) =>
+        setHidden((prev) => ({
+          ...prev,
+          [chart]: prev[chart] === side ? null : side,
+        })),
+    };
   }
-  const speed = legendFor(EXCEL.series[0]);
-  const direction = legendFor("#24774b");
   function reset() {
     request.current?.abort();
     setBusy(false);
@@ -539,44 +528,74 @@ export function ConcurrentCharts({ result }: { result: ConcurrentComparison }) {
     );
   return (
     <div className="ww-concurrent-charts">
-      <section className="ww-concurrent-summary">
-        <h3>月均风速对比（m/s）</h3>
-        <p className="ww-inline-note">
-          按选定时段的自然月汇总；年平均按所选整段有效样本加权，多年时段合并统计。
-        </p>
-        <div
-          className="ww-table-scroll"
-          role="region"
-          aria-label="月均风速结论表"
-          tabIndex={0}
-        >
-          <table className="ww-result-table">
-            <thead>
-              <tr>
-                <th scope="col">数据</th>
-                {Array.from({ length: 12 }, (_, index) => (
-                  <th scope="col" key={index}>
-                    {index + 1} 月
-                  </th>
-                ))}
-                <th scope="col">年平均</th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.summary.monthly_speed.map((row, index) => (
-                <tr key={index}>
-                  <th scope="row">{names[index]}</th>
-                  {row.map((value, month) => (
-                    <td key={month}>
-                      {value === null ? "—" : value.toFixed(2)}
-                    </td>
+      {result.metrics.speed && (
+        <section className="ww-concurrent-summary">
+          <h3>月均风速对比（m/s）</h3>
+          {result.metrics.speed && (
+            <p className="ww-inline-note">
+              {result.config.aggregation === "hourly" ? "完整小时" : "原始步长"}{" "}
+              · 同期有效 {result.metrics.speed.paired.toLocaleString()} 对
+              {result.config.paired_only
+                ? " · 按共同样本统计"
+                : " · 按各自有效样本统计"}
+            </p>
+          )}
+          <p className="ww-inline-note">
+            按选定时段的自然月汇总；全期平均按所选整段有效样本加权，多年时段合并统计。
+          </p>
+          <div
+            className="ww-table-scroll"
+            role="region"
+            aria-label="月均风速结论表"
+            tabIndex={0}
+          >
+            <table className="ww-result-table">
+              <thead>
+                <tr>
+                  <th scope="col">数据</th>
+                  {Array.from({ length: 12 }, (_, index) => (
+                    <th scope="col" key={index}>
+                      {index + 1} 月
+                    </th>
                   ))}
+                  <th scope="col">全期平均</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+              </thead>
+              <tbody>
+                {result.summary.monthly_speed.map((row, index) => (
+                  <tr key={index}>
+                    <th scope="row">{names[index]}</th>
+                    {row.map((value, month) => (
+                      <td key={month}>
+                        {value === null ? "—" : value.toFixed(2)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+                {result.config.paired_only && result.metrics.speed && (
+                  <tr>
+                    <th scope="row">差值（A − B）</th>
+                    {result.summary.monthly_speed[0].map((a, i) => {
+                      const b = result.summary.monthly_speed[1][i];
+                      const delta =
+                        a == null || b == null
+                          ? null
+                          : Number((a - b).toFixed(2));
+                      return (
+                        <td key={i}>
+                          {delta == null
+                            ? "—"
+                            : (delta > 0 ? "+" : "") + delta.toFixed(2)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
       <div className="ww-concurrent-zoom">
         <div className="ww-chart-actions" aria-label="时间轴缩放" role="group">
           <label className="ww-concurrent-mode">
@@ -596,36 +615,20 @@ export function ConcurrentCharts({ result }: { result: ConcurrentComparison }) {
           <button
             className="ww-button"
             type="button"
-            disabled={busy || span < 120}
-            onClick={() =>
-              void zoom({
-                start: view.start + span / 4,
-                end: view.end - span / 4,
-              })
+            disabled={
+              !detail &&
+              !busy &&
+              !error &&
+              !monthly &&
+              Object.values(hidden).every((side) => side === null)
             }
+            onClick={() => {
+              reset();
+              setHidden({});
+              setMode("full");
+            }}
           >
-            放大 ×2
-          </button>
-          <button
-            className="ww-button"
-            type="button"
-            disabled={busy || !detail}
-            onClick={() =>
-              void zoom({
-                start: view.start - span / 2,
-                end: view.end + span / 2,
-              })
-            }
-          >
-            缩小
-          </button>
-          <button
-            className="ww-button"
-            type="button"
-            disabled={!detail && !busy}
-            onClick={reset}
-          >
-            恢复全时段
+            恢复默认
           </button>
         </div>
         <p className="ww-inline-note">
@@ -642,52 +645,31 @@ export function ConcurrentCharts({ result }: { result: ConcurrentComparison }) {
       </div>
       <ConcurrentChart
         key={`speed-${mode}-${view.start}-${view.end}`}
+        {...visibility("speed")}
         metric="speed"
         view={view}
-        legend={speed}
+        legend={legend}
         monthly={monthly}
         onZoom={(range) => void zoom(range)}
       />
       <ConcurrentChart
         key={`direction-${mode}-${view.start}-${view.end}`}
+        {...visibility("direction")}
         metric="direction"
         view={view}
-        legend={direction}
+        legend={legend}
         monthly={monthly}
         onZoom={(range) => void zoom(range)}
       />
-      <div className="ww-concurrent-grid ww-concurrent-roses">
-        {(["direction", "energy"] as const).map((metric) => {
-          const [a, b] = result.summary[metric];
-          const items =
-            metric === "direction" ? direction : legendFor(EXCEL.series[0]);
-          const primary = a.length ? 0 : 1;
-          const title =
-            metric === "direction" ? "风向频率玫瑰" : "风能频率玫瑰";
-          return (
-            <section key={metric}>
-              <h3>{title}</h3>
-              <SourceLegend items={items} />
-              <RoseChart
-                rows={primary === 0 ? a : b}
-                title={title}
-                energy={metric === "energy"}
-                compact
-                lineColor={items[primary].color}
-                overlay={
-                  a.length && b.length
-                    ? { rows: b, color: items[1].color }
-                    : undefined
-                }
-              />
-            </section>
-          );
-        })}
-      </div>
-      <p className="ww-inline-note">
-        玫瑰图按原分析时段统计，16
-        扇区；风能基于同期风速和风向配对，并按风速立方加权。
-      </p>
+      {result.metrics.direction && (
+        <ConcurrentRoses
+          key={result.id}
+          {...visibility("roses")}
+          annual={result.summary}
+          months={result.monthly_roses}
+          legend={legend}
+        />
+      )}
     </div>
   );
 }

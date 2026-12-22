@@ -2422,9 +2422,57 @@
   background: #24774b;
 }
 .ww-concurrent-mode {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+.ww-rose-metric {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--ui-soft);
+}
+.ww-rose-metric button {
+  border: 0;
+  background: transparent;
+  color: var(--ui-ink-secondary);
+  font: inherit;
+  padding: 7px 16px;
+  cursor: pointer;
+  border-radius: 7px;
+}
+.ww-rose-metric button[aria-pressed="true"] {
+  background: #4472a6;
+  color: white;
+  font-weight: 600;
+}
+.ww-rose-metric button:last-child[aria-pressed="true"] {
+  background: #21766c;
+}
+.ww-rose-metric button[aria-pressed="false"]:hover {
+  color: var(--ui-ink);
+}
+.ww-concurrent-distributions .ww-chart-actions {
+  justify-content: center;
+  margin: 22px 0 14px;
+}
+.ww-concurrent-distributions .ww-chart-actions select {
+  width: auto;
+}
+.ww-concurrent-distributions h3 {
+  text-align: center;
+}
+.ww-concurrent-charts .ww-plot-legend {
+  order: initial;
+  justify-content: center;
+  margin: 12px 0 16px;
+}
+.ww-monthly-roses {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
 }
 .ww-concurrent-analysis {
   display: grid;
@@ -2539,7 +2587,7 @@
 .ww-concurrent-task-dialog h2 {
   margin-top: 0;
 }
-.ww-concurrent-roses figure figcaption {
+.ww-concurrent-distributions figure figcaption {
   display: none;
 }
 .ww-concurrent-sources {

@@ -1,5 +1,6 @@
+import { useSeries } from "./chartTheme";
 import { Fragment } from "react";
-import { readingDefault } from "../../app/chartReading";
+import { readingDefault, useChartColors } from "../../app/chartReading";
 import { CorrelationBoard } from "./CorrelationBoard";
 import { useEffect, useState } from "react";
 import type { PointerEvent } from "react";
@@ -54,22 +55,8 @@ function loadMeasuredRun(key: string, id: string, sectors: number) {
   pendingMeasuredRuns.set(key, request);
   return request;
 }
-const colors = EXCEL.series;
+
 const iecFields = ["IEC_A", "IEC_B", "IEC_C"];
-function seriesColor(field: string, index: number) {
-  if (["power_density", "energy_frequency"].includes(field)) return colors[1];
-  if (["mean_speed", "frequency"].includes(field)) return colors[0];
-  if (field === "fitted_frequency") return EXCEL.weibull;
-  const tiIndex = [
-    "representative",
-    ...iecFields,
-    "mean",
-    "std",
-    "characteristic",
-  ].indexOf(field);
-  if (tiIndex === 6) return "#595959";
-  return colors[(tiIndex < 0 ? index : tiIndex) % colors.length];
-}
 const names: Record<string, string> = {
   mean_speed: "风速",
   power_density: "风功率密度",
@@ -125,6 +112,8 @@ export function Plot({
   activeIndex?: number | null;
   onHoverIndex?: (index: number | null) => void;
 }) {
+  const { palette: colors, seriesColor } = useSeries();
+  const { windDirection, windEnergyRose } = useChartColors();
   const textSize = useChartTextSize();
   const [hover, setHover] = useState("");
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
@@ -408,7 +397,7 @@ export function Plot({
                       {rose === "filled" && (
                         <path
                           d={`M${p1} A${r1},${r1} 0 0 1 ${p2} L${p3} A${base},${base} 0 0 0 ${p4} Z`}
-                          fill="#326f35"
+                          fill={energy ? windEnergyRose : windDirection}
                         />
                       )}
                       <text
@@ -426,7 +415,7 @@ export function Plot({
                   <polygon
                     points={rows.map((r) => rp(r).join(",")).join(" ")}
                     fill="none"
-                    stroke="#326f35"
+                    stroke={energy ? windEnergyRose : windDirection}
                     strokeWidth="2"
                   />
                 )}

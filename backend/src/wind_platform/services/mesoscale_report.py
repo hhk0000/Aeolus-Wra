@@ -736,7 +736,7 @@ def assessment_source(
     }
 
 
-def figure(title, labels, series, kind, *, fit_label=None):
+def figure(title, labels, series, kind, *, fit_label=None, chart_colors=None):
     frequency_plot = kind in ("freq", "fit")
     frequency_top = (
         max(2, 2 * math.ceil(max(max(values) for _, values in series) / 2)) if frequency_plot else 0
@@ -748,7 +748,14 @@ def figure(title, labels, series, kind, *, fit_label=None):
         font = ImageFont.truetype("msyh.ttc", 20)
     except OSError:
         font = ImageFont.load_default(size=17)
-    colors = ["#4F81BD", "#C0504D"]
+    palette = chart_colors or {}
+    primary = "windSpeed"
+    if kind == "rose":
+        primary = "windEnergyRose" if series[0][0] == "energy_frequency" else "windDirection"
+    colors = [
+        palette.get(primary, "#4F81BD"),
+        palette.get({"fit": "fitLine", "annual": "meanLine"}.get(kind, "windPower"), "#C0504D"),
+    ]
     draw.text((45, 12), title, font=font, fill="black")
     if fit_label:
         draw.text((920, 12), fit_label, font=font, fill="#52665b", anchor="rt")
@@ -856,7 +863,7 @@ def rose_points(field, values):
     )
 
 
-def monthly_rose_figure(months, field):
+def monthly_rose_figure(months, field, chart_colors=None):
     cell_width, cell_height = 380, 320
     image = Image.new("RGB", (3 * cell_width, 4 * cell_height), "white")
     draw = ImageDraw.Draw(image)
@@ -871,7 +878,9 @@ def monthly_rose_figure(months, field):
         draw.text((x + cell_width // 2, y + 16), f"{i + 1}月", anchor="mt", font=font, fill="black")
         if rows:
             values = [r[field] for r in rows]
-            with Image.open(BytesIO(figure("", COMPASS, [("", values)], "rose"))) as plot:
+            with Image.open(
+                BytesIO(figure("", COMPASS, [(field, values)], "rose", chart_colors=chart_colors))
+            ) as plot:
                 panel = plot.crop((242, 48, 758, 530))
                 panel.thumbnail((300, 266), Image.Resampling.LANCZOS)
                 image.paste(panel, (x + (cell_width - panel.width) // 2, y + 38))
@@ -1061,6 +1070,7 @@ def build(
     period_end_text: str | None = None,
     exported_at=None,
     report_summary=None,
+    chart_colors=None,
 ):
     if weibull_method not in WEIBULL_METHOD_LABELS:
         raise CalculationError("请选择有效的威布尔拟合算法。")
@@ -1553,6 +1563,7 @@ def build(
                 ss,
                 kind,
                 ratio=shape.width / shape.height,
+                chart_colors=chart_colors,
                 compass=COMPASS,
                 direction=direction,
                 fit=fit,
@@ -1566,7 +1577,7 @@ def build(
             )
             approved_assessment_template.format_report_picture(shape)
         else:
-            png = figure(caption, labels, ss, kind, fit_label=fit_label)
+            png = figure(caption, labels, ss, kind, fit_label=fit_label, chart_colors=chart_colors)
         bind_image(
             shape,
             png,
@@ -1596,7 +1607,7 @@ def build(
 
             bind_image(
                 InlineShape(new),
-                figure(new.docPr.name, COMPASS, [("", longdir)], "rose"),
+                figure(new.docPr.name, COMPASS, [("", longdir)], "rose", chart_colors=chart_colors),
                 preserve_ratio=True,
             )
     supplemental_figures = (
@@ -1611,7 +1622,8 @@ def build(
         picture.alignment = WD_ALIGN_PARAGRAPH.CENTER
         picture.paragraph_format.keep_with_next = True
         shape = picture.add_run().add_picture(
-            monthly_rose_figure(monthly_roses[field], field), width=shapes["风向频率玫瑰图"].width
+            monthly_rose_figure(monthly_roses[field], field, chart_colors),
+            width=shapes["风向频率玫瑰图"].width,
         )
         shape._inline.docPr.name = title
         border = shapes["风向频率玫瑰图"]._inline.graphic.graphicData.pic.spPr.xpath("./a:ln")

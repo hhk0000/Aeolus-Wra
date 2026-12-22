@@ -1,3 +1,4 @@
+import { useChartColors } from "../../app/chartReading";
 import { useEffect, useState, useRef } from "react";
 import { api, type Run, type Channel } from "./api";
 import { RoseChart } from "./RoseChart";
@@ -120,6 +121,7 @@ function Pair({
   title: string;
   rose: string;
 }) {
+  const colors = useChartColors();
   const [hover, setHover] = useState<number | null>(null);
   const max = Math.max(
     0,
@@ -138,7 +140,7 @@ function Pair({
           undefined,
         );
         const reading = hover === null ? peak : (rows[hover] ?? peak);
-        const color = i ? "#c96310" : "#266cb9";
+        const color = i ? colors.windEnergyRose : colors.windDirection;
         return rows.some((r) => r[field] != null) ? (
           <div
             key={i}

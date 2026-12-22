@@ -1,3 +1,7 @@
+import { ExportPalette } from "../../app/ChartPalette";
+import { ChartPaletteContext, classicColors } from "../../app/chartReading";
+import { recolorSnapshot } from "./chartReports";
+import { useChartColors } from "../../app/chartReading";
 import { useContext, useEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
 import type { Run, RunOutput } from "./api";
@@ -37,6 +41,9 @@ export default function ReportExport({
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [allSaved, setAllSaved] = useState(() => uniqueCharts(readCharts()));
+  const [classic, setClassic] = useState(false);
+  const current = useChartColors();
+  const exportColors = classic ? classicColors : current;
   const textScale = useContext(ChartTextScale);
   const controlId = useId();
   const entries = runs.flatMap(({ run, label }) =>
@@ -129,7 +136,9 @@ export default function ReportExport({
         const fragment = document.createElement("template");
         fragment.innerHTML = renderToStaticMarkup(
           <ChartTextScale.Provider value={textScale}>
-            {renderOutput(run, outputId, output)}
+            <ChartPaletteContext.Provider value={exportColors}>
+              {renderOutput(run, outputId, output)}
+            </ChartPaletteContext.Provider>
           </ChartTextScale.Provider>,
         );
         sections.push({
@@ -142,7 +151,9 @@ export default function ReportExport({
       for (const { run, outputId, output, title: sectionTitle } of chosen) {
         // A single-height preview omits the tower-wide TI summary.
         const preview =
-          outputId === "turbulence" ? undefined : previewFor(run, outputId);
+          outputId === "turbulence"
+            ? undefined
+            : previewFor(run, outputId, exportColors);
         if (preview) {
           sections.push({ ...preview, title: sectionTitle });
           continue;
@@ -192,7 +203,7 @@ export default function ReportExport({
           run_id: String(chart.config.runId),
           output_id: String(chart.config.outputId),
           title: chart.title,
-          html: chart.html,
+          html: recolorSnapshot(chart.html, classicColors, exportColors),
         });
       }
       if (format === "docx")
@@ -219,6 +230,7 @@ export default function ReportExport({
   const controls = (
     <fieldset disabled={busy} className="ww-report-controls">
       <legend>报告内容</legend>
+      <ExportPalette classic={classic} change={setClassic} />
       {hasHistoricalHourly && (
         <p className="ww-inline-note">
           有历史小时均值成果。请按十分钟序列重算后再纳入报告。

@@ -1,3 +1,5 @@
+import { useChartColors } from "../../app/chartReading";
+import { useSeries } from "./chartTheme";
 import { display, numeric, regressionEquation } from "./resultFormatting";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
@@ -14,9 +16,6 @@ import { AxisRange } from "./AxisRangeControl";
 import { defaultAxisRange, getAxisRange } from "./axisRange";
 import { FrequencyAxisTicks, WindAxisTicks } from "./WindAxisTicks";
 
-const palette = EXCEL.series;
-const seriesColor = (key: string, index: number) =>
-  key === "fitted_frequency" ? EXCEL.weibull : palette[index % palette.length];
 const labels: Record<string, string> = {
   channel: "通道",
   direction_name: "实测风向通道",
@@ -98,6 +97,7 @@ export function DataTable({
   highlightBin?: number;
   hiddenColumns?: string[];
 }) {
+  const colors = useChartColors();
   const [page, setPage] = useState(0);
   const [pinnedRow, setPinnedRow] = useState<number | null>(null);
   const keys = [...new Set(rows.flatMap((r) => Object.keys(r)))].filter(
@@ -194,6 +194,10 @@ export function DataTable({
                             >
                               <i
                                 style={{
+                                  backgroundColor:
+                                    row.wind_year_deviation >= 0
+                                      ? colors.windPower
+                                      : colors.windSpeed,
                                   width:
                                     (100 * Math.abs(row.wind_year_deviation)) /
                                       deviationMax +
@@ -290,6 +294,7 @@ function MovableMeanLabel({
   height: number;
   label: string;
 }) {
+  const c = useChartColors();
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const drag = useRef<{ id: number; x: number; y: number } | null>(null);
   const move = (text: SVGTextElement, nextX: number, nextY: number) => {
@@ -311,7 +316,7 @@ function MovableMeanLabel({
       y={y + offset.y}
       textAnchor="end"
       fontSize={size}
-      fill="#a9332b"
+      fill={c.meanLine}
       stroke="white"
       strokeWidth="3"
       paintOrder="stroke"
@@ -400,6 +405,8 @@ export function CartesianPlot({
   onAnnualYearSelect?: (year: number) => void;
 }) {
   const textSize = useChartTextSize();
+  const c = useChartColors();
+  const { palette, seriesColor } = useSeries();
   const isAnnual = outputId === "reference-years";
   const isTI = outputId === "turbulence";
   const isFrequency = outputId === "frequency" || outputId === "weibull";
@@ -606,7 +613,7 @@ export function CartesianPlot({
                       height={bottom - y(Number(row[key]), key)}
                       fill={
                         isAnnual && row.concurrent
-                          ? "#e3b341"
+                          ? c.compareSeries
                           : seriesColor(key, k)
                       }
                       stroke={
@@ -712,7 +719,7 @@ export function CartesianPlot({
             x2={right}
             y1={y(densityMean, "density")}
             y2={y(densityMean, "density")}
-            stroke="#c0392b"
+            stroke={c.meanLine}
             strokeWidth="2"
             strokeDasharray="6 4"
           >
@@ -730,7 +737,7 @@ export function CartesianPlot({
                 x2={right}
                 y1={y(Number(m.mean_speed), "mean_speed")}
                 y2={y(Number(m.mean_speed), "mean_speed")}
-                stroke="#c0392b"
+                stroke={c.meanLine}
                 strokeWidth="2"
               />
               {isAnnual && showMeanLabel && (
@@ -828,8 +835,11 @@ export function CartesianPlot({
                 周年均值（蓝柱）
               </span>
               {bars && showConcurrent && (
-                <span style={{ color: "#79570d" }}>
-                  <i className="box" style={{ backgroundColor: "#e3b341" }} />
+                <span style={{ color: c.compareSeries }}>
+                  <i
+                    className="box"
+                    style={{ backgroundColor: c.compareSeries }}
+                  />
                   实测同期（黄柱）
                 </span>
               )}
@@ -837,7 +847,7 @@ export function CartesianPlot({
                 .filter((mean) => numeric(mean.mean_speed))
                 .map((mean, index) => (
                   <span key={String(mean.years ?? index)}>
-                    <i style={{ borderColor: "#c0392b" }} />
+                    <i style={{ borderColor: c.meanLine }} />
                     {String(mean.years ?? rows.length)} 年中尺度均值线{" "}
                     {Number(mean.mean_speed).toFixed(3)} m/s
                   </span>
@@ -865,6 +875,7 @@ export function ScatterPlot({
   compact?: boolean;
 }) {
   const textSize = useChartTextSize();
+  const { palette } = useSeries();
   const points = (row.points ?? []) as number[][];
   if (!points.length)
     return (
@@ -944,7 +955,7 @@ export function ScatterPlot({
           cx={x(a)}
           cy={y(b)}
           r="2"
-          fill={EXCEL.series[0]}
+          fill={palette[0]}
           opacity=".45"
         />
       ))}
@@ -959,7 +970,7 @@ export function ScatterPlot({
             y2={y(
               Number(row.slope) * Number(row.x_max) + Number(row.intercept),
             )}
-            stroke={EXCEL.series[1]}
+            stroke={palette[1]}
             strokeWidth="4"
             strokeDasharray="6 4"
           />
@@ -1016,6 +1027,7 @@ export function WindProfilePlot({
   summary?: Record<string, unknown>;
 }) {
   const textSize = useChartTextSize();
+  const { palette } = useSeries();
   const profile = (summary?.profile ?? []) as {
     height: number;
     mean_speed: number;
@@ -1040,13 +1052,13 @@ export function WindProfilePlot({
       fontSize={textSize(13)}
     >
       <rect width="900" height="350" fill="white" />
-      <circle cx="330" cy="15" r="5" fill={EXCEL.series[0]} />
+      <circle cx="330" cy="15" r="5" fill={palette[0]} />
       <text x="342" y="20" fill={EXCEL.text}>
         实测均值
       </text>
       <path
         d="M450 15h32"
-        stroke={EXCEL.series[1]}
+        stroke={palette[1]}
         strokeDasharray="5 3"
         strokeWidth="2"
       />
@@ -1094,7 +1106,7 @@ export function WindProfilePlot({
       <polyline
         points={curve}
         fill="none"
-        stroke={EXCEL.series[1]}
+        stroke={palette[1]}
         strokeDasharray="5 3"
         strokeWidth="2"
       />
@@ -1104,7 +1116,7 @@ export function WindProfilePlot({
           cx={x(p.mean_speed)}
           cy={y(p.height)}
           r="5"
-          fill={EXCEL.series[0]}
+          fill={palette[0]}
         >
           <title>
             {p.height}m：{p.mean_speed.toFixed(4)}m/s
@@ -1266,7 +1278,9 @@ export function BaseResultView({
     (output.summary?.channels ?? []) as Record<string, unknown>[]
   ).find((p) => p.channel === channel);
   const means = (output.summary?.means ?? []) as Record<string, unknown>[];
-  const meanColor = () => "#c0392b";
+  const c = useChartColors();
+  const { palette } = useSeries();
+  const meanColor = () => c.meanLine;
   const visibleMeans: Record<string, unknown>[] = means
     .filter((m) => !hiddenMeans.includes(String(m.years)))
     .map((m) => ({ ...m, color: meanColor() }));

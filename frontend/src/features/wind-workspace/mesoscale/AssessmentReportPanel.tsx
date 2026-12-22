@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { ExportPalette } from "../../../app/ChartPalette";
 import type { MesoscaleModel } from "./useMesoscale";
 import type { ReactNode } from "react";
 type Props = Pick<
@@ -50,6 +52,7 @@ export default function AssessmentReportPanel({
   yearLabel,
   children,
 }: Props) {
+  const [classic, setClassic] = useState(false);
   return (
     <section className="ww-panel ww-assessment ww-assessment-export-card ww-page-enter">
       <div className="ww-assessment-export-header">
@@ -119,6 +122,7 @@ export default function AssessmentReportPanel({
           请在「发电量分析」检查折减系数后再导出。
         </p>
       )}
+      <ExportPalette classic={classic} change={setClassic} />
       <div className="ww-report-actions">
         <button
           className="ww-button primary"
@@ -130,7 +134,7 @@ export default function AssessmentReportPanel({
             busy ||
             combinedFactorNum === undefined
           }
-          onClick={() => void download()}
+          onClick={() => void download(classic)}
         >
           {busy ? (
             <span className="ww-busy-label">正在生成报告…</span>

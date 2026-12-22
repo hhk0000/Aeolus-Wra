@@ -1,3 +1,8 @@
+import {
+  classicColors,
+  colorKeys,
+  type ChartColors,
+} from "../../app/chartReading";
 export type SavedChart = {
   id: string;
   title: string;
@@ -59,15 +64,53 @@ export function removeReportChart(id: string) {
 import type { Run } from "./api";
 import type { ReportSection } from "./reportSnapshot";
 // Release previews with the originating calculation, never match on a tower name.
-const previews = new WeakMap<Run, Map<string, ReportSection>>();
-export function rememberPreview(run: Run, id: string, section: ReportSection) {
+const previews = new WeakMap<
+  Run,
+  Map<string, { section: ReportSection; colors: ChartColors }>
+>();
+export function rememberPreview(
+  run: Run,
+  id: string,
+  section: ReportSection,
+  colors = classicColors,
+) {
   let items = previews.get(run);
   if (!items) {
     items = new Map();
     previews.set(run, items);
   }
-  items.set(id, section);
+  items.set(id, { section, colors });
 }
-export function previewFor(run: Run, id: string) {
-  return previews.get(run)?.get(id);
+export function previewFor(run: Run, id: string, target?: ChartColors) {
+  const item = previews.get(run)?.get(id);
+  if (!item || !target) return item?.section;
+  return {
+    ...item.section,
+    html: recolorSnapshot(item.section.html, item.colors, target),
+  };
+}
+
+export function recolorSnapshot(
+  html: string,
+  from: ChartColors,
+  to: ChartColors,
+) {
+  if (from === to) return html;
+  const map = new Map<string, string>();
+  for (const key of colorKeys) {
+    const hex = from[key].toLowerCase();
+    if (map.has(hex)) continue;
+    map.set(hex, to[key]);
+    map.set(
+      "rgb(" +
+        [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ") +
+        ")",
+      to[key],
+    );
+  }
+  return html.replace(
+    /((?:fill|stroke)=")(#[0-9a-f]{6}|rgb\([0-9, ]+\))"/gi,
+    (_, prefix, color) =>
+      prefix + (map.get(color.toLowerCase()) ?? color) + '"',
+  );
 }

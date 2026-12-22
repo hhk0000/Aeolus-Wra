@@ -382,3 +382,87 @@
   border-radius: 2px;
   pointer-events: none;
 }
+
+.ww-results
+  .ww-chart-stage
+  label:has(> :is(select, input[type="number"])):focus-within {
+  border-color: color-mix(in srgb, var(--ui-focus) 36%, var(--ui-line-strong));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-focus) 9%, transparent);
+}
+.ww-results
+  .ww-chart-stage
+  label
+  > :is(select, input[type="number"]):is(:focus, :focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+
+.ww-concurrent-timeline {
+  padding: 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--ui-paper);
+}
+.ww-concurrent-timeline .ww-concurrent-zoom,
+.ww-time-options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 0;
+  border: none;
+  background: none;
+}
+.ww-concurrent-timeline .ww-concurrent-zoom select {
+  height: 32px;
+  padding-block: 0;
+  width: auto;
+}
+.ww-results
+  .ww-concurrent-charts
+  .ww-concurrent-timeline
+  :is(.ww-change-tabs, .ww-plot-legend, .ww-chart-actions, .ww-inline-note) {
+  margin: 0;
+}
+.ww-concurrent-timeline .ww-concurrent-zoom > p.ww-inline-note {
+  margin: 0;
+}
+.ww-time-scroll {
+  overflow-x: auto;
+}
+.ww-time-content {
+  margin: auto;
+  width: calc(min(100%, 840px) * var(--ww-plot-scale, 1));
+  min-width: 460px;
+}
+.ww-time-plots {
+  position: relative;
+}
+.ww-results .ww-chart-stage .ww-time-plots svg {
+  width: 100%;
+  max-width: none;
+}
+.ww-time-cursor {
+  position: absolute;
+  inset-block: 5% 7%;
+  border-left: 1.5px dashed var(--ui-ink-secondary);
+  pointer-events: none;
+}
+.ww-time-plots .ww-plot-scroll:focus-visible {
+  outline-offset: -2px;
+}
+.ww-concurrent-timeline .ww-concurrent-readout {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ww-concurrent-timeline .ww-time-track {
+  margin-bottom: 2px;
+}
+.ww-results .ww-concurrent-timeline .ww-time-options {
+  margin: 6px 0;
+}
+.ww-concurrent-timeline .ww-change-tabs button {
+  white-space: nowrap;
+}

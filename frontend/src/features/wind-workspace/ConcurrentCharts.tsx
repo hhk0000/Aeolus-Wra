@@ -1,3 +1,4 @@
+import { useChartColors } from "../../app/chartReading";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent } from "react";
 import { api } from "./api";
@@ -218,7 +219,7 @@ function ConcurrentChart({
   view,
   legend,
   hidden,
-  onToggle,
+  stacked,
   onZoom,
   monthly,
 }: {
@@ -227,7 +228,7 @@ function ConcurrentChart({
   view: Timeline;
   legend: Legend;
   hidden: number | null;
-  onToggle: (side: number) => void;
+  stacked: boolean;
   onZoom: (range: Range) => void;
   monthly: boolean;
 }) {
@@ -286,7 +287,8 @@ function ConcurrentChart({
   const left = Math.max(70, axisSize * 2.4),
     right = 862,
     top = axisSize + 13,
-    bottom = top + 215;
+    bottom = top + (stacked ? (metric === "speed" ? 170 : 145) : 210);
+  const showAxis = !stacked || metric === "direction";
   const x = useCallback(
     (time: number) =>
       left + ((right - left) * (time - view.start)) / (view.end - view.start),
@@ -337,162 +339,128 @@ function ConcurrentChart({
     });
   }
   return (
-    <section className="ww-concurrent-timeline">
-      <h3>
-        {label}同期
-        {series && (
-          <small>
-            {" "}
-            · {series.paired.toLocaleString()} {monthly ? "个月" : "条"}{" "}
-            <span
-              tabIndex={0}
-              title={`A 有效 ${series.counts[0]} · B 有效 ${series.counts[1]}${!monthly && series.visible > points.length ? " · 绘图抽样 " + points.length + " 点" : ""}。移动鼠标或按方向键逐点查看。`}
-            >
-              ⓘ
-            </span>
-          </small>
-        )}
-      </h3>
+    <>
       {points.length > 0 ? (
-        <>
-          <div
-            className="ww-concurrent-readout"
-            aria-label={label + "光标数值"}
-          >
-            {cursor ? (
-              <>
-                <strong>{cursorDate}</strong>
-                {cursorValues.map((value, side) =>
-                  side === hidden ? null : (
-                    <span key={side} style={{ color: legend[side].color }}>
-                      {legend[side].name}{" "}
-                      {value === null ? "—" : `${value.toFixed(2)} ${unit}`}
-                    </span>
+        <div
+          className="ww-plot-scroll"
+          tabIndex={0}
+          role="slider"
+          aria-label={label + "读数光标"}
+          aria-valuemin={1}
+          aria-valuemax={points.length}
+          aria-valuenow={(cursorIndex ?? 0) + 1}
+          aria-valuetext={
+            cursor
+              ? [
+                  cursorDate,
+                  ...cursorValues.flatMap((value, side) =>
+                    side === hidden
+                      ? []
+                      : legend[side].name +
+                        " " +
+                        (value === null
+                          ? "缺测"
+                          : value.toFixed(2) + " " + unit),
                   ),
-                )}
-              </>
-            ) : null}
-          </div>
-          <SourceLegend items={legend} hidden={hidden} onToggle={onToggle} />
-          <div
-            className="ww-plot-scroll"
-            tabIndex={0}
-            role="slider"
-            aria-label={label + "读数光标"}
-            aria-valuemin={1}
-            aria-valuemax={points.length}
-            aria-valuenow={(cursorIndex ?? 0) + 1}
-            aria-valuetext={
-              cursor
-                ? [
-                    cursorDate,
-                    ...cursorValues.flatMap((value, side) =>
-                      side === hidden
-                        ? []
-                        : legend[side].name +
-                          " " +
-                          (value === null
-                            ? "缺测"
-                            : value.toFixed(2) + " " + unit),
-                    ),
-                  ].join("，")
-                : undefined
-            }
-            onKeyDown={(event) => {
-              const key = event.key;
-              if (
-                !["ArrowLeft", "ArrowRight", "Home", "End", "Escape"].includes(
-                  key,
-                )
+                ].join("，")
+              : undefined
+          }
+          onKeyDown={(event) => {
+            const key = event.key;
+            if (
+              !["ArrowLeft", "ArrowRight", "Home", "End", "Escape"].includes(
+                key,
               )
-                return;
-              if (key !== "Escape") event.preventDefault();
-              if (key === "Escape") setCursorIndex();
-              else if (key === "Home") setCursorIndex(0);
-              else if (key === "End") setCursorIndex(points.length - 1);
-              else
-                setCursorIndex(
-                  Math.min(
-                    points.length - 1,
-                    Math.max(
-                      0,
-                      (cursorIndex ?? 0) + (key === "ArrowRight" ? 1 : -1),
-                    ),
+            )
+              return;
+            if (key !== "Escape") event.preventDefault();
+            if (key === "Escape") setCursorIndex();
+            else if (key === "Home") setCursorIndex(0);
+            else if (key === "End") setCursorIndex(points.length - 1);
+            else
+              setCursorIndex(
+                Math.min(
+                  points.length - 1,
+                  Math.max(
+                    0,
+                    (cursorIndex ?? 0) + (key === "ArrowRight" ? 1 : -1),
                   ),
-                );
-            }}
-            onBlur={() => setCursorIndex()}
+                ),
+              );
+          }}
+          onBlur={() => setCursorIndex()}
+        >
+          <svg
+            viewBox={`0 0 900 ${bottom + (showAxis ? axisSize + 12 : 2)}`}
+            role="img"
+            aria-label={label + "同期，数据 A 与 B 叠加"}
+            {...excelSvgProps()}
           >
-            <svg
-              viewBox={`0 0 900 ${bottom + 2 * axisSize + 24}`}
-              role="img"
-              aria-label={label + "同期，数据 A 与 B 叠加"}
-              {...excelSvgProps()}
-            >
-              <rect
-                x={left}
-                y={top}
-                width={right - left}
-                height={bottom - top}
-                fill="none"
-                stroke={EXCEL.axis}
-              />
-              <text x={left} y={axisSize} fontSize={axisSize}>
-                {metric === "speed" ? "风速 m/s" : "风向 °"}
-              </text>
-              {[0, 1, 2, 3, 4].map((tick) => {
-                const value = (tick * max) / 4;
-                return (
-                  <g key={tick}>
-                    <line
-                      x1={left}
-                      x2={right}
-                      y1={y(value)}
-                      y2={y(value)}
-                      stroke={EXCEL.grid}
-                    />
-                    <text
-                      x={left - 8}
-                      y={y(value) + 5}
-                      textAnchor="end"
-                      fontSize={axisSize}
-                    >
-                      {Number(value.toFixed(1))}
-                    </text>
-                  </g>
-                );
-              })}
-              {([1, 0] as const).map((side) => {
-                if (side === hidden) return null;
-                return (
-                  <g key={side}>
-                    <path
-                      data-side={side}
-                      d={paths[side]}
-                      fill="none"
-                      stroke={legend[side].color}
-                      strokeWidth={side === 0 ? 1.6 : 2}
-                      strokeLinecap="round"
-                      opacity="0.87"
-                    />
-                    {monthly &&
-                      points.map((point) => {
-                        const value = point[side === 0 ? 1 : 2];
-                        return value === null ? null : (
-                          <circle
-                            key={point[0]}
-                            data-month-point={side}
-                            cx={x(point[0])}
-                            cy={y(value)}
-                            r="3.5"
-                            fill={legend[side].color}
-                          />
-                        );
-                      })}
-                  </g>
-                );
-              })}
-              {tickTimes.map((time, index) => {
+            <rect
+              x={left}
+              y={top}
+              width={right - left}
+              height={bottom - top}
+              fill="none"
+              stroke={EXCEL.axis}
+            />
+            <text x={left} y={axisSize} fontSize={axisSize}>
+              {metric === "speed" ? "风速 m/s" : "风向 °"}
+            </text>
+            {[0, 1, 2, 3, 4].map((tick) => {
+              const value = (tick * max) / 4;
+              return (
+                <g key={tick}>
+                  <line
+                    x1={left}
+                    x2={right}
+                    y1={y(value)}
+                    y2={y(value)}
+                    stroke={EXCEL.grid}
+                  />
+                  <text
+                    x={left - 8}
+                    y={y(value) + 5}
+                    textAnchor="end"
+                    fontSize={axisSize}
+                  >
+                    {Number(value.toFixed(1))}
+                  </text>
+                </g>
+              );
+            })}
+            {([1, 0] as const).map((side) => {
+              if (side === hidden) return null;
+              return (
+                <g key={side}>
+                  <path
+                    data-side={side}
+                    d={paths[side]}
+                    fill="none"
+                    stroke={legend[side].color}
+                    strokeWidth={side === 0 ? 1.6 : 2}
+                    strokeLinecap="round"
+                    opacity="0.87"
+                  />
+                  {monthly &&
+                    points.map((point) => {
+                      const value = point[side === 0 ? 1 : 2];
+                      return value === null ? null : (
+                        <circle
+                          key={point[0]}
+                          data-month-point={side}
+                          cx={x(point[0])}
+                          cy={y(value)}
+                          r="3.5"
+                          fill={legend[side].color}
+                        />
+                      );
+                    })}
+                </g>
+              );
+            })}
+            {showAxis &&
+              tickTimes.map((time, index) => {
                 const date = localInput(
                   new Date(time * 1000).toISOString(),
                   view.timezone,
@@ -519,106 +487,94 @@ function ConcurrentChart({
                   </text>
                 );
               })}
-              {cursor && !drag && (
-                <g className="ww-concurrent-cursor" pointerEvents="none">
-                  <line
-                    x1={x(cursor[0])}
-                    x2={x(cursor[0])}
-                    y1={top}
-                    y2={bottom}
-                    stroke="#4d6759"
-                    strokeWidth="1.5"
-                    strokeDasharray="5 4"
-                  />
-                  {cursorValues.map((value, side) =>
-                    side === hidden || value === null ? null : (
-                      <circle
-                        key={side}
-                        cx={x(cursor[0])}
-                        cy={y(value)}
-                        r="5"
-                        fill={legend[side].color}
-                        stroke="white"
-                        strokeWidth="1.5"
-                      />
-                    ),
-                  )}
-                </g>
-              )}
-              {drag && (
-                <rect
-                  x={left + (right - left) * Math.min(...drag)}
-                  y={top}
-                  width={(right - left) * Math.abs(drag[0] - drag[1])}
-                  height={bottom - top}
-                  fill="#2a8058"
-                  opacity="0.2"
-                  pointerEvents="none"
-                />
-              )}
+            {cursor && !drag && (
+              <g className="ww-concurrent-cursor" pointerEvents="none">
+                {cursorValues.map((value, side) =>
+                  side === hidden || value === null ? null : (
+                    <circle
+                      key={side}
+                      cx={x(cursor[0])}
+                      cy={y(value)}
+                      r="5"
+                      fill={legend[side].color}
+                      stroke="white"
+                      strokeWidth="1.5"
+                    />
+                  ),
+                )}
+              </g>
+            )}
+            {drag && (
               <rect
-                x={left}
+                x={left + (right - left) * Math.min(...drag)}
                 y={top}
-                width={right - left}
+                width={(right - left) * Math.abs(drag[0] - drag[1])}
                 height={bottom - top}
-                className="ww-concurrent-zoom-target"
-                fill="transparent"
-                onPointerDown={(event) => {
-                  if (event.button !== 0) return;
-                  const start = fraction(event);
-                  dragStart.current = start;
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                  setDrag([start, start]);
-                }}
-                onPointerMove={(event) => {
-                  const start = dragStart.current;
-                  const position = fraction(event);
-                  if (start !== null) setDrag([start, position]);
-                  else
-                    setCursorIndex(
-                      nearestPoint(
-                        points,
-                        view.start + position * (view.end - view.start),
-                      ),
-                    );
-                }}
-                onPointerLeave={() => {
-                  if (dragStart.current === null) setCursorIndex(undefined);
-                }}
-                onPointerUp={finishDrag}
-                onPointerCancel={() => {
-                  dragStart.current = null;
-                  setDrag(undefined);
-                }}
-                onLostPointerCapture={() => {
-                  dragStart.current = null;
-                  setDrag(undefined);
-                }}
+                fill="#2a8058"
+                opacity="0.2"
+                pointerEvents="none"
               />
-            </svg>
-          </div>
-        </>
+            )}
+            <rect
+              x={left}
+              y={top}
+              width={right - left}
+              height={bottom - top}
+              className="ww-concurrent-zoom-target"
+              fill="transparent"
+              onPointerDown={(event) => {
+                if (event.button !== 0) return;
+                const start = fraction(event);
+                setCursorIndex();
+                dragStart.current = start;
+                event.currentTarget.setPointerCapture(event.pointerId);
+                setDrag([start, start]);
+              }}
+              onPointerMove={(event) => {
+                const start = dragStart.current;
+                const position = fraction(event);
+                if (start !== null) setDrag([start, position]);
+                else
+                  setCursorIndex(
+                    nearestPoint(
+                      points,
+                      view.start + position * (view.end - view.start),
+                    ),
+                  );
+              }}
+              onPointerLeave={() => {
+                if (dragStart.current === null) setCursorIndex(undefined);
+              }}
+              onPointerUp={finishDrag}
+              onPointerCancel={() => {
+                dragStart.current = null;
+                setDrag(undefined);
+              }}
+              onLostPointerCapture={() => {
+                dragStart.current = null;
+                setDrag(undefined);
+              }}
+            />
+          </svg>
+        </div>
       ) : (
-        <p>
-          {series
-            ? "所选时间内没有符合条件的记录。"
-            : "未选择" + label + "通道。"}
-        </p>
+        <p>{label} · 所选时间内没有符合条件的记录。</p>
       )}
-      {series && (
-        <TimeSlider
-          {...controls}
-          left={left}
-          right={right}
-          label={label}
-          commit={onZoom}
-        />
-      )}
-    </section>
+    </>
   );
 }
 
 export function ConcurrentCharts({ result }: { result: ConcurrentComparison }) {
+  const [display, setDisplay] = useState<Quantity | "both">("both");
+  const available = (["speed", "direction"] as const).filter(
+    (k) => result.metrics[k],
+  );
+  const visible = available.filter(
+    (k) => available.length === 1 || display === "both" || display === k,
+  );
+  const axisSize = useChartTextSize()(16);
+  const left = Math.max(70, axisSize * 2.4),
+    right = 862;
   const [mode, setMode] = useState<PlotMode>("full");
   const monthly = mode === "monthly";
   const [detail, setDetail] = useState<Timeline>();
@@ -642,41 +598,45 @@ export function ConcurrentCharts({ result }: { result: ConcurrentComparison }) {
     cursorTime,
     setCursorTime,
   };
-  const range = monthly && draft ? { ...result, ...draft } : (detail ?? result);
-  const view: Timeline = monthly
-    ? {
-        ...range,
-        metrics: Object.fromEntries(
-          Object.entries(result.monthly_metrics).map(([key, series]) => {
-            const points = series.points.filter(
-              (point) => point[0] >= range.start && point[0] < range.end,
-            );
-            return [
-              key,
-              {
-                points,
-                visible: points.length,
-                counts: [
-                  points.filter((point) => point[1] !== null).length,
-                  points.filter((point) => point[2] !== null).length,
-                ] as [number, number],
-                paired: points.filter(
-                  (point) => point[1] !== null && point[2] !== null,
-                ).length,
-              },
-            ];
-          }),
-        ),
-      }
-    : range;
+  const range = draft ? { ...result, ...draft } : (detail ?? result);
+  const view: Timeline =
+    monthly || draft
+      ? {
+          ...range,
+          metrics: Object.fromEntries(
+            Object.entries(
+              monthly ? result.monthly_metrics : result.metrics,
+            ).map(([key, series]) => {
+              const points = series.points.filter(
+                (point) => point[0] >= range.start && point[0] < range.end,
+              );
+              return [
+                key,
+                {
+                  points,
+                  visible: points.length,
+                  counts: [
+                    points.filter((point) => point[1] !== null).length,
+                    points.filter((point) => point[2] !== null).length,
+                  ] as [number, number],
+                  paired: points.filter(
+                    (point) => point[1] !== null && point[2] !== null,
+                  ).length,
+                },
+              ];
+            }),
+          ),
+        }
+      : range;
   const stages = result.summary.stages;
   const names = stages.map(
     (stage, index) =>
       `${stage === "reference" ? "中尺度" : "测风塔"}（${index === 0 ? "A" : "B"}）`,
   );
+  const colors = useChartColors();
   const legend = names.map((name, index) => ({
     name,
-    color: index === 0 ? "#2563AC" : "#C36116",
+    color: index === 0 ? colors.windSpeed : colors.compareSeries,
   }));
   const [hidden, setHidden] = useState<Record<string, number | null>>({});
   function visibility(chart: string) {
@@ -735,6 +695,7 @@ export function ConcurrentCharts({ result }: { result: ConcurrentComparison }) {
       }
     }
   }
+  const shared = visibility("timeline");
   const windowLabel = (stamp: number) =>
     localInput(new Date(stamp * 1000).toISOString(), result.timezone).replace(
       "T",
@@ -742,6 +703,165 @@ export function ConcurrentCharts({ result }: { result: ConcurrentComparison }) {
     );
   return (
     <div className="ww-concurrent-charts">
+      <section className="ww-concurrent-timeline" aria-label="同期过程对比">
+        <div className="ww-concurrent-zoom">
+          <div
+            className="ww-chart-actions"
+            aria-label="时间轴缩放"
+            role="group"
+          >
+            <label className="ww-concurrent-mode">
+              绘制方式
+              <select
+                aria-label="绘制方式"
+                value={mode}
+                onChange={(event) => {
+                  reset();
+                  setMode(event.target.value as PlotMode);
+                }}
+              >
+                <option value="full">全时段绘制</option>
+                <option value="monthly">按月绘制</option>
+              </select>
+            </label>
+            <button
+              className="ww-button"
+              type="button"
+              disabled={
+                display === "both" &&
+                !detail &&
+                !busy &&
+                !error &&
+                !monthly &&
+                Object.values(hidden).every((side) => side === null)
+              }
+              onClick={() => {
+                reset();
+                setDisplay("both");
+                setHidden({});
+                setMode("full");
+              }}
+            >
+              恢复默认
+            </button>
+          </div>
+          <p className="ww-inline-note">
+            <span title="拖选任一图的时间段可同步放大两张曲线。">ⓘ</span>{" "}
+            {windowLabel(selected.start)} → {windowLabel(selected.end)}
+          </p>
+          {monthly && (
+            <p className="ww-inline-note">
+              每个自然月一个数据点。风速取平均值，风向取圆周平均，缩放保留原月均值。
+            </p>
+          )}
+          {busy && <p role="status">正在载入该时段的曲线…</p>}
+          {error && <p role="alert">{error}</p>}
+        </div>
+
+        <div className="ww-time-options">
+          {available.length === 2 ? (
+            <div className="ww-change-tabs" role="group" aria-label="显示要素">
+              {(["both", "speed", "direction"] as const).map((v, i) => (
+                <button
+                  type="button"
+                  key={v}
+                  aria-pressed={display === v}
+                  onClick={() => {
+                    setDisplay(v);
+                    setCursorTime(null);
+                  }}
+                >
+                  {["风速 + 风向", "仅风速", "仅风向"][i]}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <strong>{available[0] === "speed" ? "风速" : "风向"}同期</strong>
+          )}
+          <SourceLegend items={legend} {...shared} />
+        </div>
+        <div className="ww-concurrent-readout" aria-live="polite">
+          {cursorTime !== null && (
+            <strong>
+              {monthly
+                ? windowLabel(cursorTime).slice(0, 7)
+                : windowLabel(cursorTime)}
+            </strong>
+          )}
+          {visible.map((k) => {
+            const series = view.metrics[k],
+              label = k === "speed" ? "风速" : "风向";
+            if (!series) return <span key={k}>{label}暂无记录</span>;
+            const point =
+              cursorTime !== null && series.points.length
+                ? series.points[nearestPoint(series.points, cursorTime)]
+                : undefined;
+            return (
+              <span key={k}>
+                {label}{" "}
+                {point ? (
+                  ([0, 1] as const)
+                    .filter((side) => side !== shared.hidden)
+                    .map((side) => (
+                      <span key={side} style={{ color: legend[side].color }}>
+                        {" "}
+                        {side ? "B" : "A"}{" "}
+                        {point[side === 0 ? 1 : 2]?.toFixed(2) ?? "—"}
+                        {k === "speed" ? " m/s" : "°"}
+                      </span>
+                    ))
+                ) : (
+                  <span
+                    title={`A 有效 ${series.counts[0]} · B 有效 ${series.counts[1]} · 绘图 ${series.points.length} 点。移动鼠标或按方向键逐点查看。`}
+                  >
+                    {series.paired.toLocaleString()} {monthly ? "个月" : "对"} ⓘ
+                  </span>
+                )}
+              </span>
+            );
+          })}
+        </div>
+        <div className="ww-time-scroll">
+          <div className="ww-time-content">
+            <div className="ww-time-plots">
+              {visible.map((metric) => (
+                <ConcurrentChart
+                  key={metric}
+                  controls={controls}
+                  metric={metric}
+                  hidden={shared.hidden}
+                  stacked={visible.length === 2}
+                  view={view}
+                  legend={legend}
+                  monthly={monthly}
+                  onZoom={zoom}
+                />
+              ))}
+              {cursorTime !== null && (
+                <i
+                  aria-hidden="true"
+                  className="ww-time-cursor"
+                  style={{
+                    left:
+                      (left +
+                        ((right - left) * (cursorTime - view.start)) /
+                          (view.end - view.start)) /
+                        9 +
+                      "%",
+                  }}
+                />
+              )}
+            </div>
+            <TimeSlider
+              {...controls}
+              left={left}
+              right={right}
+              label="同期时间"
+              commit={zoom}
+            />
+          </div>
+        </div>
+      </section>
       {result.metrics.speed && (
         <section className="ww-concurrent-summary">
           {result.metrics.speed && (
@@ -787,96 +907,32 @@ export function ConcurrentCharts({ result }: { result: ConcurrentComparison }) {
                       ))}
                     </tr>
                   ))}
-                  {result.config.paired_only && result.metrics.speed && (
-                    <tr>
-                      <th scope="row">差值（A − B）</th>
-                      {result.summary.monthly_speed[0].map((a, i) => {
-                        const b = result.summary.monthly_speed[1][i];
-                        const delta =
-                          a == null || b == null
-                            ? null
-                            : Number((a - b).toFixed(2));
-                        return (
-                          <td key={i}>
-                            {delta == null
-                              ? "—"
-                              : (delta > 0 ? "+" : "") + delta.toFixed(2)}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  )}
+                  {result.config.paired_only &&
+                    result.summary.monthly_speed.length >= 2 && (
+                      <tr>
+                        <th scope="row">差值（A − B）</th>
+                        {result.summary.monthly_speed[0].map((a, i) => {
+                          const b = result.summary.monthly_speed[1][i];
+                          const delta =
+                            a == null || b == null
+                              ? null
+                              : Number((a - b).toFixed(2));
+                          return (
+                            <td key={i}>
+                              {delta == null
+                                ? "—"
+                                : (delta > 0 ? "+" : "") + delta.toFixed(2)}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    )}
                 </tbody>
               </table>
             </div>
           </details>
         </section>
       )}
-      <div className="ww-concurrent-zoom">
-        <div className="ww-chart-actions" aria-label="时间轴缩放" role="group">
-          <label className="ww-concurrent-mode">
-            绘制方式
-            <select
-              aria-label="绘制方式"
-              value={mode}
-              onChange={(event) => {
-                reset();
-                setMode(event.target.value as PlotMode);
-              }}
-            >
-              <option value="full">全时段绘制</option>
-              <option value="monthly">按月绘制</option>
-            </select>
-          </label>
-          <button
-            className="ww-button"
-            type="button"
-            disabled={
-              !detail &&
-              !busy &&
-              !error &&
-              !monthly &&
-              Object.values(hidden).every((side) => side === null)
-            }
-            onClick={() => {
-              reset();
-              setHidden({});
-              setMode("full");
-            }}
-          >
-            恢复默认
-          </button>
-        </div>
-        <p className="ww-inline-note">
-          <span title="拖选任一图的时间段可同步放大两张曲线。">ⓘ</span>{" "}
-          {windowLabel(selected.start)} → {windowLabel(selected.end)}
-        </p>
-        {monthly && (
-          <p className="ww-inline-note">
-            每个自然月一个数据点。风速取平均值，风向取圆周平均，缩放保留原月均值。
-          </p>
-        )}
-        {busy && <p role="status">正在载入该时段的曲线…</p>}
-        {error && <p role="alert">{error}</p>}
-      </div>
-      <ConcurrentChart
-        controls={controls}
-        {...visibility("speed")}
-        metric="speed"
-        view={view}
-        legend={legend}
-        monthly={monthly}
-        onZoom={(range) => void zoom(range)}
-      />
-      <ConcurrentChart
-        controls={controls}
-        {...visibility("direction")}
-        metric="direction"
-        view={view}
-        legend={legend}
-        monthly={monthly}
-        onZoom={(range) => void zoom(range)}
-      />
       {result.metrics.direction && (
         <ConcurrentRoses
           key={result.id}

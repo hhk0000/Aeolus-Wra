@@ -103,7 +103,7 @@ export default function MesoscaleWorkspace({
 
   if (page === 1)
     return (
-      <div className="ww-workspace ww-assessment ww-page-enter">
+      <div className="ww-workspace ww-assessment ww-assessment-config ww-page-enter">
         <div className="ww-workspace-board">
           <div className="ww-workspace-toolbar">
             <div
@@ -123,6 +123,11 @@ export default function MesoscaleWorkspace({
                         aria-controls="assessment-panel"
                         aria-selected={isWindActive}
                         aria-expanded={windExpanded}
+                        title={
+                          statusLabels[
+                            source?.year ? representativeStatus : dataStatus
+                          ]
+                        }
                         className={
                           isWindActive && !windExpanded ? "active" : ""
                         }
@@ -170,6 +175,13 @@ export default function MesoscaleWorkspace({
                                 id={`assessment-wind-subtab-${subId}`}
                                 aria-controls={`assessment-wind-subpanel-${subId}`}
                                 aria-selected={subActive}
+                                title={
+                                  statusLabels[
+                                    subId === "long-term"
+                                      ? dataStatus
+                                      : representativeStatus
+                                  ]
+                                }
                                 className={`ww-assessment-tree-item ${subActive ? "active" : ""}`}
                                 onClick={() => openWindTab(subId)}
                               >
@@ -197,6 +209,9 @@ export default function MesoscaleWorkspace({
                     id={"assessment-tab-" + index}
                     aria-controls="assessment-panel"
                     aria-selected={tab === index}
+                    title={
+                      statusLabels[index === DATA ? dataStatus : energyStatus]
+                    }
                     className={tab === index ? "active" : ""}
                     onClick={() => {
                       setTab(index);

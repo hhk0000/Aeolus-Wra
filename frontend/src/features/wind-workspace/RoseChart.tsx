@@ -1,3 +1,4 @@
+import { useChartColors } from "../../app/chartReading";
 import { useState } from "react";
 import type { PointerEvent } from "react";
 import { useChartTextSize } from "./chartText";
@@ -69,7 +70,8 @@ export function RoseChart({
   );
   const maxR = labelR - labelGap;
   const key = energy ? "energy_frequency" : "frequency";
-  const color = lineColor ?? EXCEL.series[energy ? 1 : 0];
+  const c = useChartColors();
+  const color = lineColor ?? (energy ? c.windEnergyRose : c.windDirection);
   const rawMax = Math.max(
     0.001,
     ...[...rows, ...(overlay?.rows ?? [])].map((r) => Number(r[key]) || 0),

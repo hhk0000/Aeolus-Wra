@@ -1,3 +1,4 @@
+import { useSeries } from "./chartTheme";
 import { EXCEL, frequencyTickStep, windAxes, windAxisStep } from "./chartTheme";
 
 export function FrequencyAxisTicks({
@@ -11,6 +12,7 @@ export function FrequencyAxisTicks({
   maximum: number;
   y: (value: number) => number;
 }) {
+  const { palette } = useSeries();
   return Array.from({ length: maximum / frequencyTickStep + 1 }, (_, index) => {
     const value = index * frequencyTickStep;
     const position = y(value);
@@ -23,12 +25,7 @@ export function FrequencyAxisTicks({
           y2={position}
           stroke={EXCEL.grid}
         />
-        <text
-          x={left - 6}
-          y={position + 4}
-          textAnchor="end"
-          fill={EXCEL.series[0]}
-        >
+        <text x={left - 6} y={position + 4} textAnchor="end" fill={palette[0]}>
           {value}
         </text>
       </g>
@@ -47,6 +44,7 @@ export function WindAxisTicks({
   maximum: (field: string) => number;
   y: (value: number, field: string) => number;
 }) {
+  const { palette } = useSeries();
   return windAxes.flatMap((field, side) => {
     const top = maximum(field);
     const step = windAxisStep(field, top);
@@ -66,7 +64,7 @@ export function WindAxisTicks({
             x={side ? right + 7 : left - 6}
             y={position + 4}
             textAnchor={side ? "start" : "end"}
-            fill={EXCEL.series[side]}
+            fill={palette[side]}
           >
             {tick}
           </text>

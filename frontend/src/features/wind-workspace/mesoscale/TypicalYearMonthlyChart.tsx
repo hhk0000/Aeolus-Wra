@@ -1,3 +1,4 @@
+import { useChartColors } from "../../../app/chartReading";
 import { useState } from "react";
 
 export type TypicalYearSeries = {
@@ -15,19 +16,6 @@ type Props = {
   longTermMonthly?: (number | null)[];
   windowYears: number;
 };
-
-const SERIES_COLORS = [
-  "#2563eb",
-  "#059669",
-  "#d97706",
-  "#7c3aed",
-  "#0891b2",
-  "#db2777",
-  "#4f46e5",
-  "#65a30d",
-  "#ea580c",
-  "#0d9488",
-];
 
 const MEAN_KEY = "__long_term_mean__";
 
@@ -52,6 +40,19 @@ export default function TypicalYearMonthlyChart({
   longTermMonthly,
   windowYears,
 }: Props) {
+  const colors = useChartColors();
+  const seriesColors = [
+    colors.windSpeed,
+    colors.windDirection,
+    colors.windEnergyRose,
+    colors.windPower,
+    colors.iecB,
+    colors.iecC,
+    colors.tiMean,
+    colors.tiStd,
+    colors.tiCharacteristic,
+    colors.fitLine,
+  ];
   const [showDefaultsOnly, setShowDefaultsOnly] = useState(false);
   const [visibility, setVisibility] = useState(
     () => new Map<string, boolean>(),
@@ -159,12 +160,16 @@ export default function TypicalYearMonthlyChart({
             aria-pressed={showLongTerm}
             onClick={() => toggleKey(MEAN_KEY, showLongTerm)}
           >
-            <i className="ww-typical-swatch is-dashed" aria-hidden="true" />
+            <i
+              className="ww-typical-swatch is-dashed"
+              style={{ borderColor: colors.meanLine }}
+              aria-hidden="true"
+            />
             <span>{windowYears} 年月均值</span>
           </button>
         )}
         {series.map((item, idx) => {
-          const color = SERIES_COLORS[idx % SERIES_COLORS.length];
+          const color = seriesColors[idx % seriesColors.length];
           const shown = isVisible(item);
           return (
             <button
@@ -276,7 +281,7 @@ export default function TypicalYearMonthlyChart({
             <path
               d={buildPath(longTermMonthly)}
               fill="none"
-              stroke="#b91c1c"
+              stroke={colors.meanLine}
               strokeWidth={2}
               strokeDasharray="6 4"
             />
@@ -284,7 +289,7 @@ export default function TypicalYearMonthlyChart({
 
           {series.map((item, idx) => {
             if (!isVisible(item)) return null;
-            const color = SERIES_COLORS[idx % SERIES_COLORS.length];
+            const color = seriesColors[idx % seriesColors.length];
             const path = buildPath(item.values);
             if (!path) return null;
             return (
@@ -353,7 +358,10 @@ export default function TypicalYearMonthlyChart({
               longTermMonthly &&
               typeof longTermMonthly[hoverIndex] === "number" && (
                 <div>
-                  <span className="ww-typical-swatch is-dashed" />
+                  <span
+                    className="ww-typical-swatch is-dashed"
+                    style={{ borderColor: colors.meanLine }}
+                  />
                   <span>{windowYears} 年月均值</span>
                   <b>{longTermMonthly[hoverIndex]!.toFixed(2)} m/s</b>
                 </div>
@@ -362,7 +370,7 @@ export default function TypicalYearMonthlyChart({
               if (!isVisible(item)) return null;
               const val = item.values[hoverIndex];
               if (typeof val !== "number") return null;
-              const color = SERIES_COLORS[idx % SERIES_COLORS.length];
+              const color = seriesColors[idx % seriesColors.length];
               return (
                 <div key={item.year}>
                   <span

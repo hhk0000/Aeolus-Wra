@@ -4,7 +4,7 @@ import re
 from base64 import b64encode
 from datetime import datetime
 from io import BytesIO
-from json import dumps
+from json import dumps, loads
 from urllib.parse import quote
 
 from docx import Document
@@ -492,6 +492,28 @@ class EnergySensitivityOptions(BaseModel):
 async def export_registered(key: str, version: str, request: Request):
     data, render = release(key, version)
     async with request.form(max_files=2, max_fields=24) as form:
+        chart_colors = {}
+        if key == "mesoscale" and form.get("chart_colors"):
+            try:
+                palette = loads(str(form["chart_colors"]))
+            except ValueError:
+                palette = {}
+            if isinstance(palette, dict):
+                chart_colors = {
+                    name: color
+                    for name, color in palette.items()
+                    if name
+                    in (
+                        "windSpeed",
+                        "windPower",
+                        "windDirection",
+                        "windEnergyRose",
+                        "fitLine",
+                        "meanLine",
+                    )
+                    and isinstance(color, str)
+                    and re.fullmatch(r"#[0-9a-fA-F]{6}", color)
+                }
         linked = await run_in_threadpool(linked_project, form, request)
         upload = form.get("data")
         source_id = form.get("source_id")
@@ -625,6 +647,7 @@ async def export_registered(key: str, version: str, request: Request):
             period_end_text=period_end,
             exported_at=exported_at,
             report_summary=summary,
+            **({"chart_colors": chart_colors} if chart_colors else {}),
             **extreme.calculation_options(local),
         )
     representative_year_needs_review = summary.pop("representative_year_needs_review", False)

@@ -1,3 +1,4 @@
+import { useChartColors } from "../../../app/chartReading";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { assessmentFiles } from "../assessmentHistory";
 import { energyConfig, type EnergySettings } from "../energyResultModel";
@@ -77,7 +78,8 @@ export function useAssessmentReport({
   onProjectChanged?: () => void;
 }) {
   const [savedNotice, setSavedNotice] = useState("");
-  async function download() {
+  const colors = useChartColors();
+  async function download(classic = false) {
     if (!templateUrl || !source || !state.runId || busy || !sensitivity) return;
     if (legacyEnergyId) {
       setError("请在发电量分析中确认机位坐标已更新后再导出。");
@@ -124,6 +126,7 @@ export function useAssessmentReport({
     setSavedNotice("");
     try {
       const form = new FormData();
+      if (!classic) form.set("chart_colors", JSON.stringify(colors));
       form.set("source_id", source.id);
       form.set("run_id", state.runId);
       form.set("density", String(density));

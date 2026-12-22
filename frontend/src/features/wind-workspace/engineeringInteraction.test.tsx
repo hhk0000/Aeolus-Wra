@@ -59,8 +59,8 @@ it("隐藏一组时全年和各月仅绘制另一组，仍保留可恢复的图�
   ];
   const roses = { direction: [rows, rows], energy: [rows, rows] };
   const legend = [
-    { name: "测风塔（A）", color: "#4472A6" },
-    { name: "中尺度（B）", color: "#D99554" },
+    { name: "测风塔（A）", color: "#266CB9" },
+    { name: "中尺度（B）", color: "#C36116" },
   ];
   for (const style of ["line", "filled"] as const) {
     const html = renderToStaticMarkup(
@@ -75,12 +75,12 @@ it("隐藏一组时全年和各月仅绘制另一组，仍保留可恢复的图�
       </RoseStyleContext.Provider>,
     );
     const polygons = html.match(/<polygon[^>]+>/g) ?? [];
-    for (const color of ["#4472A6", "#D99554", "#278579", "#9270B5"]) {
+    for (const color of ["#266CB9", "#C36116", "#C96310"]) {
       const lines = polygons.filter((tag) =>
         tag.includes('stroke="' + color + '"'),
       );
       expect(lines).toHaveLength(
-        ["#278579", "#9270B5"].includes(color) ? 1 : 13,
+        color === "#C96310" ? 1 : color === "#C36116" ? 14 : 13,
       );
       for (const line of lines)
         expect(line).toContain(

@@ -1,3 +1,4 @@
+import { PaletteEditor } from "./ChartPalette";
 import { useEffect, useRef, useState } from "react";
 import {
   defaultProfile,
@@ -58,6 +59,7 @@ export default function ProfileDialog({
   const profileDialog = useRef<HTMLDialogElement>(null);
   const avatarRequest = useRef(0);
   const [draftProfile, setDraftProfile] = useState(profile);
+  const [paletteTab, showPalette] = useState(false);
   const [draftReading, setDraftReading] = useState(reading);
   const [densityMinimum, setDensityMinimum] = useState(
     String(reading.densityMinimum),
@@ -122,137 +124,162 @@ export default function ProfileDialog({
           saveProfile();
         }}
       >
-        <div className="profile-avatar-preview">
-          <span className="avatar">
-            {draftProfile.avatar ? (
-              <img src={draftProfile.avatar} alt="" />
-            ) : (
-              profileInitials(
-                draftProfile.nickname.trim() || defaultProfile.nickname,
-              )
-            )}
-          </span>
-          <button
-            className="ww-button"
-            type="button"
-            disabled={profileBusy}
-            onClick={() => avatarInput.current?.click()}
-          >
-            选择头像
-          </button>
-          {draftProfile.avatar && (
+        <div className="palette-tabs">
+          {["常规与排版", "图表配色"].map((t, i) => (
             <button
-              className="ww-button"
+              key={t}
               type="button"
-              disabled={profileBusy}
-              onClick={() =>
-                setDraftProfile((current) => ({ ...current, avatar: "" }))
-              }
-            >
-              移除头像
-            </button>
-          )}
-          <input
-            type="file"
-            hidden
-            aria-label="选择头像图片"
-            accept={avatarFileTypes.join(",")}
-            ref={avatarInput}
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = "";
-              if (file) void chooseAvatar(file);
-            }}
-          />
-        </div>
-        <label className="field">
-          昵称
-          <input
-            autoFocus
-            required
-            maxLength={30}
-            value={draftProfile.nickname}
-            onChange={(event) => {
-              const nickname = event.target.value;
-              setDraftProfile((current) => ({ ...current, nickname }));
-            }}
-          />
-        </label>
-        <label className="field">
-          外观主题
-          <select
-            value={draftTheme}
-            onChange={(event) => {
-              const option = themeOptions.find(
-                ({ id }) => id === event.target.value,
-              );
-              if (option) setDraftTheme(option.id);
-            }}
-          >
-            {themeOptions.map(({ id, label }) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <fieldset className="profile-chart-reading">
-          <legend>图幅与字号</legend>
-          {readingControls.map(([key, label, min, max]) => (
-            <label key={key}>
-              <span>{label}</span>
-              <input
-                type="range"
-                aria-label={label}
-                min={min}
-                max={max}
-                value={draftReading[key]}
-                onChange={(event) =>
-                  setDraftReading({
-                    ...draftReading,
-                    [key]: Number(event.target.value),
-                  })
-                }
-              />
-              <output>{draftReading[key]}%</output>
-            </label>
-          ))}
-          <label className="profile-density-minimum">
-            <span>玫瑰图样式</span>
-            <select
-              value={draftReading.roseStyle}
-              onChange={(event) => {
-                const roseStyle = event.target.value;
-                if (roseStyle === "line" || roseStyle === "filled")
-                  setDraftReading({ ...draftReading, roseStyle });
+              aria-pressed={paletteTab === !!i}
+              onClick={(e) => {
+                if (!i || e.currentTarget.form?.reportValidity())
+                  showPalette(!!i);
               }}
             >
-              <option value="line">雷达折线</option>
-              <option value="filled">填充雷达</option>
-            </select>
-          </label>
-          <label className="profile-density-minimum">
-            <span>空气密度纵轴起点（kg/m³）</span>
-            <input
-              type="number"
-              min="0"
-              step="any"
-              required
-              value={densityMinimum}
-              onChange={(event) => setDensityMinimum(event.target.value)}
-            />
-          </label>
-          <button
-            type="button"
-            className="ww-button"
-            onClick={() => {
-              setDraftReading(readingDefault);
-              setDensityMinimum(String(readingDefault.densityMinimum));
-            }}
-          >
-            恢复默认
-          </button>
-        </fieldset>
+              {t}
+            </button>
+          ))}
+        </div>
+        {paletteTab ? (
+          <PaletteEditor value={draftReading} change={setDraftReading} />
+        ) : (
+          <>
+            <div className="profile-avatar-preview">
+              <span className="avatar">
+                {draftProfile.avatar ? (
+                  <img src={draftProfile.avatar} alt="" />
+                ) : (
+                  profileInitials(
+                    draftProfile.nickname.trim() || defaultProfile.nickname,
+                  )
+                )}
+              </span>
+              <button
+                className="ww-button"
+                type="button"
+                disabled={profileBusy}
+                onClick={() => avatarInput.current?.click()}
+              >
+                选择头像
+              </button>
+              {draftProfile.avatar && (
+                <button
+                  className="ww-button"
+                  type="button"
+                  disabled={profileBusy}
+                  onClick={() =>
+                    setDraftProfile((current) => ({ ...current, avatar: "" }))
+                  }
+                >
+                  移除头像
+                </button>
+              )}
+              <input
+                type="file"
+                hidden
+                aria-label="选择头像图片"
+                accept={avatarFileTypes.join(",")}
+                ref={avatarInput}
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) void chooseAvatar(file);
+                }}
+              />
+            </div>
+            <label className="field">
+              昵称
+              <input
+                autoFocus
+                required
+                maxLength={30}
+                value={draftProfile.nickname}
+                onChange={(event) => {
+                  const nickname = event.target.value;
+                  setDraftProfile((current) => ({ ...current, nickname }));
+                }}
+              />
+            </label>
+            <label className="field">
+              外观主题
+              <select
+                value={draftTheme}
+                onChange={(event) => {
+                  const option = themeOptions.find(
+                    ({ id }) => id === event.target.value,
+                  );
+                  if (option) setDraftTheme(option.id);
+                }}
+              >
+                {themeOptions.map(({ id, label }) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <fieldset className="profile-chart-reading">
+              <legend>图幅与字号</legend>
+              {readingControls.map(([key, label, min, max]) => (
+                <label key={key}>
+                  <span>{label}</span>
+                  <input
+                    type="range"
+                    aria-label={label}
+                    min={min}
+                    max={max}
+                    value={draftReading[key]}
+                    onChange={(event) =>
+                      setDraftReading({
+                        ...draftReading,
+                        [key]: Number(event.target.value),
+                      })
+                    }
+                  />
+                  <output>{draftReading[key]}%</output>
+                </label>
+              ))}
+              <label className="profile-density-minimum">
+                <span>玫瑰图样式</span>
+                <select
+                  value={draftReading.roseStyle}
+                  onChange={(event) => {
+                    const roseStyle = event.target.value;
+                    if (roseStyle === "line" || roseStyle === "filled")
+                      setDraftReading({ ...draftReading, roseStyle });
+                  }}
+                >
+                  <option value="line">雷达折线</option>
+                  <option value="filled">填充雷达</option>
+                </select>
+              </label>
+              <label className="profile-density-minimum">
+                <span>空气密度纵轴起点（kg/m³）</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  required
+                  value={densityMinimum}
+                  onChange={(event) => setDensityMinimum(event.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                className="ww-button"
+                onClick={() => {
+                  setDraftReading({
+                    ...readingDefault,
+                    colors: draftReading.colors,
+                    paletteId: draftReading.paletteId,
+                  });
+                  setDensityMinimum(String(readingDefault.densityMinimum));
+                }}
+              >
+                恢复默认
+              </button>
+            </fieldset>
+          </>
+        )}
         {profileError && (
           <p className="ww-field-error" role="alert">
             {profileError}

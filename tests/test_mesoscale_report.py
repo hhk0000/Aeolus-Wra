@@ -2415,3 +2415,41 @@ def test_assessment_unclassified_power_density_is_red_in_report(tmp_path, height
         paragraphs = [p.text for p in report.paragraphs]
         assert any("风速频率最高的风速区间为—，风能频率最高的风速区间为—" in p for p in paragraphs)
         assert not any("无有效档" in p for p in paragraphs)
+
+
+@pytest.mark.usefixtures("sparse_report_fixture")
+def test_assessment_word_colors_are_request_scoped(tmp_path):
+    client = TestClient(create_app(tmp_path))
+    raw = assessment_word_source((year, 6 + year % 2) for year in range(2003, 2023))
+    colors = {"windSpeed": "#123456", "windEnergyRose": "#876543", "windDirection": "#204060"}
+
+    def export(options):
+        response = client.post(
+            "/api/v1/reports/templates/mesoscale/1.3.7/export",
+            files={"data": ("wind.txt", raw)},
+            data={"density": "1.2", **options},
+        )
+        assert response.status_code == 200
+        doc = Document(BytesIO(response.content))
+        pixels = set()
+        with ZipFile(BytesIO(response.content)) as package:
+            for shape in doc.inline_shapes:
+                if shape._inline.docPr.name not in {
+                    "风速和风功率密度月变化图",
+                    "风向频率玫瑰图",
+                    "风能频率玫瑰图",
+                }:
+                    continue
+                rid = shape._inline.graphic.graphicData.pic.blipFill.blip.embed
+                path = str(doc.part.related_parts[rid].partname).lstrip("/")
+                if path.endswith(".png"):
+                    with Image.open(BytesIO(package.read(path))) as image:
+                        pixels.update(color for _, color in image.convert("RGB").getcolors(100000))
+        return [cell.text for t in doc.tables for row in t.rows for cell in row.cells], pixels
+
+    custom, selected = export({"chart_colors": dumps(colors)})
+    original, defaults = export({})
+    assert custom == original
+    assert (79, 129, 189) in defaults
+    for rgb in [(18, 52, 86), (135, 101, 67), (32, 64, 96)]:
+        assert rgb in selected and rgb not in defaults

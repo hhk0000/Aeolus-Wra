@@ -25,6 +25,7 @@ import { Sidebar, Topbar } from "./app/WorkspaceChrome";
 import {
   loadReadingSettings,
   readingKey,
+  ChartPaletteContext,
   RoseStyleContext,
   type ReadingSettings,
 } from "./app/chartReading";
@@ -579,181 +580,217 @@ function WorkspaceApp() {
     setNotice("项目已创建");
   }
   return (
-    <div className="app-shell" ref={shellRef}>
-      <Sidebar
-        {...{
-          page,
-          go,
-          profile,
-          openProfile,
-          reportType,
-          health,
-        }}
-      />
-      <main>
-        <Topbar
-          {...{ page, go, profile, openProfile, current, selected, projects }}
-          onProjectChange={selectProject}
+    <ChartPaletteContext.Provider value={chartReading.colors}>
+      <div className="app-shell" ref={shellRef}>
+        <Sidebar
+          {...{
+            page,
+            go,
+            profile,
+            openProfile,
+            reportType,
+            health,
+          }}
         />
-        <div className="content">
-          {(page === 0 || page === 5) && (
-            <div className="page-heading ww-page-enter" key={page}>
-              <div>
-                <h1>{sections[page]}</h1>
+        <main>
+          <Topbar
+            {...{ page, go, profile, openProfile, current, selected, projects }}
+            onProjectChange={selectProject}
+          />
+          <div className="content">
+            {(page === 0 || page === 5) && (
+              <div className="page-heading ww-page-enter" key={page}>
+                <div>
+                  <h1>{sections[page]}</h1>
+                </div>
+                <div className="heading-actions">
+                  {page === 0 && (
+                    <button className="primary" onClick={openCreateProject}>
+                      <Icon name="plus" size={16} />
+                      新建项目
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className="heading-actions">
-                {page === 0 && (
-                  <button className="primary" onClick={openCreateProject}>
-                    <Icon name="plus" size={16} />
-                    新建项目
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-          <Suspense fallback={<LoadingWorkspace />}>
-            {page === 0 ? (
-              <ProjectArchiveCenter
-                homeView={homeView}
-                onChangeHomeView={setHomeView}
-                projects={projects}
-                selectedId={selected}
-                reportHistory={reportHistory}
-                reportHistoryTotal={reportHistoryTotal}
-                reportCount={reportCount}
-                historyLoading={historyLoading}
-                reportTypes={reportTypes}
-                onOpenProject={openProject}
-                onOpenProjectById={openProjectById}
-                onArchiveProject={(p) => void archiveProject(p)}
-                onRestoreProject={(p) => void restoreProject(p)}
-                onBatchRestoreProjects={(list) =>
-                  void batchRestoreProjects(list)
-                }
-                onSwitchType={(p, nextType) =>
-                  void switchProjectType(p, nextType)
-                }
-                onRequestDelete={(p) => setDeleteCandidates([p])}
-                onRequestBatchDelete={(list) => setDeleteCandidates(list)}
-                onDeleteHistoryItem={(item) => void deleteHistoryItem(item)}
-                onCreateProject={openCreateProject}
-                onNotice={setNotice}
-                onRefreshHistory={refreshHistory}
-              />
-            ) : page === 5 ? (
-              <StandardsLibrary />
-            ) : !projectsLoaded && selected ? (
-              <LoadingWorkspace />
-            ) : (
-              <>
-                {!current && (
-                  <fieldset className="ww-panel ww-report-type-picker">
-                    <legend>临时工作区类型</legend>
-                    <div className="ww-report-actions">
-                      {reportTypes.map((choice) => (
-                        <label key={choice}>
-                          <input
-                            type="radio"
-                            name="workspace-report-type"
-                            checked={reportType === choice}
-                            onChange={() => setDraftReportType(choice)}
-                          />
-                          {choice}
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-                )}
-                {reportType === engineeringReport &&
-                  hasBothEngineeringHistories && (
-                    <div className="ww-panel ww-report-type-picker">
-                      <label className="field">
-                        历史资料来源
-                        <select
-                          value={
-                            workspaceId === initialWorkspaceId
-                              ? "initial"
-                              : "feasibility"
-                          }
-                          onChange={(event) => {
-                            const engineeringSource =
-                              event.target.value === "initial"
+            )}
+            <Suspense fallback={<LoadingWorkspace />}>
+              {page === 0 ? (
+                <ProjectArchiveCenter
+                  homeView={homeView}
+                  onChangeHomeView={setHomeView}
+                  projects={projects}
+                  selectedId={selected}
+                  reportHistory={reportHistory}
+                  reportHistoryTotal={reportHistoryTotal}
+                  reportCount={reportCount}
+                  historyLoading={historyLoading}
+                  reportTypes={reportTypes}
+                  onOpenProject={openProject}
+                  onOpenProjectById={openProjectById}
+                  onArchiveProject={(p) => void archiveProject(p)}
+                  onRestoreProject={(p) => void restoreProject(p)}
+                  onBatchRestoreProjects={(list) =>
+                    void batchRestoreProjects(list)
+                  }
+                  onSwitchType={(p, nextType) =>
+                    void switchProjectType(p, nextType)
+                  }
+                  onRequestDelete={(p) => setDeleteCandidates([p])}
+                  onRequestBatchDelete={(list) => setDeleteCandidates(list)}
+                  onDeleteHistoryItem={(item) => void deleteHistoryItem(item)}
+                  onCreateProject={openCreateProject}
+                  onNotice={setNotice}
+                  onRefreshHistory={refreshHistory}
+                />
+              ) : page === 5 ? (
+                <StandardsLibrary />
+              ) : !projectsLoaded && selected ? (
+                <LoadingWorkspace />
+              ) : (
+                <>
+                  {!current && (
+                    <fieldset className="ww-panel ww-report-type-picker">
+                      <legend>临时工作区类型</legend>
+                      <div className="ww-report-actions">
+                        {reportTypes.map((choice) => (
+                          <label key={choice}>
+                            <input
+                              type="radio"
+                              name="workspace-report-type"
+                              checked={reportType === choice}
+                              onChange={() => setDraftReportType(choice)}
+                            />
+                            {choice}
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  )}
+                  {reportType === engineeringReport &&
+                    hasBothEngineeringHistories && (
+                      <div className="ww-panel ww-report-type-picker">
+                        <label className="field">
+                          历史资料来源
+                          <select
+                            value={
+                              workspaceId === initialWorkspaceId
                                 ? "initial"
-                                : "feasibility";
-                            if (current) {
-                              setProjects((previous) =>
-                                previous.map((project) =>
-                                  project.id === current.id
-                                    ? { ...project, engineeringSource }
-                                    : project,
-                                ),
-                              );
-                            } else {
-                              setDraftEngineeringSource(engineeringSource);
+                                : "feasibility"
                             }
-                            setGalleryJobId(undefined);
-                            setGalleryTarget(undefined);
+                            onChange={(event) => {
+                              const engineeringSource =
+                                event.target.value === "initial"
+                                  ? "initial"
+                                  : "feasibility";
+                              if (current) {
+                                setProjects((previous) =>
+                                  previous.map((project) =>
+                                    project.id === current.id
+                                      ? { ...project, engineeringSource }
+                                      : project,
+                                  ),
+                                );
+                              } else {
+                                setDraftEngineeringSource(engineeringSource);
+                              }
+                              setGalleryJobId(undefined);
+                              setGalleryTarget(undefined);
+                            }}
+                          >
+                            <option value="feasibility">原可研资料</option>
+                            <option value="initial">原初设资料</option>
+                          </select>
+                        </label>
+                      </div>
+                    )}
+                  {reportType === "风资源评估" &&
+                    current?.assessment_source === "mast" && (
+                      <section
+                        className="ww-panel"
+                        aria-labelledby="mast-assessment-title"
+                      >
+                        <h2 id="mast-assessment-title">实际测风塔评估</h2>
+                        <p className="ww-inline-note">
+                          测风塔评估工作区已预留，分析配置与算法待接入。
+                        </p>
+                      </section>
+                    )}
+                  {reportType === "风资源评估" &&
+                    current?.assessment_source !== "mast" &&
+                    page <= 3 && (
+                      <MesoscaleWorkspace
+                        key={current?.id ?? "draft"}
+                        workspaceId={current ? currentKey : -4}
+                        projectId={current?.id}
+                        isArchived={current?.status === "archived"}
+                        project={current?.name ?? "风资源评估"}
+                        region={current?.region ?? ""}
+                        page={page}
+                        onNavigate={go}
+                        onProjectChanged={refreshArchive}
+                        onArchiveProject={
+                          current ? archiveCurrentProject : undefined
+                        }
+                        viewHistory={viewHistory}
+                      />
+                    )}
+                  <RoseStyleContext.Provider value={chartReading.roseStyle}>
+                    {reportType &&
+                      reportType !== "风资源评估" &&
+                      page === 1 && (
+                        <AnalysisWorkspace
+                          onReport={() => go(3)}
+                          key={workspaceId}
+                          projectName={current?.name ?? reportType + "工作区"}
+                          state={workspace}
+                          onChange={updateWorkspace}
+                          onNotice={setNotice}
+                          onOpenGallery={(target) => go(2, target)}
+                        />
+                      )}
+                    {reportType &&
+                      reportType !== "风资源评估" &&
+                      page === 2 && (
+                        <ResultsWorkspace
+                          key={workspaceId}
+                          projectId={workspaceId}
+                          concurrentJobId={galleryJobId}
+                          galleryTarget={galleryTarget}
+                          reading={chartReading}
+                          state={workspace}
+                          onChange={updateWorkspace}
+                          onNotice={setNotice}
+                          onConfigure={(tab) => {
+                            updateWorkspace((current) => ({
+                              ...current,
+                              activeTab: tab,
+                            }));
+                            go(1);
                           }}
-                        >
-                          <option value="feasibility">原可研资料</option>
-                          <option value="initial">原初设资料</option>
-                        </select>
-                      </label>
-                    </div>
-                  )}
-                {reportType === "风资源评估" &&
-                  current?.assessment_source === "mast" && (
-                    <section
-                      className="ww-panel"
-                      aria-labelledby="mast-assessment-title"
-                    >
-                      <h2 id="mast-assessment-title">实际测风塔评估</h2>
-                      <p className="ww-inline-note">
-                        测风塔评估工作区已预留，分析配置与算法待接入。
-                      </p>
-                    </section>
-                  )}
-                {reportType === "风资源评估" &&
-                  current?.assessment_source !== "mast" &&
-                  page <= 3 && (
-                    <MesoscaleWorkspace
-                      key={current?.id ?? "draft"}
-                      workspaceId={current ? currentKey : -4}
-                      projectId={current?.id}
-                      isArchived={current?.status === "archived"}
-                      project={current?.name ?? "风资源评估"}
-                      region={current?.region ?? ""}
-                      page={page}
-                      onNavigate={go}
-                      onProjectChanged={refreshArchive}
-                      onArchiveProject={
-                        current ? archiveCurrentProject : undefined
-                      }
-                      viewHistory={viewHistory}
-                    />
-                  )}
-                <RoseStyleContext.Provider value={chartReading.roseStyle}>
-                  {reportType && reportType !== "风资源评估" && page === 1 && (
-                    <AnalysisWorkspace
-                      onReport={() => go(3)}
+                        />
+                      )}
+                  </RoseStyleContext.Provider>
+                  {reportType && reportType !== "风资源评估" && page === 3 && (
+                    <ReportOutline
                       key={workspaceId}
+                      state={workspace}
                       projectName={current?.name ?? reportType + "工作区"}
-                      state={workspace}
                       onChange={updateWorkspace}
-                      onNotice={setNotice}
                       onOpenGallery={(target) => go(2, target)}
+                      onAnalyze={() => {
+                        updateWorkspace((current) => ({
+                          ...current,
+                          activeTab: "analysis",
+                        }));
+                        go(1);
+                      }}
                     />
                   )}
-                  {reportType && reportType !== "风资源评估" && page === 2 && (
-                    <ResultsWorkspace
-                      key={workspaceId}
-                      projectId={workspaceId}
-                      concurrentJobId={galleryJobId}
-                      galleryTarget={galleryTarget}
-                      reading={chartReading}
-                      state={workspace}
+                  {reportType && reportType !== "风资源评估" && page === 4 && (
+                    <ReviewWorkspace
                       onChange={updateWorkspace}
-                      onNotice={setNotice}
+                      state={workspace}
+                      onOpenGallery={(target) => go(2, target)}
                       onConfigure={(tab) => {
                         updateWorkspace((current) => ({
                           ...current,
@@ -763,94 +800,64 @@ function WorkspaceApp() {
                       }}
                     />
                   )}
-                </RoseStyleContext.Provider>
-                {reportType && reportType !== "风资源评估" && page === 3 && (
-                  <ReportOutline
-                    key={workspaceId}
-                    state={workspace}
-                    projectName={current?.name ?? reportType + "工作区"}
-                    onChange={updateWorkspace}
-                    onOpenGallery={(target) => go(2, target)}
-                    onAnalyze={() => {
-                      updateWorkspace((current) => ({
-                        ...current,
-                        activeTab: "analysis",
-                      }));
-                      go(1);
-                    }}
-                  />
-                )}
-                {reportType && reportType !== "风资源评估" && page === 4 && (
-                  <ReviewWorkspace
-                    onChange={updateWorkspace}
-                    state={workspace}
-                    onOpenGallery={(target) => go(2, target)}
-                    onConfigure={(tab) => {
-                      updateWorkspace((current) => ({
-                        ...current,
-                        activeTab: tab,
-                      }));
-                      go(1);
-                    }}
-                  />
-                )}
-                {reportType === "风资源评估" && page === 4 && (
-                  <section className="ww-panel">
-                    <p>资源评估的资料检查集中在分析配置。</p>
-                    <button className="ww-button" onClick={() => go(1)}>
-                      前往分析配置
-                    </button>
-                  </section>
-                )}
-              </>
-            )}
-          </Suspense>
-        </div>
-      </main>
-      {notice && (
-        <div className="toast" role="status">
-          {notice}
-        </div>
-      )}
-      {profileOpen && (
-        <ProfileDialog
-          profile={profile}
-          reading={chartReading}
-          theme={theme}
-          onDismiss={closeProfile}
-          onSave={saveProfile}
-        />
-      )}
-      {deleteCandidates.length > 0 && (
-        <DeleteProjectDialog
-          deleteCandidates={deleteCandidates}
-          onDismiss={closeDelete}
-          onDelete={confirmDeleteProject}
-        />
-      )}
-      {modal && (
-        <CreateProjectDialog
-          onCreated={finishCreateProject}
-          onDismiss={closeCreate}
-          setNotice={setNotice}
-        />
-      )}
-      <button
-        type="button"
-        className="scroll-top-btn"
-        aria-label="返回顶部"
-        title="返回顶部"
-        onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-      >
-        <svg viewBox="0 0 40 40" aria-hidden="true">
-          <circle className="scroll-top-track" cx="20" cy="20" r="18" />
-          <circle className="scroll-top-ring" cx="20" cy="20" r="18" />
-          <path
-            className="scroll-top-arrow"
-            d="M20 26V14M14.5 19.5 20 14l5.5 5.5"
+                  {reportType === "风资源评估" && page === 4 && (
+                    <section className="ww-panel">
+                      <p>资源评估的资料检查集中在分析配置。</p>
+                      <button className="ww-button" onClick={() => go(1)}>
+                        前往分析配置
+                      </button>
+                    </section>
+                  )}
+                </>
+              )}
+            </Suspense>
+          </div>
+        </main>
+        {notice && (
+          <div className="toast" role="status">
+            {notice}
+          </div>
+        )}
+        {profileOpen && (
+          <ProfileDialog
+            profile={profile}
+            reading={chartReading}
+            theme={theme}
+            onDismiss={closeProfile}
+            onSave={saveProfile}
           />
-        </svg>
-      </button>
-    </div>
+        )}
+        {deleteCandidates.length > 0 && (
+          <DeleteProjectDialog
+            deleteCandidates={deleteCandidates}
+            onDismiss={closeDelete}
+            onDelete={confirmDeleteProject}
+          />
+        )}
+        {modal && (
+          <CreateProjectDialog
+            onCreated={finishCreateProject}
+            onDismiss={closeCreate}
+            setNotice={setNotice}
+          />
+        )}
+        <button
+          type="button"
+          className="scroll-top-btn"
+          aria-label="返回顶部"
+          title="返回顶部"
+          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+        >
+          <svg viewBox="0 0 40 40" aria-hidden="true">
+            <circle className="scroll-top-track" cx="20" cy="20" r="18" />
+            <circle className="scroll-top-ring" cx="20" cy="20" r="18" />
+            <path
+              className="scroll-top-arrow"
+              d="M20 26V14M14.5 19.5 20 14l5.5 5.5"
+            />
+          </svg>
+        </button>
+      </div>
+    </ChartPaletteContext.Provider>
   );
 }

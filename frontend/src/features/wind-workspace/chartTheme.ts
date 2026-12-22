@@ -1,3 +1,4 @@
+import { useChartColors } from "../../app/chartReading";
 /** Excel/chart-template visual tokens used by every wind chart. */
 /**
  * 图表当前确认的默认样式（2026-11-16）。用户未指定新样式时沿用；
@@ -6,8 +7,6 @@
  * 网格 #D9D9D9；图例置顶。详见 .local/handoffs/2026-11-14/图表格式基线.md
  */
 export const EXCEL = {
-  series: ["#4F81BD", "#C0504D", "#9BBB59", "#8064A2", "#4BACC6", "#F79646"],
-  weibull: "#b68400",
   font: '"Times New Roman", SimSun, "宋体", serif',
   tickSize: 11,
   text: "#404040",
@@ -58,4 +57,29 @@ export function frequencyAxisMaximum(maximum: number) {
       Math.ceil(maximum / frequencyTickStep) * frequencyTickStep,
     ) + frequencyTickStep
   );
+}
+
+export function useSeries() {
+  const c = useChartColors();
+  const palette = [c.windSpeed, c.windPower, c.iecB, c.iecC, c.tiMean, c.tiStd];
+  const fields: Record<string, string> = {
+    mean_speed: c.windSpeed,
+    frequency: c.windSpeed,
+    density: c.windSpeed,
+    power_density: c.windPower,
+    energy_frequency: c.windPower,
+    fitted_frequency: c.fitLine,
+    representative: c.ti,
+    IEC_A: c.iecA,
+    IEC_B: c.iecB,
+    IEC_C: c.iecC,
+    mean: c.tiMean,
+    std: c.tiStd,
+    characteristic: c.tiCharacteristic,
+  };
+  return {
+    palette,
+    seriesColor: (field: string, index: number) =>
+      fields[field] ?? palette[index % palette.length],
+  };
 }

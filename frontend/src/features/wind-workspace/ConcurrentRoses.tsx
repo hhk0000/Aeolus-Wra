@@ -1,3 +1,4 @@
+import { useChartColors } from "../../app/chartReading";
 import { RoseStyleContext } from "../../app/chartReading";
 import { useContext, useState } from "react";
 import { RoseChart } from "./RoseChart";
@@ -54,8 +55,12 @@ export function ConcurrentRoses({
   const [energy, setEnergy] = useState(false);
   const names = legend.map((item) => item.name.replace(/（[AB]）$/, ""));
   const style = useContext(RoseStyleContext);
+  const colors = useChartColors();
   function sources(isEnergy: boolean) {
-    const palette = isEnergy ? ["#278579", "#9270B5"] : ["#4472A6", "#D99554"];
+    const palette = [
+      isEnergy ? colors.windEnergyRose : colors.windDirection,
+      colors.compareSeries,
+    ];
     return names.map((name, i) => ({
       color: palette[i],
       name:

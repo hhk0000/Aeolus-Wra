@@ -47,7 +47,7 @@ def rotated_label(image, xy, value, degrees=90, size=36):
     image.paste(layer, (round(x - layer.width / 2), round(y - layer.height / 2)), layer)
 
 
-def draw_rose(draw, box, compass, values, *, sectors=False):
+def draw_rose(draw, box, compass, values, *, sectors=False, color=BLUE):
     left, top, right, bottom = box
     cx, cy = (left + right) / 2, (top + bottom) / 2
     radius = min((right - left) * 0.40, (bottom - top) * 0.42)
@@ -60,12 +60,17 @@ def draw_rose(draw, box, compass, values, *, sectors=False):
         return cx + r * sin(angle), cy - r * cos(angle)
 
     if sectors:
+        tint = (
+            "#ccdced"
+            if color == BLUE
+            else tuple(192 + int(color[i : i + 2], 16) // 4 for i in (1, 3, 5))
+        )
         for i, value in enumerate(values):
             outer = radius * value / maximum
             draw.polygon(
                 [(cx, cy), *[point(outer, i + j / 16) for j in range(-8, 9)]],
-                fill="#ccdced",
-                outline=BLUE,
+                fill=tint,
+                outline=color,
                 width=2,
             )
     for tick in range(step, maximum + 1, step):
@@ -79,7 +84,7 @@ def draw_rose(draw, box, compass, values, *, sectors=False):
     label(draw, (cx - 10, cy), "0%", 26, anchor="rm")
     if not sectors:
         points = [point(radius * value / maximum, i) for i, value in enumerate(values)]
-        draw.line(points + points[:1], fill=BLUE, width=5, joint="curve")
+        draw.line(points + points[:1], fill=color, width=5, joint="curve")
 
 
 def short_dashes(draw, start, end, color, phase=0):
@@ -114,7 +119,8 @@ def power_density_axis(peak):
     return top, top // 10
 
 
-def draw_cartesian(image, box, labels, values, kind, *, approved_layout=False):
+def draw_cartesian(image, box, labels, values, kind, *, approved_layout=False, chart_colors=None):
+    palette = chart_colors or {}
     draw = ImageDraw.Draw(image)
     left, top, right, bottom = box
     series = [column for _, column in values]
@@ -176,7 +182,13 @@ def draw_cartesian(image, box, labels, values, kind, *, approved_layout=False):
     draw.rectangle(box, outline=AXIS, width=3)
 
     for index, column in enumerate(series):
-        color = BLUE if index == 0 else GOLD if kind == "fit" else RED
+        color = (
+            palette.get("windSpeed", BLUE)
+            if index == 0
+            else palette.get("fitLine", GOLD)
+            if kind == "fit"
+            else palette.get("windPower", RED)
+        )
         is_bar = annual or kind == "freq" or kind == "fit" and index == 0
         previous = None
         phase = 0
@@ -230,19 +242,53 @@ def draw_cartesian(image, box, labels, values, kind, *, approved_layout=False):
 
 
 def formal_figure(
-    labels, series, kind, *, ratio, compass, direction, fit, stats, fit_label, approved_layout=False
+    labels,
+    series,
+    kind,
+    *,
+    ratio,
+    compass,
+    direction,
+    fit,
+    stats,
+    fit_label,
+    approved_layout=False,
+    chart_colors=None,
 ):
+    palette = chart_colors or {}
     height = round(WIDTH / ratio)
     image = Image.new("RGB", (WIDTH, height), "white")
     draw = ImageDraw.Draw(image)
     if kind == "rose":
-        draw_rose(draw, (26, 28, WIDTH - 26, height - 26), compass, series[0][1])
+        draw_rose(
+            draw,
+            (26, 28, WIDTH - 26, height - 26),
+            compass,
+            series[0][1],
+            color=palette.get(
+                "windEnergyRose" if series[0][0] == "energy_frequency" else "windDirection", BLUE
+            ),
+        )
     elif kind == "fit":
-        draw_rose(draw, (14, 70, 710, height - 58), compass, direction, sectors=True)
+        draw_rose(
+            draw,
+            (14, 70, 710, height - 58),
+            compass,
+            direction,
+            sectors=True,
+            color=palette.get("windDirection", BLUE),
+        )
         draw.line((723, 62, 723, height - 63), fill=GRID, width=2)
         labels = [str(item) if i % 2 == 0 else "" for i, item in enumerate(labels)]
         plot_top = 150 if approved_layout else 184
-        draw_cartesian(image, (905, plot_top, WIDTH - 55, height - 118), labels, series, kind)
+        draw_cartesian(
+            image,
+            (905, plot_top, WIDTH - 55, height - 118),
+            labels,
+            series,
+            kind,
+            chart_colors=palette,
+        )
         if fit_label:
             label(draw, (WIDTH - 55, 51), fit_label, anchor="rm")
         label(
@@ -269,7 +315,9 @@ def formal_figure(
             legend = ("风速", "风功率密度") if dual else ("风速频率", "风能频率")
             for index, name in enumerate(legend):
                 x = (0.35 + index * 0.19) * WIDTH
-                color = BLUE if index == 0 else RED
+                color = (
+                    palette.get("windSpeed", BLUE) if index == 0 else palette.get("windPower", RED)
+                )
                 if approved_layout and dual:
                     start, end = (x - 14, 63), (x + 26, 63)
                     if index:
@@ -291,7 +339,13 @@ def formal_figure(
             height - (144 if annual else 112),
         )
         draw_cartesian(
-            image, (left, top, right, bottom), labels, main, kind, approved_layout=approved_layout
+            image,
+            (left, top, right, bottom),
+            labels,
+            main,
+            kind,
+            approved_layout=approved_layout,
+            chart_colors=palette,
         )
         rotated_label(
             image, (43, (top + bottom) / 2), "风速（m/s）" if annual or dual else "频率（%）"

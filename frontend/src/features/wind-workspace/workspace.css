@@ -2596,14 +2596,12 @@
 }
 .ww-year-bar.higher i {
   left: 0;
-  background: #c0504d;
 }
 .ww-year-bar.lower {
   right: 50%;
 }
 .ww-year-bar.lower i {
   right: 0;
-  background: #4f81bd;
 }
 .ww-year-bar.typical i {
   min-width: 2px;
@@ -3053,8 +3051,8 @@
   box-shadow: none;
 }
 .ww-results :is(button, summary, select, a):focus-visible {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: 3px;
+  outline: 1.5px solid color-mix(in srgb, var(--ui-focus) 42%, transparent);
+  outline-offset: 1px;
 }
 .ww-reading-settings {
   position: relative;
@@ -4317,7 +4315,7 @@
 .ww-form-row.ww-row-2 {
   grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
 }
-.ww-form-row.ww-row-3 {
+.ww-form-row.ww-row-3:not(.ww-year-config *) {
   grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
 }
 .ww-extreme-methods {
@@ -4523,7 +4521,7 @@
     gap: 6px 12px;
   }
   .ww-form-row.ww-row-4,
-  .ww-form-row.ww-row-3,
+  .ww-form-row.ww-row-3:not(.ww-year-config *),
   .ww-form-row.ww-row-2 {
     grid-template-columns: minmax(0, 1fr) !important;
   }
@@ -4561,9 +4559,8 @@
   color: var(--ui-muted);
   font-variant-numeric: tabular-nums;
 }
-.ww-form-row input[type="text"],
-.ww-form-row input[type="number"],
-.ww-form-row select {
+.ww-form-row:not(.ww-year-config *)
+  :is(input[type="text"], input[type="number"], select) {
   height: 38px !important;
   padding: 0 11px !important;
   border: 1px solid var(--ui-control-border, var(--ui-line)) !important;
@@ -4743,7 +4740,7 @@
   accent-color: var(--ui-sage);
 }
 @media (max-width: 820px) {
-  .ww-form-row.ww-row-3,
+  .ww-form-row.ww-row-3:not(.ww-year-config *),
   .ww-output-chips {
     grid-template-columns: minmax(0, 1fr) !important;
   }
@@ -5231,7 +5228,7 @@
 
 .ww-typical-swatch.is-dashed {
   height: 0;
-  border-top: 2px dashed #b91c1c;
+  border-top: 2px dashed;
 }
 
 .ww-typical-chart-stage {
@@ -5360,4 +5357,352 @@
 }
 .ww-correlation-history p {
   overflow-wrap: anywhere;
+}
+
+/* Assessment configuration only */
+.ww-assessment-config {
+  background: var(--ui-soft);
+  padding: 16px;
+  box-sizing: border-box;
+  --year-line: var(--ui-line);
+  --year-bg: var(--ui-soft);
+  --year-ink: var(--ui-ink);
+  --year-label: var(--ui-ink-secondary);
+}
+:root[data-theme="white"] .ww-assessment-config {
+  background: #f8fafc;
+  --year-bg: #f8fafc;
+  --year-line: #e2e8f0;
+  --year-ink: #0f172a;
+  --year-label: #475569;
+}
+.ww-assessment-config .ww-workspace-board {
+  grid-template-columns: 216px minmax(0, 1fr);
+  gap: 32px;
+}
+.ww-assessment-config #assessment-panel {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--year-line);
+  border-radius: 12px;
+  background: var(--ui-paper);
+  box-shadow: 0 1px 2px #0f172a08;
+}
+.ww-assessment-config #assessment-panel:has(.ww-assessment-form) {
+  max-width: 820px;
+}
+.ww-assessment-config
+  #assessment-panel:has(
+    #assessment-wind-subpanel-representative:not([hidden])
+  ) {
+  padding: 0 !important;
+  max-width: 820px;
+}
+.ww-assessment-config .ww-primary-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ww-assessment-config .ww-primary-tabs button .ww-step-dot {
+  margin-left: auto;
+}
+.ww-assessment-config .ww-step-dot-ready {
+  background: #d97706;
+}
+.ww-assessment-config .ww-assessment-tree-children {
+  position: relative;
+  padding-left: 10px;
+  margin-left: 18px;
+}
+.ww-assessment-config .ww-assessment-tree-children::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 2px;
+  width: 1px;
+  background: var(--year-line);
+}
+.ww-assessment-config .ww-workspace-board .ww-primary-tabs button.active {
+  position: relative;
+  box-shadow: none !important;
+  background: color-mix(in srgb, var(--year-ink) 6%, transparent) !important;
+  color: var(--year-ink) !important;
+  border-radius: 6px !important;
+  font-weight: 500 !important;
+}
+.ww-assessment-config
+  .ww-primary-tabs
+  button.ww-assessment-tree-item.active::before {
+  content: "";
+  position: absolute;
+  inset: 6px auto 6px -10px;
+  border-radius: 4px;
+  width: 2.5px;
+  background: var(--year-ink);
+}
+.ww-assessment-config .ww-year-config {
+  gap: 0;
+  margin: 0;
+  color: var(--year-ink);
+  width: 100%;
+  min-width: 0;
+}
+.ww-year-config header {
+  padding: 20px 28px;
+  border-bottom: 1px solid var(--year-line);
+}
+.ww-year-config header h2,
+.ww-year-config h3,
+.ww-year-config footer,
+.ww-year-config .ww-density-result,
+.ww-year-config .ww-auto-storm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+}
+.ww-year-config header h2 {
+  font-size: 16px;
+  justify-content: flex-start;
+  font-weight: 600;
+}
+.ww-year-config header p,
+.ww-year-config small {
+  font-size: 12px;
+  color: var(--ui-muted);
+  font-weight: 400;
+  margin: 0;
+}
+.ww-year-config [data-ready] {
+  font-size: 12px;
+  font-weight: 500;
+  color: #b45309;
+}
+.ww-year-config [data-ready]::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  margin: 0 6px 2px 0;
+}
+.ww-year-config header [data-ready] {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 20px;
+  padding: 3px 9px;
+}
+.ww-year-config [data-ready="true"] {
+  color: #047857;
+}
+.ww-year-config header [data-ready="true"] {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+}
+.ww-year-config .ww-assessment-rows {
+  margin: 0;
+  gap: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+.ww-year-config fieldset > section {
+  margin: 0 28px;
+  padding: 22px 0;
+  border: 0;
+  background: transparent;
+}
+.ww-year-config fieldset > section + section {
+  border-top: 1px solid var(--year-line);
+}
+.ww-year-config fieldset h3 {
+  margin: 0 0 16px;
+  font-size: 14px;
+}
+.ww-year-config .ww-form-row.ww-row-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px 18px;
+}
+.ww-year-config .ww-form-row > label,
+.ww-year-config .ww-field-caption,
+.ww-year-config details label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--year-label);
+  min-width: 0;
+  line-height: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ww-year-config .ww-form-row .ww-field-caption {
+  flex-direction: row;
+  align-items: center;
+}
+.ww-year-config .ww-field-block {
+  gap: 6px;
+}
+.ww-year-config em,
+.ww-auto-storm small {
+  font-style: normal;
+  border-radius: 5px;
+  background: #ecfdf5;
+  color: #047857;
+  padding: 2px 6px;
+  font-size: 11px;
+}
+.ww-year-config b {
+  color: #b45309;
+}
+.ww-year-config abbr {
+  border: 1px solid var(--year-line);
+  border-radius: 50%;
+  padding: 0 4px;
+  text-decoration: none;
+  cursor: help;
+}
+.ww-year-config .ww-unit-field {
+  display: flex;
+  position: relative;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+  width: 100%;
+}
+.ww-year-config .ww-unit-field > span {
+  position: absolute;
+  right: 12px;
+  pointer-events: none;
+  user-select: none;
+  color: #94a3b8;
+  font-size: 12px;
+}
+.ww-assessment-config .ww-year-config fieldset :is(input, select),
+.ww-year-config .ww-auto-storm {
+  height: 36px;
+  min-height: 0;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  line-height: 1.3;
+  border: 1px solid var(--year-line);
+  border-radius: 8px;
+  background: var(--ui-paper);
+  color: var(--year-ink);
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.ww-assessment-config .ww-year-config fieldset .ww-unit-field input {
+  padding-right: 50px;
+}
+.ww-assessment-config .ww-year-config fieldset input::placeholder {
+  color: #94a3b8;
+}
+.ww-assessment-config
+  .ww-year-config
+  fieldset
+  input:is(:invalid, [aria-invalid="true"]),
+.ww-year-config #density:disabled {
+  border-color: #fcd34d !important;
+  background: #fffbeb40 !important;
+}
+.ww-assessment-config .ww-year-config fieldset :is(input, select):focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--year-ink) 36%, var(--year-line));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--year-ink) 8%, transparent);
+}
+.ww-year-config .ww-density-result,
+.ww-year-config .ww-auto-storm {
+  background: var(--year-bg);
+  border: 1px dashed var(--year-line);
+  border-radius: 8px;
+}
+.ww-year-config .ww-density-result {
+  margin-top: 16px;
+  padding: 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.ww-year-config .ww-auto-storm small {
+  color: var(--ui-muted);
+  background: var(--ui-line);
+}
+.ww-year-config details {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+.ww-year-config summary {
+  cursor: pointer;
+}
+.ww-year-config details label {
+  margin-top: 8px;
+  max-width: 240px;
+}
+.ww-year-config footer {
+  padding: 16px 28px;
+  border-top: 1px solid var(--year-line);
+  background: var(--year-bg);
+  border-radius: 0 0 12px 12px;
+}
+.ww-year-config footer [role="status"] button {
+  padding: 2px 4px;
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.ww-year-config footer .ww-report-actions {
+  margin: 0;
+}
+:root .ww-year-config footer button.ww-button.primary {
+  height: 36px;
+  min-height: 0;
+  border-radius: 8px;
+  background: #0f172a;
+  color: white;
+  box-shadow: 0 1px 3px #0f172a14;
+}
+:root .ww-year-config footer button.ww-button.primary:disabled {
+  background: #e2e8f0;
+  color: #94a3b8;
+  opacity: 1;
+  box-shadow: none;
+  border-color: transparent;
+}
+@media (max-width: 1023px) {
+  .ww-assessment-config .ww-workspace-board {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .ww-assessment-config
+    .ww-workspace-board
+    > :is(.ww-workspace-toolbar, #assessment-panel) {
+    grid-column: 1;
+    grid-row: auto;
+    position: static;
+    min-width: 0;
+  }
+}
+@media (max-width: 639px) {
+  .ww-assessment-config {
+    padding: 6px;
+  }
+  .ww-assessment-config .ww-year-config .ww-form-row.ww-row-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ww-year-config fieldset > section {
+    margin-inline: 16px;
+  }
+  .ww-year-config header,
+  .ww-year-config footer {
+    padding: 16px;
+  }
 }

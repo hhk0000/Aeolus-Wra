@@ -1,3 +1,4 @@
+import { useChartColors } from "../../app/chartReading";
 export { BaseResultView, DataTable } from "./BaseResultView";
 import { InteractiveResultView } from "./InteractiveResultView";
 import { useLayoutEffect, useRef, type ComponentProps } from "react";
@@ -9,6 +10,7 @@ import "./galleryActions.css";
 export function ResultView(
   props: ComponentProps<typeof InteractiveResultView>,
 ) {
+  const colors = useChartColors();
   const ref = useRef<HTMLDivElement>(null);
   const { run, outputId, output } = props;
   useLayoutEffect(() => {
@@ -117,15 +119,20 @@ export function ResultView(
       ) {
         const html = reportSnapshot(root, output.title);
         if (html.includes("<svg"))
-          rememberPreview(run, outputId, {
-            run_id: active.dataset.activeRun || run.id,
-            output_id: outputId,
-            title: output.title,
-            html,
-          });
+          rememberPreview(
+            run,
+            outputId,
+            {
+              run_id: active.dataset.activeRun || run.id,
+              output_id: outputId,
+              title: output.title,
+              html,
+            },
+            colors,
+          );
       }
     };
-  }, [run, outputId, output.title, output.status, props.exportMode]);
+  }, [run, outputId, output.title, output.status, props.exportMode, colors]);
   return (
     <div ref={ref} className="ww-gallery-chart">
       <InteractiveResultView {...props} />

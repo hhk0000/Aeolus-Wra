@@ -183,7 +183,7 @@
     .ww-density-controls,
     .ww-axis-minimum
   )
-  label
+  label:not(.ww-concurrent-mode)
   > :is(select, input[type="number"]) {
   padding: 0 8px 0 4px;
   height: 30px;
@@ -393,7 +393,7 @@
 }
 .ww-results
   .ww-chart-stage
-  label
+  label:not(.ww-concurrent-mode)
   > :is(select, input[type="number"]):is(:focus, :focus-visible) {
   outline: none;
   box-shadow: none;

@@ -3,6 +3,8 @@ import {
   DATA,
   ENERGY,
   WIND,
+  aggregateQuarterRoseRows,
+  assessmentChartGroups,
   shiftAnniversaryDate,
   sourceExclusiveEndDate,
   tabs,
@@ -89,5 +91,33 @@ describe("mesoscale assessment navigation and custom period helpers", () => {
     );
     expect(over20.valid).toBe(false);
     expect(over20.suggestedEnd).toBe("2020-01-01");
+  });
+
+  it("merges mesoscale chart directory into five aligned groups and aggregates quarterly roses", () => {
+    expect(assessmentChartGroups.map((g) => g.title)).toEqual([
+      "风速和风能变化",
+      "风速与风能频率",
+      "威布尔分布",
+      "风向与风能频率",
+      "五十年极大风速",
+    ]);
+
+    const monthly = [
+      [
+        { label: "N", degrees: 0, frequency: 10 },
+        { label: "S", degrees: 180, frequency: 20 },
+      ],
+      [
+        { label: "N", degrees: 0, frequency: 20 },
+        { label: "S", degrees: 180, frequency: 40 },
+      ],
+      [], // missing 3rd month should be skipped without diluting
+    ];
+    const q1 = aggregateQuarterRoseRows(monthly, 0, "frequency");
+    expect(q1).toEqual([
+      { label: "N", degrees: 0, frequency: 15 },
+      { label: "S", degrees: 180, frequency: 30 },
+    ]);
+    expect(aggregateQuarterRoseRows(monthly, 1, "frequency")).toEqual([]);
   });
 });

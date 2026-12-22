@@ -5414,6 +5414,374 @@
 .ww-assessment-config .ww-step-dot-ready {
   background: #d97706;
 }
+.ww-param-readonly {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  box-sizing: border-box;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  padding: 0 10px;
+  background: var(--ui-paper);
+  font-size: 12px;
+  color: var(--ui-muted);
+  white-space: nowrap;
+}
+.ww-param-readonly .ww-param-name {
+  line-height: 1;
+  border-right: 1px solid var(--ui-line);
+  padding-right: 6px;
+}
+.ww-param-readonly strong {
+  color: var(--ui-ink);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Mesoscale Landscape Layout: KPI strip + constrained chart + compact horizontal matrix table */
+.ww-assessment-landscape {
+  max-width: 980px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ww-assessment-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+.ww-assessment-kpi {
+  background: var(--ui-paper);
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.ww-assessment-kpi span {
+  font-size: 11px;
+  color: var(--ui-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ww-assessment-kpi strong {
+  font-size: 17px;
+  font-weight: 650;
+  color: var(--ui-ink);
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  white-space: nowrap;
+}
+.ww-assessment-kpi.is-accent strong {
+  color: #1d4ed8;
+}
+.ww-assessment-kpi strong small {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--ui-muted);
+}
+.ww-assessment-landscape-plot {
+  margin: 0;
+  padding: 14px 18px;
+}
+.ww-assessment-landscape-plot .ww-interactive-plot,
+.ww-assessment-landscape-plot .ww-plot-figure {
+  max-width: 780px;
+  margin-inline: auto;
+}
+.ww-assessment-matrix-card {
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-paper);
+  overflow: hidden;
+}
+.ww-side-table-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-paper);
+}
+.ww-side-table-head strong {
+  font-size: 13px;
+  color: var(--ui-ink);
+}
+.ww-side-table-head span {
+  font-size: 11px;
+  color: var(--ui-muted);
+}
+.ww-matrix-scroll {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-line-strong) transparent;
+}
+.ww-matrix-table {
+  width: 100%;
+  min-width: 0 !important;
+  table-layout: auto;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+}
+.ww-matrix-table caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.ww-matrix-table thead th {
+  padding: 7px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: center;
+  background: var(--ui-soft);
+  color: var(--ui-muted);
+  border-bottom: 1px solid var(--ui-line);
+  white-space: nowrap;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.ww-matrix-table tbody th,
+.ww-matrix-table tbody td {
+  padding: 7.5px 8px;
+  text-align: center;
+  border-bottom: 1px solid var(--ui-line);
+  white-space: nowrap;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.ww-matrix-table tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+.ww-matrix-table .ww-matrix-sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  text-align: left;
+  padding: 7.5px 12px;
+  min-width: 132px;
+  background: var(--ui-soft);
+  color: var(--ui-ink);
+  font-weight: 600;
+  border-right: 1px solid var(--ui-line);
+}
+.ww-matrix-table tbody th.ww-matrix-sticky-col {
+  background: var(--ui-paper);
+  font-weight: 500;
+}
+.ww-matrix-table .ww-matrix-interactive {
+  cursor: pointer;
+}
+.ww-matrix-table .ww-col-linked {
+  background: color-mix(in srgb, #2563eb 10%, var(--ui-paper)) !important;
+  color: #1d4ed8 !important;
+  font-weight: 600;
+}
+.ww-matrix-table .ww-col-pinned {
+  background: color-mix(in srgb, #2563eb 14%, var(--ui-paper)) !important;
+  color: #1d4ed8 !important;
+  font-weight: 700;
+}
+.ww-matrix-table .ww-matrix-total {
+  background: color-mix(in srgb, var(--ui-ink) 4%, var(--ui-paper)) !important;
+  color: var(--ui-ink) !important;
+  font-weight: 700;
+  border-left: 1.5px solid var(--ui-line-strong);
+}
+@media (max-width: 720px) {
+  .ww-assessment-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Mesoscale Option A: Compact & Scannable Energy Sensitivity Table */
+.ww-assessment-config #assessment-panel:has(.ww-sensitivity-section) {
+  max-width: 920px;
+}
+.ww-sensitivity-section {
+  max-width: 880px;
+}
+.ww-sensitivity-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.ww-sensitivity-head h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.ww-sensitivity-head .ww-inline-note {
+  margin: 3px 0 0;
+  font-size: 12px;
+}
+.ww-sensitivity-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 2px 0 4px;
+}
+.ww-sens-kpi {
+  background: var(--ui-soft);
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ww-sens-kpi span {
+  font-size: 11px;
+  color: var(--ui-muted);
+}
+.ww-sens-kpi strong {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ui-ink);
+  font-variant-numeric: tabular-nums;
+}
+.ww-sens-kpi.is-primary strong {
+  color: #1d4ed8;
+}
+.ww-sens-kpi.is-range strong {
+  color: #b45309;
+  font-size: 16px;
+}
+.ww-sensitivity-table-wrap {
+  padding: 0;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  overflow-x: auto;
+  background: var(--ui-paper);
+}
+.ww-sensitivity-table {
+  min-width: 680px;
+  border: 0;
+  font-size: 12.5px;
+}
+.ww-sensitivity-table thead th {
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--ui-line);
+}
+.ww-sensitivity-table thead tr:nth-child(2) th {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ui-muted);
+}
+.ww-sensitivity-table tbody :is(th, td) {
+  padding: 5.5px 10px;
+  text-align: right;
+}
+.ww-sensitivity-table tbody th[scope="row"] {
+  text-align: left;
+  background: var(--ui-paper);
+  font-weight: 500;
+  min-width: 175px;
+}
+.ww-sensitivity-table .ww-sens-col-avg {
+  background: color-mix(in srgb, #2563eb 3%, var(--ui-paper));
+}
+.ww-sensitivity-table .ww-sens-col-max {
+  background: color-mix(in srgb, #ea580c 3%, var(--ui-paper));
+}
+.ww-sensitivity-table .ww-sens-col-min {
+  background: color-mix(in srgb, #10b981 3%, var(--ui-paper));
+}
+.ww-sensitivity-table thead th.ww-sens-col-avg {
+  color: #1d4ed8;
+}
+.ww-sensitivity-table thead th.ww-sens-col-max {
+  color: #c2410c;
+}
+.ww-sensitivity-table thead th.ww-sens-col-min {
+  color: #047857;
+}
+.ww-sens-factor {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ww-loss-track {
+  display: block;
+  width: 110px;
+  height: 3.5px;
+  border-radius: 999px;
+  background: var(--ui-line);
+  overflow: hidden;
+}
+.ww-loss-track i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #3b82f6;
+}
+.ww-sens-input {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  width: 74px;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: 6px;
+  background: var(--ui-paper);
+  padding: 0 6px 0 4px;
+  box-sizing: border-box;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+.ww-sens-input:focus-within {
+  border-color: color-mix(in srgb, var(--ui-focus) 45%, var(--ui-line-strong));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-focus) 10%, transparent);
+}
+.ww-sensitivity-table .ww-sens-input input[type="number"] {
+  width: 100%;
+  height: 26px;
+  border: 0;
+  padding: 0 3px 0 0;
+  margin: 0;
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: right;
+  outline: none;
+  box-shadow: none;
+}
+.ww-sens-input > span {
+  font-size: 11px;
+  color: var(--ui-muted);
+  user-select: none;
+}
+.ww-sensitivity-table tfoot tr.ww-reduction-total :is(th, td) {
+  padding: 8px 10px;
+  font-size: 13px;
+}
+@media (max-width: 720px) {
+  .ww-sensitivity-kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .ww-assessment-config .ww-assessment-tree-children {
   position: relative;
   padding-left: 10px;

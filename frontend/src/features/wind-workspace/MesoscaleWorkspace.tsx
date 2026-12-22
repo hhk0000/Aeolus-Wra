@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
+  assessmentChartGroups,
   tabs,
-  titles,
   windSubTabs,
   DATA,
   WIND,
@@ -86,7 +86,7 @@ export default function MesoscaleWorkspace({
       ? "warn"
       : "done";
   const [windExpanded, setWindExpanded] = useState(true);
-  const [chosen, setChosen] = useState(titles[0]);
+  const [chosen, setChosen] = useState<string>(assessmentChartGroups[0].id);
   const [hoveredPoint, setHoveredPoint] = useState<{
     key: string;
     index: number | null;

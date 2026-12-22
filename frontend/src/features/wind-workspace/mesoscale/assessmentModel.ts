@@ -326,6 +326,46 @@ export const shortTitles = Object.fromEntries(
   ]),
 );
 
+export type AssessmentChartGroupId =
+  "wind-change" | "frequency" | "weibull" | "rose" | "extreme";
+
+export const assessmentChartGroups: readonly {
+  id: AssessmentChartGroupId;
+  title: string;
+}[] = [
+  { id: "wind-change", title: "风速和风能变化" },
+  { id: "frequency", title: "风速与风能频率" },
+  { id: "weibull", title: "威布尔分布" },
+  { id: "rose", title: "风向与风能频率" },
+  { id: "extreme", title: "五十年极大风速" },
+];
+
+export function aggregateQuarterRoseRows(
+  monthly: Record<string, unknown>[][] | undefined,
+  quarterIndex: number,
+  field: "frequency" | "energy_frequency",
+): Record<string, unknown>[] {
+  if (!monthly || quarterIndex < 0 || quarterIndex > 3) return [];
+  const slice = monthly
+    .slice(quarterIndex * 3, quarterIndex * 3 + 3)
+    .filter((rows) => rows.length > 0);
+  if (!slice.length) return [];
+  const sectors = slice[0].length;
+  return Array.from({ length: sectors }, (_, sectorIdx) => {
+    const template = slice[0][sectorIdx];
+    const values = slice
+      .map((monthRows) => Number(monthRows[sectorIdx]?.[field]))
+      .filter((v) => Number.isFinite(v));
+    const avg = values.length
+      ? values.reduce((sum, v) => sum + v, 0) / values.length
+      : 0;
+    return {
+      ...template,
+      [field]: Number(avg.toFixed(4)),
+    };
+  });
+}
+
 export const initial: Assessment = {
   density: "",
   windShear: "",

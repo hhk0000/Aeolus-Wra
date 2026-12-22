@@ -31,7 +31,6 @@ export function useReferenceWindow(source?: Run, dataset?: Dataset) {
   useEffect(() => {
     if (!source || run || !means.length) return;
     const controller = new AbortController();
-    setFailure(undefined);
     api<Run>(
       "/long-term",
       { ...source.config, windows: [years], direction_period: "baseline" },
@@ -62,8 +61,9 @@ export function useReferenceWindow(source?: Run, dataset?: Dataset) {
     years,
     label,
     options: [...available].sort((a, b) => b - a),
-    error: failure?.key === key ? failure.message : undefined,
+    error: !run && failure?.key === key ? failure.message : undefined,
     select: (value: number) => {
+      if (value !== years) setFailure(undefined);
       if (source) setChoices((prev) => ({ ...prev, [source.id]: value }));
     },
   };

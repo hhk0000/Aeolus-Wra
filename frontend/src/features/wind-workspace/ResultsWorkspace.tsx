@@ -205,7 +205,7 @@ function GalleryOverview({
       unit: " W/m²",
     },
     {
-      label: "计算空气密度",
+      label: "空气密度（工程计算值）",
       value: run?.outputs.density?.summary?.density,
       digits: 3,
       unit: " kg/m³",
@@ -322,7 +322,7 @@ function GalleryOverview({
       note:
         densityMean === undefined
           ? undefined
-          : `月均密度平均值 ${densityMean.toFixed(3)} kg/m³`,
+          : `各月均值的算术平均 ${densityMean.toFixed(3)} kg/m³`,
       plot: densityMean !== undefined && (
         <CartesianPlot
           rows={densityRows}
@@ -369,12 +369,12 @@ function GalleryOverview({
     },
     {
       id: "weibull",
-      title: `威布尔风速分布${height}`,
+      title: `Weibull 风速分布${height}`,
       note:
         weibullFit &&
         typeof weibullFit.c === "number" &&
         typeof weibullFit.k === "number"
-          ? `A = ${weibullFit.c.toFixed(3)} m/s · k = ${weibullFit.k.toFixed(3)} · ${methodLabel}`
+          ? `k = ${weibullFit.k.toFixed(4)} · A = ${weibullFit.c.toFixed(4)} m/s · ${methodLabel}`
           : undefined,
       plot: weibullRows.some((row) =>
         Number.isFinite(row.fitted_frequency),
@@ -390,6 +390,19 @@ function GalleryOverview({
           title={`同期风速 ${String(roseLayer.height)} m · 风向 ${String(roseLayer.direction_height ?? "—")} m`}
         />
       ),
+    },
+    {
+      id: "annual-rose",
+      title: "全年风能玫瑰",
+      plot: roseLayer &&
+        rosePreview.some((row) => Number.isFinite(row.energy_frequency)) && (
+          <RoseChart
+            energy
+            rows={rosePreview}
+            rose={roseStyle}
+            title={`同期风速 ${String(roseLayer.height)} m · 风向 ${String(roseLayer.direction_height ?? "—")} m`}
+          />
+        ),
     },
   ].filter(({ plot }) => Boolean(plot));
   return (
@@ -419,7 +432,7 @@ function GalleryOverview({
       {previews.length > 0 && (
         <div className="ww-overview-previews">
           {previews.map(({ id, title, plot, note }) => (
-            <section key={id}>
+            <section key={title}>
               <div className="ww-overview-card-heading">
                 <h3>{title}</h3>
                 {note && (
@@ -437,11 +450,10 @@ function GalleryOverview({
               <div className="ww-overview-plot">{plot}</div>
               <button
                 type="button"
-                className="ww-text-button"
+                className="ww-preview-open"
+                aria-label={`查看${title}`}
                 onClick={() => onSelect(id)}
-              >
-                查看完整图表 →
-              </button>
+              />
             </section>
           ))}
         </div>
@@ -598,11 +610,14 @@ export function ResultsWorkspace({
     const panel = stage.current;
     const bar = filterBar.current;
     if (!panel || !bar) return;
-    const navigationBottom = bar.getBoundingClientRect().bottom;
-    if (panel.getBoundingClientRect().top < navigationBottom)
-      window.scrollBy({
-        top: panel.getBoundingClientRect().top - navigationBottom - 12,
-      });
+    requestAnimationFrame(() => {
+      if (!panel.isConnected) return;
+      const navigationBottom = bar.getBoundingClientRect().bottom;
+      if (panel.getBoundingClientRect().top < navigationBottom)
+        window.scrollBy({
+          top: panel.getBoundingClientRect().top - navigationBottom - 12,
+        });
+    });
   }
   const changes = filtered.filter((item) =>
     ["monthly", "hourly", "monthly-hourly"].includes(item.id),
@@ -735,12 +750,46 @@ export function ResultsWorkspace({
     }
     taskDialog.current?.close();
   }
+  const taskActions = (
+    <div className="ww-concurrent-task-actions">
+      <button
+        type="button"
+        title="编辑标题"
+        aria-label="编辑标题"
+        onClick={() => editTask("rename")}
+      >
+        ✎
+      </button>
+      <button
+        type="button"
+        title="删除任务"
+        aria-label="删除任务"
+        onClick={() => editTask("delete")}
+      >
+        ×
+      </button>
+    </div>
+  );
+  const changeTabs = showChanges && (
+    <div className="ww-change-tabs" role="group" aria-label="风速和风功率变化">
+      {changes.map((c) => (
+        <button
+          key={c.id}
+          type="button"
+          aria-pressed={active.id === c.id}
+          onClick={() => setActiveId(c.id)}
+        >
+          {changeLabel(c.id)}
+        </button>
+      ))}
+    </div>
+  );
   const groupCount =
     filter === "concurrent"
       ? concurrentJobs.length
       : filter === "correlation"
         ? heightChoices.size
-        : filtered.length;
+        : directory.length;
   return (
     <div className="ww-results ww-page-enter" ref={gallery} style={styles}>
       <div className="ww-gallery-filter" ref={filterBar}>
@@ -794,19 +843,23 @@ export function ResultsWorkspace({
           <button
             type="button"
             className="ww-button ww-configure-jump"
+            title="调整分析配置"
             onClick={() =>
               onConfigure(
-                active?.id === "feasibility-extreme" && (filter === "all" || filter === "result") ? "extreme" : filter === "correlation"
-                  ? "correlation"
-                  : filter === "concurrent"
-                    ? "concurrent"
-                    : filter === "reference" || active?.kind === "reference"
-                      ? "long-term"
-                      : "period",
+                active?.id === "feasibility-extreme" &&
+                  (filter === "all" || filter === "result")
+                  ? "extreme"
+                  : filter === "correlation"
+                    ? "correlation"
+                    : filter === "concurrent"
+                      ? "concurrent"
+                      : filter === "reference" || active?.kind === "reference"
+                        ? "long-term"
+                        : "period",
               )
             }
           >
-            调整分析配置 →
+            分析配置 →
           </button>
         </div>
       </div>
@@ -838,7 +891,8 @@ export function ResultsWorkspace({
                       {choices.length > 1 ? ` · 运行 ${i + 1}` : ""}
                     </strong>
                     <small>
-                      {choice.job.start.slice(0, 7)} 至 {choice.job.end.slice(0, 7)} ·{" "}
+                      {choice.job.start.slice(0, 7)} 至{" "}
+                      {choice.job.end.slice(0, 7)} ·{" "}
                       {choice.job.sectors === 1
                         ? "全风向"
                         : `${choice.job.sectors} 扇区`}
@@ -850,23 +904,54 @@ export function ResultsWorkspace({
             <details className="ww-correlation-history">
               <summary>当前运行详情</summary>
               <p>{job.title}</p>
-              {pairRun?.created_at && <p>计算时间 {new Date(pairRun.created_at).toLocaleString()}</p>}
-              <p>{job.start.replace("T"," ")} 至 {job.end.replace("T"," ")}（终点不含）</p>
-              {job.sectors > 1 && <p>风向 {direction ? `${direction.height} m · ${direction.name}` : job.directionHeight ? `${job.directionHeight} m` : "见运行记录"}</p>}
+              {pairRun?.created_at && (
+                <p>计算时间 {new Date(pairRun.created_at).toLocaleString()}</p>
+              )}
+              <p>
+                {job.start.replace("T", " ")} 至 {job.end.replace("T", " ")}
+                （终点不含）
+              </p>
+              {job.sectors > 1 && (
+                <p>
+                  风向{" "}
+                  {direction
+                    ? `${direction.height} m · ${direction.name}`
+                    : job.directionHeight
+                      ? `${job.directionHeight} m`
+                      : "见运行记录"}
+                </p>
+              )}
               <p>{job.sourceLabels.join(" ↔ ")}</p>
             </details>
-            <div className="ww-concurrent-task-actions">
-              <button type="button" onClick={() => editTask("rename")}>
-                编辑标题
-              </button>
-              <button type="button" onClick={() => editTask("delete")}>
-                删除任务
-              </button>
-            </div>
+            {taskActions}
           </nav>
         )}
         {filter !== "correlation" && (
-          <nav className="ww-chart-list" aria-label="图表目录">
+          <nav
+            className="ww-chart-list"
+            aria-label="图表目录"
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+              const items = Array.from(
+                event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                  ":scope > button",
+                ),
+              );
+              const index = items.indexOf(event.target as HTMLButtonElement);
+              if (index < 0) return;
+              event.preventDefault();
+              const next =
+                items[
+                  (index +
+                    (event.key === "ArrowDown" ? 1 : -1) +
+                    items.length) %
+                    items.length
+                ];
+              next.focus({ preventScroll: true });
+              next.click();
+              next.scrollIntoView({ block: "nearest" });
+            }}
+          >
             {filter === "all" && (
               <button
                 type="button"
@@ -912,6 +997,11 @@ export function ResultsWorkspace({
                   <button
                     type="button"
                     key={item.id}
+                    title={
+                      item === changes[0]
+                        ? changes.map((c) => changeLabel(c.id)).join(" · ")
+                        : item.form
+                    }
                     className={directoryId === item.id ? "active" : ""}
                     aria-current={directoryId === item.id ? "true" : undefined}
                     onClick={() => {
@@ -924,27 +1014,13 @@ export function ResultsWorkspace({
                       <strong>
                         {item === changes[0] ? "风速和风功率变化" : item.title}
                       </strong>
-                      <small>
-                        {item === changes[0]
-                          ? changes.map((c) => changeLabel(c.id)).join(" · ")
-                          : item.form}
-                      </small>
                     </span>
                     <span className="ww-chevron" aria-hidden="true">
                       ›
                     </span>
                   </button>
                 ))}
-            {filter === "concurrent" && concurrentJob && (
-              <div className="ww-concurrent-task-actions">
-                <button type="button" onClick={() => editTask("rename")}>
-                  编辑标题
-                </button>
-                <button type="button" onClick={() => editTask("delete")}>
-                  删除任务
-                </button>
-              </div>
-            )}
+            {filter === "concurrent" && concurrentJob && taskActions}
           </nav>
         )}
         <ChartTextScale.Provider value={reading.axis / 100}>
@@ -1044,24 +1120,7 @@ export function ResultsWorkspace({
                     </div>
                   )}
                 </div>
-                {showChanges && (
-                  <div
-                    className="ww-change-tabs"
-                    role="group"
-                    aria-label="风速和风功率变化"
-                  >
-                    {changes.map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        aria-pressed={active.id === c.id}
-                        onClick={() => setActiveId(c.id)}
-                      >
-                        {changeLabel(c.id)}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                {(!output || !run) && changeTabs}
                 {run?.warnings?.map((warning, i) => (
                   <p key={i} className="ww-callout">
                     {warning}
@@ -1075,7 +1134,11 @@ export function ResultsWorkspace({
                   )
                 ) : active.id === "feasibility-extreme" ? (
                   <ExtremeTable
-                    record={state.feasibilityByTower?.[tower.id]?.runId === run?.id ? state.feasibilityByTower?.[tower.id] : undefined}
+                    record={
+                      state.feasibilityByTower?.[tower.id]?.runId === run?.id
+                        ? state.feasibilityByTower?.[tower.id]
+                        : undefined
+                    }
                     configure={() => onConfigure("extreme")}
                   />
                 ) : run &&
@@ -1093,6 +1156,7 @@ export function ResultsWorkspace({
                     key={`${run.id}-${active.id}-${filter === "qc" ? "qc" : ""}`}
                     output={output}
                     outputId={active.id}
+                    changeTabs={changeTabs}
                     run={run}
                     towerName={tower.name}
                     qcCompletenessOnly={filter === "qc"}

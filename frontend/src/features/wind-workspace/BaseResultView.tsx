@@ -203,6 +203,8 @@ export function DataTable({
                             </span>
                           </span>
                         </span>
+                      ) : key === "alpha" && numeric(row[key]) ? (
+                        row[key].toFixed(4)
                       ) : (
                         display(row[key])
                       )}
@@ -855,7 +857,13 @@ export function CartesianPlot({
   );
 }
 
-export function ScatterPlot({ row, compact }: { row: Record<string, unknown>; compact?: boolean }) {
+export function ScatterPlot({
+  row,
+  compact,
+}: {
+  row: Record<string, unknown>;
+  compact?: boolean;
+}) {
   const textSize = useChartTextSize();
   const points = (row.points ?? []) as number[][];
   if (!points.length)
@@ -868,9 +876,11 @@ export function ScatterPlot({ row, compact }: { row: Record<string, unknown>; co
     h = 430,
     L = 70,
     R = 610,
-    T = compact ? Math.max(60, textSize(50) + 8) : Math.max(78, textSize(68) + 8),
+    T = compact
+      ? Math.max(60, textSize(50) + 8)
+      : Math.max(78, textSize(68) + 8),
     B = 366;
-  const max = points.reduce((m,[a,b]) => Math.max(m,a,b),1) * 1.08;
+  const max = points.reduce((m, [a, b]) => Math.max(m, a, b), 1) * 1.08;
   const x = (v: number) => L + (v / max) * (R - L);
   const y = (v: number) => B - (v / max) * (B - T);
   return (
@@ -970,9 +980,11 @@ export function ScatterPlot({ row, compact }: { row: Record<string, unknown>; co
           >
             <tspan>r = {display(row.r)}</tspan>
             <tspan dx="20">R² = {display(row.r_squared)}</tspan>
-            {!compact && <tspan x={L} dy={textSize(19)}>
-              p = {display(row.p_value)}
-            </tspan>}
+            {!compact && (
+              <tspan x={L} dy={textSize(19)}>
+                p = {display(row.p_value)}
+              </tspan>
+            )}
             <tspan dx="20">n = {display(row.count)}</tspan>
           </text>
         </>
@@ -1028,6 +1040,19 @@ export function WindProfilePlot({
       fontSize={textSize(13)}
     >
       <rect width="900" height="350" fill="white" />
+      <circle cx="330" cy="15" r="5" fill={EXCEL.series[0]} />
+      <text x="342" y="20" fill={EXCEL.text}>
+        实测均值
+      </text>
+      <path
+        d="M450 15h32"
+        stroke={EXCEL.series[1]}
+        strokeDasharray="5 3"
+        strokeWidth="2"
+      />
+      <text x="490" y="20" fill={EXCEL.text}>
+        幂律拟合
+      </text>
       <rect
         x="65"
         y="30"
@@ -1096,7 +1121,7 @@ export function WindProfilePlot({
         textAnchor="middle"
         fill={EXCEL.text}
       >
-        风速 m/s · 实测同期均值（绿点） / 幂律拟合（虚线）
+        风速 (m/s)
       </text>
     </svg>
   );
@@ -1112,7 +1137,9 @@ function ShearPlots({
   return (
     <>
       <h3>
-        综合风廓线 · α={display(summary?.alpha)} · 对数拟合R²=
+        综合风廓线 · α=
+        {typeof summary?.alpha === "number" ? summary.alpha.toFixed(4) : "—"} ·
+        对数拟合R²=
         {display(summary?.r_squared)}
       </h3>
       <WindProfilePlot summary={summary} />
@@ -1134,12 +1161,14 @@ function ShearPlots({
 }
 
 export function BaseResultView({
+  changeTabs,
   run,
   output,
   outputId,
   exportMode = false,
   roseStyle = "line",
 }: {
+  changeTabs?: React.ReactNode;
   run: Run;
   output: RunOutput;
   outputId: string;
@@ -1310,24 +1339,32 @@ export function BaseResultView({
   );
   return (
     <div className="ww-result-view" key={outputId}>
-      <div className="ww-result-toolbar">
+      <div className={changeTabs ? "ww-chart-controls" : "ww-result-toolbar"}>
+        {changeTabs}
         <div className="ww-result-filters">
           {channels.length > 1 && (
             <label>
-              通道
+              <span className="ww-param-name">
+                {changeTabs ? "风速高度" : "通道"}
+              </span>
               <select
                 value={channel}
                 onChange={(e) => setSelectedChannel(e.target.value)}
               >
                 {channels.map((c) => (
-                  <option key={c}>{c}</option>
+                  <option key={c} value={c}>
+                    {changeTabs &&
+                    rows.find((r) => r.channel === c)?.height != null
+                      ? String(rows.find((r) => r.channel === c)?.height) + " m"
+                      : c}
+                  </option>
                 ))}
               </select>
             </label>
           )}
           {months.length > 0 && (
             <label>
-              月份
+              <span className="ww-param-name">月份</span>
               <select
                 value={monthFilter}
                 onChange={(e) => setMonth(e.target.value)}
@@ -1340,7 +1377,7 @@ export function BaseResultView({
           )}
           {windows.length > 0 && (
             <label>
-              窗口 年
+              <span className="ww-param-name">窗口 年</span>
               <select
                 value={windowFilter}
                 onChange={(e) => setWindowValue(e.target.value)}
@@ -1353,7 +1390,7 @@ export function BaseResultView({
           )}
           {isRose && outputId === "reference-rose" && (
             <label>
-              风向图类型
+              <span className="ww-param-name">风向图类型</span>
               <select
                 value={roseKind}
                 onChange={(e) => setRoseKind(e.target.value as "wd" | "wpd")}
@@ -1588,9 +1625,11 @@ export function BaseResultView({
           )}
           {isAnnual && (
             <div className="ww-month-controls">
-              <span>
-                以所选 {activeWindow} 年中尺度均值为基准。偏差超过 +2%
-                为大风年，低于 −2% 为小风年，其余为平风年。资料不足时显示“—”。
+              <span
+                tabIndex={0}
+                title="偏差超过 +2% 为大风年，低于 −2% 为小风年，其余为平风年。资料不足时显示“—”。"
+              >
+                基准 · {activeWindow} 年中尺度均值 ⓘ
               </span>
             </div>
           )}
@@ -1599,7 +1638,7 @@ export function BaseResultView({
               {!exportMode && (
                 <div className="ww-month-controls" aria-label="日内统计范围">
                   <label>
-                    表格月份{" "}
+                    <span className="ww-param-name">表格月份</span>
                     <select
                       value={monthScope}
                       onChange={(event) => {

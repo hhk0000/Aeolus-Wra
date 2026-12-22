@@ -149,6 +149,9 @@ export function RoseChart({
           aria-label={title}
           fontFamily={EXCEL.font}
           fontWeight="700"
+          paintOrder="stroke"
+          stroke="white"
+          strokeWidth={miniature ? 2 : 4}
           fontSize={percentageSize}
           className="ww-rose-sector"
           onPointerMove={handlePointerMove}
@@ -169,10 +172,14 @@ export function RoseChart({
               {(!miniature || value === max) && (
                 <text
                   textAnchor={comparison ? "middle" : "start"}
-                  x={comparison ? point(-18, (value / max) * maxR)[0] : cx + 6}
+                  x={
+                    comparison
+                      ? point(-11.25, (value / max) * (maxR - 10))[0]
+                      : cx + 6
+                  }
                   y={
                     comparison
-                      ? point(-18, (value / max) * maxR)[1] + 5
+                      ? point(-11.25, (value / max) * (maxR - 10))[1] + 5
                       : cy - (value / max) * maxR + (overlay ? 10 : 4)
                   }
                   fontSize={percentageSize}

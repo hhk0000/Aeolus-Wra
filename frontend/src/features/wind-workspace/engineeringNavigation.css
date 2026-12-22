@@ -44,12 +44,6 @@
   font-weight: 650;
   box-shadow: inset 3px 0 var(--ui-sage);
 }
-.eng-navigation small {
-  color: var(--ui-muted);
-  font-size: 11px;
-  white-space: nowrap;
-  font-weight: 400;
-}
 .eng-main {
   scroll-margin-top: 18px;
 }

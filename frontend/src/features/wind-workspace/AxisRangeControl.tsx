@@ -20,7 +20,7 @@ export function AxisRange({
   return (
     <div className="ww-axis-minimum">
       <label>
-        纵轴范围
+        <span className="ww-param-name">纵轴范围</span>
         <select
           aria-label="纵轴范围"
           value={setting.mode}
@@ -41,7 +41,7 @@ export function AxisRange({
           const label = bound === "lower" ? "下限" : "上限";
           return (
             <label key={bound}>
-              {label}
+              <span className="ww-param-name">{label}</span>
               <input
                 aria-label={`纵轴${label}数值（${unit}）`}
                 type="number"

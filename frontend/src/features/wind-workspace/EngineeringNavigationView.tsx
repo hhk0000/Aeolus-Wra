@@ -1,6 +1,7 @@
 import {
   engineeringNavigation,
   engineeringStatus,
+  engineeringLevel,
 } from "./engineeringNavigation";
 import type { WorkspaceState, WorkspaceTab } from "./model";
 import "./engineeringNavigation.css";
@@ -25,16 +26,23 @@ export default function EngineeringNavigation({
   }
   function item(id: WorkspaceTab, title: string) {
     const active = current.id === id;
-    const note = label(id);
+    const note = label(id) ?? "可选";
     return (
       <button
         key={id}
+        title={note}
+        aria-label={title + " · " + note}
         type="button"
         aria-current={active ? "step" : undefined}
         onClick={() => go(id)}
       >
         <span>{title}</span>
-        {note && <small>{note}</small>}
+        <span
+          role="img"
+          title={note}
+          aria-label={note}
+          className={`ww-step-dot ww-step-dot-${engineeringLevel(note)}`}
+        />
       </button>
     );
   }

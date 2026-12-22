@@ -175,7 +175,10 @@ export interface WorkspaceState {
     sectors: number;
     calmThreshold: string;
   };
-  feasibilityByTower?: Record<string, import("./FeasibilityExtreme").ExtremeRecord>;
+  feasibilityByTower?: Record<
+    string,
+    import("./FeasibilityExtreme").ExtremeRecord
+  >;
   analysisRuns: Record<string, Run>;
   longTermRuns: Record<string, Run>;
   toolRuns: Run[];
@@ -207,20 +210,20 @@ export const OUTPUTS = [
     form: "曲线 + 表格",
   },
   {
+    id: "turbulence-hourly",
+    title: "逐小时最大湍流",
+    description: "每小时内 10 分钟湍流强度的最大值，仅供核查",
+    kind: "qc",
+    required: ["qc"],
+    form: "核查明细",
+  },
+  {
     id: "shear",
     title: "风切变与风廓线",
     description: "高度对切变矩阵、风廓线与拟合图",
     kind: "qc",
     required: ["qc"],
     form: "拟合图 + 表格",
-  },
-  {
-    id: "turbulence-hourly",
-    title: "逐小时十分钟最大湍流",
-    description: "小时内最大十分钟TI作为该小时代表值，并列有效样本数",
-    kind: "qc",
-    required: ["qc"],
-    form: "逐小时统计表",
   },
   {
     id: "monthly",

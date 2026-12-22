@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { readingDefault } from "../../app/chartReading";
 import { CorrelationBoard } from "./CorrelationBoard";
 import { useEffect, useState } from "react";
@@ -292,549 +293,574 @@ export function Plot({
   return (
     <figure className="ww-interactive-plot">
       <div className="ww-plot-scroll">
-        <svg
-          viewBox={`0 0 ${w} ${h}`}
-          role="img"
-          aria-label={title}
-          fontFamily={EXCEL.font}
-          fontWeight="400"
-          fontSize={textSize(13)}
+        <div
           style={{
+            position: "relative",
             width: `calc(${Math.max(1, Number(zoom) || 1) * 100}% * var(--ww-plot-scale, 1))`,
-            background: "white",
           }}
         >
-          <text
-            data-hover-overlay="true"
-            x={(L + R) / 2}
-            y={dualAxis ? axisSize + 2 : 20}
-            textAnchor="middle"
-            fontSize={textSize(12)}
-            fontWeight="600"
-            fill={EXCEL.text}
+          <svg
+            viewBox={`0 0 ${w} ${h}`}
+            role="img"
+            aria-label={title}
+            fontFamily={EXCEL.font}
+            fontWeight="400"
+            fontSize={textSize(13)}
+            style={{
+              width: "100%",
+              display: "block",
+              background: "white",
+            }}
           >
-            {hover}
-          </text>
-          {fit && typeof fit.k === "number" && typeof fit.c === "number" && (
-            <>
-              {fitMethod && (
-                <text
-                  x={R}
-                  y={textSize(12) + 5}
-                  textAnchor="end"
-                  fontSize={textSize(12)}
-                  fill="#52665b"
-                >
-                  {fitMethod}
-                </text>
-              )}
-              <text
-                x={R}
-                y={
-                  fitMethod
-                    ? textSize(12) + textSize(17) + 10
-                    : textSize(17) + 5
-                }
-                textAnchor="end"
-                fontSize={textSize(17)}
-                fill={EXCEL.text}
-              >
-                k = {fit.k.toFixed(4)} · A = {fit.c.toFixed(4)} m/s
-              </text>
-            </>
-          )}
-          {rose ? (
-            <>
-              {[0, 0.25, 0.5, 0.75, 1].map((t) => {
-                const r = base + t * maxR;
-                const tick = [
-                  cx + Math.sin(Math.PI / 4) * (r + 6),
-                  cy - Math.cos(Math.PI / 4) * (r + 6),
-                ];
-                return (
-                  <g key={t}>
-                    <circle
-                      cx={cx}
-                      cy={cy}
-                      r={r}
-                      fill="none"
-                      stroke="#dce5df"
-                      strokeDasharray="3 3"
-                    />
-                    <text
-                      x={tick[0]}
-                      y={tick[1]}
-                      fontSize={textSize(10)}
-                      fill="#52665b"
-                    >
-                      {(max * t).toFixed(1)}%
-                    </text>
-                  </g>
-                );
-              })}
-              {rows.map((r, i) => {
-                const a = Number(r.degrees),
-                  da = 180 / rows.length;
-                const r1 = base + (Number(r[roseKey]) / max) * maxR;
-                const p1 = point(a - da, r1),
-                  p2 = point(a + da, r1),
-                  p3 = point(a + da, base),
-                  p4 = point(a - da, base),
-                  label = point(a, base + maxR + 22);
-                return (
-                  <g
-                    key={i}
-                    onMouseEnter={() =>
-                      setHover(`${r.label}: ${Number(r[roseKey]).toFixed(2)}%`)
-                    }
-                  >
-                    <line
-                      x1={cx}
-                      y1={cy}
-                      x2={label[0]}
-                      y2={label[1]}
-                      stroke="#edf0ee"
-                    />
-                    {rose === "filled" && (
-                      <path
-                        d={`M${p1} A${r1},${r1} 0 0 1 ${p2} L${p3} A${base},${base} 0 0 0 ${p4} Z`}
-                        fill="#326f35"
-                      />
-                    )}
-                    <text
-                      x={label[0]}
-                      y={label[1]}
-                      textAnchor="middle"
-                      fontSize="11"
-                    >
-                      {a}°
-                    </text>
-                  </g>
-                );
-              })}
-              {rose === "line" && (
-                <polygon
-                  points={rows.map((r) => rp(r).join(",")).join(" ")}
-                  fill="none"
-                  stroke="#326f35"
-                  strokeWidth="2"
-                />
-              )}
-              <circle
-                cx={cx}
-                cy={cy}
-                r={base}
-                fill="#f6f7f6"
-                stroke="#a5b5aa"
-              />
-            </>
-          ) : (
-            <>
-              <rect
-                x={L}
-                y={T}
-                width={R - L}
-                height={B - T}
-                fill="none"
-                stroke="#404040"
-                strokeWidth="1.1"
-              />
-              {dualAxis &&
-                rows.map((_, i) => (
-                  <line
-                    key={`v-${i}`}
-                    x1={x(i)}
-                    x2={x(i)}
-                    y1={T}
-                    y2={B}
-                    stroke="#e5e7eb"
-                    strokeWidth="0.8"
-                  />
-                ))}
-              {dualAxis ? (
-                <WindAxisTicks
-                  left={L}
-                  right={R}
-                  maximum={(f) => domains.get(f)?.[1] ?? 0}
-                  y={y}
-                />
-              ) : frequencyAxis ? (
-                <FrequencyAxisTicks
-                  left={L}
-                  right={R}
-                  maximum={frequencyTop}
-                  y={(value) => y(value, fields[0])}
-                />
-              ) : (
-                [0, 1, 2, 3, 4].map((i) => (
-                  <g key={i}>
-                    <line
-                      x1={L}
-                      x2={R}
-                      y1={T + (i * (B - T)) / 4}
-                      y2={T + (i * (B - T)) / 4}
-                      stroke={EXCEL.grid}
-                      strokeWidth="1"
-                    />
-                    {(dualAxis ? fields.slice(0, 2) : fields.slice(0, 1)).map(
-                      (f, j) => {
-                        const [lo, hi] = domains.get(f) ?? [0, 1];
-                        return (
-                          <text
-                            key={f}
-                            x={j ? R + 6 : L - 6}
-                            y={T + (i * (B - T)) / 4}
-                            textAnchor={j ? "start" : "end"}
-                            fill={seriesColor(f, j)}
-                            fontSize={textSize(13)}
-                          >
-                            {(hi - (i * (hi - lo)) / 4).toFixed(
-                              density && hi - lo < 0.04 ? 3 : 2,
-                            )}
-                          </text>
-                        );
-                      },
-                    )}
-                  </g>
-                ))
-              )}
-              {fields.map((f, j) => (
-                <g key={f}>
-                  {isBar(f) &&
-                    rows.map((r, i) => {
-                      if (
-                        density &&
-                        (r[f] == null || !Number.isFinite(Number(r[f])))
-                      )
-                        return null;
-                      const barW =
-                        ((R - L) / Math.max(1, rows.length)) *
-                        (density ? 0.66 : 0.34);
-                      return (
-                        <rect
-                          key={`bar-${i}`}
-                          data-chart-motion="bar"
-                          style={
-                            {
-                              "--ww-bar-index": i * 2 + j,
-                            } as React.CSSProperties
-                          }
-                          x={
-                            density
-                              ? x(i) - barW / 2
-                              : x(i) -
-                                barW +
-                                (f === "energy_frequency" ? barW : 0)
-                          }
-                          y={y(Number(r[f]), f)}
-                          width={barW * (density ? 1 : 0.9)}
-                          height={Math.max(0, B - y(Number(r[f]), f))}
-                          fill={seriesColor(f, j)}
-                        >
-                          <title>
-                            {Number(r[f]).toFixed(density ? 4 : 3) +
-                              (density ? " kg/m³" : "%")}
-                          </title>
-                        </rect>
-                      );
-                    })}
-                  {!isBar(f) && (
-                    <>
-                      <polyline
-                        data-chart-motion="line"
-                        points={rows
-                          .map((r, i) =>
-                            r[f] != null ? `${x(i)},${y(Number(r[f]), f)}` : "",
-                          )
-                          .filter(Boolean)
-                          .join(" ")}
-                        fill="none"
-                        stroke={seriesColor(f, j)}
-                        strokeWidth={
-                          dualAxis
-                            ? rows.length > 16
-                              ? 2.2
-                              : 2.6
-                            : EXCEL.lineWidth
-                        }
-                        strokeDasharray={
-                          f === "power_density" ? "6 4" : undefined
-                        }
-                      />
-                      {rows.map(
-                        (r, i) =>
-                          r[f] != null &&
-                          (dualAxis ? (
-                            <g
-                              key={i}
-                              data-chart-motion="marker"
-                              style={
-                                { "--ww-point-index": i } as React.CSSProperties
-                              }
-                              onMouseEnter={() => setHover(formatHover(r, f))}
-                            >
-                              {j === 0 ? (
-                                <rect
-                                  x={x(i) - (rows.length > 16 ? 5 : 6.5)}
-                                  y={
-                                    y(Number(r[f]), f) -
-                                    (rows.length > 16 ? 5 : 6.5)
-                                  }
-                                  width={rows.length > 16 ? 10 : 13}
-                                  height={rows.length > 16 ? 10 : 13}
-                                  transform={`rotate(45 ${x(i)} ${y(Number(r[f]), f)})`}
-                                  fill={seriesColor(f, j)}
-                                />
-                              ) : (
-                                <rect
-                                  x={x(i) - (rows.length > 16 ? 4 : 4.5)}
-                                  y={
-                                    y(Number(r[f]), f) -
-                                    (rows.length > 16 ? 4 : 4.5)
-                                  }
-                                  width={rows.length > 16 ? 8 : 9}
-                                  height={rows.length > 16 ? 8 : 9}
-                                  fill={seriesColor(f, j)}
-                                />
-                              )}
-                              <title>{formatHover(r, f)}</title>
-                            </g>
-                          ) : (
-                            <circle
-                              key={i}
-                              data-chart-motion="marker"
-                              style={
-                                { "--ww-point-index": i } as React.CSSProperties
-                              }
-                              cx={x(i)}
-                              cy={y(Number(r[f]), f)}
-                              r={EXCEL.marker}
-                              fill={seriesColor(f, j)}
-                              onMouseEnter={() => setHover(formatHover(r, f))}
-                            >
-                              <title>{formatHover(r, f)}</title>
-                            </circle>
-                          )),
-                      )}
-                    </>
-                  )}
-                </g>
-              ))}
-              {highlightedBin >= 0 &&
-                fields.map((field, index) => {
-                  const value = rows[highlightedBin][field];
-                  if (
-                    iecFields.includes(field) ||
-                    value == null ||
-                    !Number.isFinite(Number(value))
-                  )
-                    return null;
-                  const color = seriesColor(field, index);
-                  const pointLabel = `15 m/s · ${names[field] ?? field}=${Number(value).toFixed(4)}`;
-                  return (
-                    <circle
-                      key={field}
-                      cx={x(highlightedBin)}
-                      cy={y(Number(value), field)}
-                      r="6"
-                      fill={color}
-                      stroke="white"
-                      strokeWidth="2"
-                      aria-label={pointLabel}
-                      onMouseEnter={() => setHover(pointLabel)}
-                    >
-                      <title>{pointLabel}</title>
-                    </circle>
-                  );
-                })}
-              {rows.map(
-                (r, i) =>
-                  i % Math.max(1, Math.ceil(rows.length / 24)) === 0 && (
-                    <text
-                      key={i}
-                      x={x(i)}
-                      y={B + 22}
-                      textAnchor="middle"
-                      fontSize={textSize(13)}
-                      fill={i === highlightedBin ? "#235e9a" : EXCEL.text}
-                    >
-                      {String(r.period ?? r.bin ?? r.label ?? "")}
-                      {outputId === "monthly" ? "月" : ""}
-                    </text>
-                  ),
-              )}
-            </>
-          )}
-          {!rose && (
-            <>
-              <text
-                x={(L + R) / 2}
-                y={dualAxis ? B + 46 : h - 4}
-                textAnchor="middle"
-                fontSize={textSize(13)}
-                fontWeight="600"
-                fill="#1f2937"
-              >
-                {outputId === "monthly" || outputId === "density"
-                  ? "月份"
-                  : outputId === "hourly" || outputId === "monthly-hourly"
-                    ? "时段 (h)"
-                    : outputId === "frequency"
-                      ? "风速区间 (m/s)"
-                      : outputId === "turbulence"
-                        ? "风速 (m/s)"
-                        : outputId === "weibull"
-                          ? "风速 (m/s)"
-                          : ""}
-              </text>
-              {dualAxis ? (
-                <>
-                  <text
-                    x={L}
-                    y={T - 11}
-                    textAnchor="start"
-                    fontSize={axisSize}
-                    fontWeight="600"
-                    fill={seriesColor(fields[0], 0)}
-                  >
-                    风速 (m/s)
-                  </text>
+            <text
+              data-hover-overlay="true"
+              x={(L + R) / 2}
+              y={dualAxis ? axisSize + 2 : 20}
+              textAnchor="middle"
+              fontSize={textSize(12)}
+              fontWeight="600"
+              fill={EXCEL.text}
+            >
+              {hover}
+            </text>
+            {fit && typeof fit.k === "number" && typeof fit.c === "number" && (
+              <>
+                {fitMethod && (
                   <text
                     x={R}
-                    y={T - 11}
+                    y={textSize(12) + 5}
                     textAnchor="end"
-                    fontSize={axisSize}
-                    fontWeight="600"
-                    fill={colors[1]}
+                    fontSize={textSize(12)}
+                    fill="#52665b"
                   >
-                    风功率密度 (W/m²)
+                    {fitMethod}
                   </text>
-                </>
-              ) : (
+                )}
                 <text
-                  transform={`translate(16 ${(T + B) / 2}) rotate(-90)`}
+                  x={R}
+                  y={
+                    fitMethod
+                      ? textSize(12) + textSize(17) + 10
+                      : textSize(17) + 5
+                  }
+                  textAnchor="end"
+                  fontSize={textSize(17)}
+                  fill={EXCEL.text}
+                >
+                  k = {fit.k.toFixed(4)} · A = {fit.c.toFixed(4)} m/s
+                </text>
+              </>
+            )}
+            {rose ? (
+              <>
+                {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+                  const r = base + t * maxR;
+                  const tick = [
+                    cx + Math.sin(Math.PI / 4) * (r + 6),
+                    cy - Math.cos(Math.PI / 4) * (r + 6),
+                  ];
+                  return (
+                    <g key={t}>
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={r}
+                        fill="none"
+                        stroke="#dce5df"
+                        strokeDasharray="3 3"
+                      />
+                      <text
+                        x={tick[0]}
+                        y={tick[1]}
+                        fontSize={textSize(10)}
+                        fill="#52665b"
+                      >
+                        {(max * t).toFixed(1)}%
+                      </text>
+                    </g>
+                  );
+                })}
+                {rows.map((r, i) => {
+                  const a = Number(r.degrees),
+                    da = 180 / rows.length;
+                  const r1 = base + (Number(r[roseKey]) / max) * maxR;
+                  const p1 = point(a - da, r1),
+                    p2 = point(a + da, r1),
+                    p3 = point(a + da, base),
+                    p4 = point(a - da, base),
+                    label = point(a, base + maxR + 22);
+                  return (
+                    <g
+                      key={i}
+                      onMouseEnter={() =>
+                        setHover(
+                          `${r.label}: ${Number(r[roseKey]).toFixed(2)}%`,
+                        )
+                      }
+                    >
+                      <line
+                        x1={cx}
+                        y1={cy}
+                        x2={label[0]}
+                        y2={label[1]}
+                        stroke="#edf0ee"
+                      />
+                      {rose === "filled" && (
+                        <path
+                          d={`M${p1} A${r1},${r1} 0 0 1 ${p2} L${p3} A${base},${base} 0 0 0 ${p4} Z`}
+                          fill="#326f35"
+                        />
+                      )}
+                      <text
+                        x={label[0]}
+                        y={label[1]}
+                        textAnchor="middle"
+                        fontSize="11"
+                      >
+                        {a}°
+                      </text>
+                    </g>
+                  );
+                })}
+                {rose === "line" && (
+                  <polygon
+                    points={rows.map((r) => rp(r).join(",")).join(" ")}
+                    fill="none"
+                    stroke="#326f35"
+                    strokeWidth="2"
+                  />
+                )}
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={base}
+                  fill="#f6f7f6"
+                  stroke="#a5b5aa"
+                />
+              </>
+            ) : (
+              <>
+                <rect
+                  x={L}
+                  y={T}
+                  width={R - L}
+                  height={B - T}
+                  fill="none"
+                  stroke="#404040"
+                  strokeWidth="1.1"
+                />
+                {dualAxis &&
+                  rows.map((_, i) => (
+                    <line
+                      key={`v-${i}`}
+                      x1={x(i)}
+                      x2={x(i)}
+                      y1={T}
+                      y2={B}
+                      stroke="#e5e7eb"
+                      strokeWidth="0.8"
+                    />
+                  ))}
+                {dualAxis ? (
+                  <WindAxisTicks
+                    left={L}
+                    right={R}
+                    maximum={(f) => domains.get(f)?.[1] ?? 0}
+                    y={y}
+                  />
+                ) : frequencyAxis ? (
+                  <FrequencyAxisTicks
+                    left={L}
+                    right={R}
+                    maximum={frequencyTop}
+                    y={(value) => y(value, fields[0])}
+                  />
+                ) : (
+                  [0, 1, 2, 3, 4].map((i) => (
+                    <g key={i}>
+                      <line
+                        x1={L}
+                        x2={R}
+                        y1={T + (i * (B - T)) / 4}
+                        y2={T + (i * (B - T)) / 4}
+                        stroke={EXCEL.grid}
+                        strokeWidth="1"
+                      />
+                      {(dualAxis ? fields.slice(0, 2) : fields.slice(0, 1)).map(
+                        (f, j) => {
+                          const [lo, hi] = domains.get(f) ?? [0, 1];
+                          return (
+                            <text
+                              key={f}
+                              x={j ? R + 6 : L - 6}
+                              y={T + (i * (B - T)) / 4}
+                              textAnchor={j ? "start" : "end"}
+                              fill={seriesColor(f, j)}
+                              fontSize={textSize(13)}
+                            >
+                              {(hi - (i * (hi - lo)) / 4).toFixed(
+                                density && hi - lo < 0.04 ? 3 : 2,
+                              )}
+                            </text>
+                          );
+                        },
+                      )}
+                    </g>
+                  ))
+                )}
+                {fields.map((f, j) => (
+                  <g key={f}>
+                    {isBar(f) &&
+                      rows.map((r, i) => {
+                        if (
+                          density &&
+                          (r[f] == null || !Number.isFinite(Number(r[f])))
+                        )
+                          return null;
+                        const barW =
+                          ((R - L) / Math.max(1, rows.length)) *
+                          (density ? 0.66 : 0.34);
+                        return (
+                          <rect
+                            key={`bar-${i}`}
+                            data-chart-motion="bar"
+                            style={
+                              {
+                                "--ww-bar-index": i * 2 + j,
+                              } as React.CSSProperties
+                            }
+                            x={
+                              density
+                                ? x(i) - barW / 2
+                                : x(i) -
+                                  barW +
+                                  (f === "energy_frequency" ? barW : 0)
+                            }
+                            y={y(Number(r[f]), f)}
+                            width={barW * (density ? 1 : 0.9)}
+                            height={Math.max(0, B - y(Number(r[f]), f))}
+                            fill={seriesColor(f, j)}
+                          >
+                            <title>
+                              {Number(r[f]).toFixed(density ? 4 : 3) +
+                                (density ? " kg/m³" : "%")}
+                            </title>
+                          </rect>
+                        );
+                      })}
+                    {!isBar(f) && (
+                      <>
+                        <polyline
+                          data-chart-motion="line"
+                          points={rows
+                            .map((r, i) =>
+                              r[f] != null
+                                ? `${x(i)},${y(Number(r[f]), f)}`
+                                : "",
+                            )
+                            .filter(Boolean)
+                            .join(" ")}
+                          fill="none"
+                          stroke={seriesColor(f, j)}
+                          strokeWidth={
+                            dualAxis
+                              ? rows.length > 16
+                                ? 2.2
+                                : 2.6
+                              : EXCEL.lineWidth
+                          }
+                          strokeDasharray={
+                            f === "power_density" ? "6 4" : undefined
+                          }
+                        />
+                        {rows.map(
+                          (r, i) =>
+                            r[f] != null &&
+                            (dualAxis ? (
+                              <g
+                                key={i}
+                                data-chart-motion="marker"
+                                style={
+                                  {
+                                    "--ww-point-index": i,
+                                  } as React.CSSProperties
+                                }
+                                onMouseEnter={() => setHover(formatHover(r, f))}
+                              >
+                                {j === 0 ? (
+                                  <rect
+                                    x={x(i) - (rows.length > 16 ? 5 : 6.5)}
+                                    y={
+                                      y(Number(r[f]), f) -
+                                      (rows.length > 16 ? 5 : 6.5)
+                                    }
+                                    width={rows.length > 16 ? 10 : 13}
+                                    height={rows.length > 16 ? 10 : 13}
+                                    transform={`rotate(45 ${x(i)} ${y(Number(r[f]), f)})`}
+                                    fill={seriesColor(f, j)}
+                                  />
+                                ) : (
+                                  <rect
+                                    x={x(i) - (rows.length > 16 ? 4 : 4.5)}
+                                    y={
+                                      y(Number(r[f]), f) -
+                                      (rows.length > 16 ? 4 : 4.5)
+                                    }
+                                    width={rows.length > 16 ? 8 : 9}
+                                    height={rows.length > 16 ? 8 : 9}
+                                    fill={seriesColor(f, j)}
+                                  />
+                                )}
+                                <title>{formatHover(r, f)}</title>
+                              </g>
+                            ) : (
+                              <circle
+                                key={i}
+                                data-chart-motion="marker"
+                                style={
+                                  {
+                                    "--ww-point-index": i,
+                                  } as React.CSSProperties
+                                }
+                                cx={x(i)}
+                                cy={y(Number(r[f]), f)}
+                                r={EXCEL.marker}
+                                fill={seriesColor(f, j)}
+                                onMouseEnter={() => setHover(formatHover(r, f))}
+                              >
+                                <title>{formatHover(r, f)}</title>
+                              </circle>
+                            )),
+                        )}
+                      </>
+                    )}
+                  </g>
+                ))}
+                {highlightedBin >= 0 &&
+                  fields.map((field, index) => {
+                    const value = rows[highlightedBin][field];
+                    if (
+                      iecFields.includes(field) ||
+                      value == null ||
+                      !Number.isFinite(Number(value))
+                    )
+                      return null;
+                    const color = seriesColor(field, index);
+                    const pointLabel = `15 m/s · ${names[field] ?? field}=${Number(value).toFixed(4)}`;
+                    return (
+                      <circle
+                        key={field}
+                        cx={x(highlightedBin)}
+                        cy={y(Number(value), field)}
+                        r="6"
+                        fill={color}
+                        stroke="white"
+                        strokeWidth="2"
+                        aria-label={pointLabel}
+                        onMouseEnter={() => setHover(pointLabel)}
+                      >
+                        <title>{pointLabel}</title>
+                      </circle>
+                    );
+                  })}
+                {rows.map(
+                  (r, i) =>
+                    i % Math.max(1, Math.ceil(rows.length / 24)) === 0 && (
+                      <text
+                        key={i}
+                        x={x(i)}
+                        y={B + 22}
+                        textAnchor="middle"
+                        fontSize={textSize(13)}
+                        fill={i === highlightedBin ? "#235e9a" : EXCEL.text}
+                      >
+                        {String(r.period ?? r.bin ?? r.label ?? "")}
+                        {outputId === "monthly" ? "月" : ""}
+                      </text>
+                    ),
+                )}
+              </>
+            )}
+            {!rose && (
+              <>
+                <text
+                  x={(L + R) / 2}
+                  y={dualAxis ? B + 46 : h - 4}
                   textAnchor="middle"
                   fontSize={textSize(13)}
                   fontWeight="600"
-                  fill={fields.length ? seriesColor(fields[0], 0) : EXCEL.text}
+                  fill="#1f2937"
                 >
-                  {frequencyAxis
-                    ? "风速频率 (%)"
-                    : outputId === "turbulence"
-                      ? "湍流强度"
-                      : fields[0] === "mean_speed"
-                        ? "风速 (m/s)"
-                        : fields[0] === "power_density"
-                          ? "风功率密度 (W/m²)"
-                          : (names[fields[0]] ?? "")}
+                  {outputId === "monthly" || outputId === "density"
+                    ? "月份"
+                    : outputId === "hourly" || outputId === "monthly-hourly"
+                      ? "时段 (h)"
+                      : outputId === "frequency"
+                        ? "风速区间 (m/s)"
+                        : outputId === "turbulence"
+                          ? "风速 (m/s)"
+                          : outputId === "weibull"
+                            ? "风速 (m/s)"
+                            : ""}
                 </text>
-              )}
-              {effectiveIndex !== null && activeRow && (
-                <g
-                  className="ww-chart-hover"
-                  data-hover-overlay="true"
-                  pointerEvents="none"
-                >
-                  <rect
-                    x={x(effectiveIndex) - activeBandW / 2}
-                    y={T}
-                    width={activeBandW}
-                    height={Math.max(0, B - T)}
-                    fill="var(--ui-sage-soft)"
-                    opacity="0.52"
-                  />
-                  <line
-                    x1={x(effectiveIndex)}
-                    y1={T}
-                    x2={x(effectiveIndex)}
-                    y2={B}
-                    stroke="var(--ui-sage)"
-                    strokeWidth="1.5"
-                    strokeDasharray="4 3"
-                    opacity="0.85"
-                  />
-                  {fields.map((f, j) => {
-                    const raw = activeRow[f];
-                    if (raw == null || !Number.isFinite(Number(raw)))
-                      return null;
-                    const cyVal = y(Number(raw), f);
-                    const color = seriesColor(f, j);
-                    return (
-                      <g key={f}>
-                        <circle
-                          className="ww-chart-hover-point"
-                          cx={x(effectiveIndex)}
-                          cy={cyVal}
-                          r="9"
-                          fill={color}
-                          opacity="0.2"
-                        />
-                        <circle
-                          cx={x(effectiveIndex)}
-                          cy={cyVal}
-                          r="5.5"
-                          fill={color}
-                          stroke="#ffffff"
-                          strokeWidth="2.5"
-                        />
-                      </g>
-                    );
-                  })}
-                </g>
-              )}
-              {rows.length > 0 && (
-                <rect
-                  data-hover-overlay="true"
-                  className="ww-plot-hover-surface"
-                  x={L}
-                  y={T}
-                  width={Math.max(0, R - L)}
-                  height={Math.max(0, B - T)}
-                  fill="transparent"
-                  onPointerMove={handlePlotPointerMove}
-                  onPointerLeave={() => {
-                    updateHoverIndex(null);
-                    setHover("");
-                  }}
-                />
-              )}
-            </>
-          )}
-        </svg>
-        {!rose && activeRow && effectiveIndex !== null && (
-          <div
-            className="ww-plot-tooltip"
-            style={{
-              left: `${(activeRatio * 100).toFixed(2)}%`,
-              transform:
-                activeRatio > 0.58
-                  ? "translateX(calc(-100% - 14px))"
-                  : "translateX(14px)",
-            }}
-            role="status"
-            aria-live="polite"
-          >
-            <strong className="ww-plot-tooltip-title">
-              {formatKeyLabel(activeRow)}
-            </strong>
-            {fields.map((f, j) => {
-              const raw = activeRow[f];
-              if (raw == null || !Number.isFinite(Number(raw))) return null;
-              return (
-                <div className="ww-plot-tooltip-row" key={f}>
-                  <span className="ww-plot-tooltip-label">
-                    <i
-                      className="ww-plot-tooltip-dot"
-                      style={{ backgroundColor: seriesColor(f, j) }}
+                {dualAxis ? (
+                  <>
+                    <text
+                      x={L}
+                      y={T - 11}
+                      textAnchor="start"
+                      fontSize={axisSize}
+                      fontWeight="600"
+                      fill={seriesColor(fields[0], 0)}
+                    >
+                      风速 (m/s)
+                    </text>
+                    <text
+                      x={R}
+                      y={T - 11}
+                      textAnchor="end"
+                      fontSize={axisSize}
+                      fontWeight="600"
+                      fill={colors[1]}
+                    >
+                      风功率密度 (W/m²)
+                    </text>
+                  </>
+                ) : (
+                  <text
+                    transform={`translate(16 ${(T + B) / 2}) rotate(-90)`}
+                    textAnchor="middle"
+                    fontSize={textSize(13)}
+                    fontWeight="600"
+                    fill={
+                      fields.length ? seriesColor(fields[0], 0) : EXCEL.text
+                    }
+                  >
+                    {frequencyAxis
+                      ? "风速频率 (%)"
+                      : outputId === "turbulence"
+                        ? "湍流强度"
+                        : fields[0] === "mean_speed"
+                          ? "风速 (m/s)"
+                          : fields[0] === "power_density"
+                            ? "风功率密度 (W/m²)"
+                            : (names[fields[0]] ?? "")}
+                  </text>
+                )}
+                {effectiveIndex !== null && activeRow && (
+                  <g
+                    className="ww-chart-hover"
+                    data-hover-overlay="true"
+                    pointerEvents="none"
+                  >
+                    <rect
+                      x={x(effectiveIndex) - activeBandW / 2}
+                      y={T}
+                      width={activeBandW}
+                      height={Math.max(0, B - T)}
+                      fill="var(--ui-sage-soft)"
+                      opacity="0.52"
                     />
-                    {names[f] ?? f}
-                  </span>
-                  <strong>{formatFieldValue(f, Number(raw))}</strong>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                    <line
+                      x1={x(effectiveIndex)}
+                      y1={T}
+                      x2={x(effectiveIndex)}
+                      y2={B}
+                      stroke="var(--ui-sage)"
+                      strokeWidth="1.5"
+                      strokeDasharray="4 3"
+                      opacity="0.85"
+                    />
+                    {fields.map((f, j) => {
+                      const raw = activeRow[f];
+                      if (raw == null || !Number.isFinite(Number(raw)))
+                        return null;
+                      const cyVal = y(Number(raw), f);
+                      const color = seriesColor(f, j);
+                      return (
+                        <g key={f}>
+                          <circle
+                            className="ww-chart-hover-point"
+                            cx={x(effectiveIndex)}
+                            cy={cyVal}
+                            r="9"
+                            fill={color}
+                            opacity="0.2"
+                          />
+                          <circle
+                            cx={x(effectiveIndex)}
+                            cy={cyVal}
+                            r="5.5"
+                            fill={color}
+                            stroke="#ffffff"
+                            strokeWidth="2.5"
+                          />
+                        </g>
+                      );
+                    })}
+                  </g>
+                )}
+                {rows.length > 0 && (
+                  <rect
+                    data-hover-overlay="true"
+                    className="ww-plot-hover-surface"
+                    x={L}
+                    y={T}
+                    width={Math.max(0, R - L)}
+                    height={Math.max(0, B - T)}
+                    fill="transparent"
+                    onPointerMove={handlePlotPointerMove}
+                    onPointerLeave={() => {
+                      updateHoverIndex(null);
+                      setHover("");
+                    }}
+                  />
+                )}
+              </>
+            )}
+          </svg>
+          {!rose && activeRow && effectiveIndex !== null && (
+            <div
+              className="ww-plot-tooltip"
+              style={{
+                top: fields.some(
+                  (f) =>
+                    activeRow[f] != null &&
+                    y(Number(activeRow[f]), f) < (T + B) / 2,
+                )
+                  ? "48%"
+                  : "22%",
+                left: `${(activeRatio * 100).toFixed(2)}%`,
+                transform:
+                  activeRatio > 0.5
+                    ? "translateX(calc(-100% - 14px))"
+                    : "translateX(14px)",
+              }}
+              role="status"
+              aria-live="polite"
+            >
+              <strong className="ww-plot-tooltip-title">
+                {formatKeyLabel(activeRow)}
+              </strong>
+              {fields.map((f, j) => {
+                const raw = activeRow[f];
+                if (raw == null || !Number.isFinite(Number(raw))) return null;
+                return (
+                  <div className="ww-plot-tooltip-row" key={f}>
+                    <span className="ww-plot-tooltip-label">
+                      <i
+                        className="ww-plot-tooltip-dot"
+                        style={{ backgroundColor: seriesColor(f, j) }}
+                      />
+                      {names[f] ?? f}
+                    </span>
+                    <strong>{formatFieldValue(f, Number(raw))}</strong>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
         {fields.length > 0 && (
           <div
             className={`ww-plot-legend${dualAxis ? " is-dual" : ""}`}
@@ -891,6 +917,7 @@ export function Plot({
 }
 
 export function InteractiveResultView({
+  changeTabs,
   run: original,
   output: initial,
   outputId,
@@ -901,6 +928,7 @@ export function InteractiveResultView({
   roseStyle = "line",
   completenessChannels = [],
 }: {
+  changeTabs?: React.ReactNode;
   run: Run;
   output: RunOutput;
   outputId: string;
@@ -1400,11 +1428,20 @@ export function InteractiveResultView({
     );
   }
   if (outputId === "correlation" && !exportMode && output.status === "ready")
-    return <div data-active-run={run.id} aria-busy={busy || !!error}>
-      <CorrelationBoard rows={output.rows ?? []} sectors={sectors} busy={busy}
-        change={(n) => {setSectors(n); void recalculate({sectors:n});}} />
-      {error && <p role="alert">{error}</p>}
-    </div>;
+    return (
+      <div data-active-run={run.id} aria-busy={busy || !!error}>
+        <CorrelationBoard
+          rows={output.rows ?? []}
+          sectors={sectors}
+          busy={busy}
+          change={(n) => {
+            setSectors(n);
+            void recalculate({ sectors: n });
+          }}
+        />
+        {error && <p role="alert">{error}</p>}
+      </div>
+    );
   const custom = [
     "monthly",
     "hourly",
@@ -1434,7 +1471,8 @@ export function InteractiveResultView({
           <DataTable rows={tiSummary} continuous />
         </section>
       )}
-      {(hasChartSettings ||
+      {((custom && changeTabs) ||
+        hasChartSettings ||
         busy ||
         error ||
         (measured &&
@@ -1442,11 +1480,12 @@ export function InteractiveResultView({
           measuredResponse?.sectors === sectors &&
           measuredResponse.error)) && (
         <div className="ww-panel ww-chart-controls">
+          {custom && changeTabs}
           {hasChartSettings && (
             <div className="ww-fields ww-fields-three">
               {localRose && (
                 <label>
-                  显示内容
+                  <span className="ww-param-name">显示内容</span>
                   <select
                     value={roseMetric}
                     onChange={(event) => {
@@ -1470,7 +1509,7 @@ export function InteractiveResultView({
               )}
               {localRose && !measured && (
                 <label>
-                  风向高度
+                  <span className="ww-param-name">风向高度</span>
                   <select
                     disabled={busy}
                     value={String(run.config.direction_channel ?? "")}
@@ -1488,7 +1527,9 @@ export function InteractiveResultView({
               )}
               {custom && !exportMode && channels.length > 1 && (
                 <label>
-                  {measured ? "风向高度" : "风速高度"}
+                  <span className="ww-param-name">
+                    {measured ? "风向高度" : "风速高度"}
+                  </span>
                   <select
                     value={selected}
                     onChange={(e) =>
@@ -1507,7 +1548,7 @@ export function InteractiveResultView({
               )}
               {turbulence && !exportMode && (
                 <label className="ww-turbulence-threshold">
-                  样本阈值（条/风速档）
+                  <span className="ww-param-name">样本阈值（条/风速档）</span>
                   <input
                     type="number"
                     min={1}
@@ -1549,7 +1590,7 @@ export function InteractiveResultView({
               {outputId === "weibull" && (
                 <>
                   <label>
-                    拟合算法
+                    <span className="ww-param-name">拟合算法</span>
                     <select
                       disabled={busy}
                       value={method}
@@ -1570,7 +1611,7 @@ export function InteractiveResultView({
               )}
               {(outputId === "correlation" || (isRose && custom)) && (
                 <label>
-                  方位扇区
+                  <span className="ww-param-name">方位扇区</span>
                   <select
                     value={sectors}
                     disabled={busy}
@@ -1592,7 +1633,7 @@ export function InteractiveResultView({
                 <>
                   {outputId === "monthly-rose" && (
                     <label>
-                      月份
+                      <span className="ww-param-name">月份</span>
                       <select
                         value={month}
                         onChange={(e) => setMonth(e.target.value)}
@@ -1611,7 +1652,7 @@ export function InteractiveResultView({
               {outputId === "shear" && (
                 <>
                   <label>
-                    计算方法
+                    <span className="ww-param-name">计算方法</span>
                     <select
                       disabled={busy}
                       value={shearMode}
@@ -1758,7 +1799,10 @@ export function InteractiveResultView({
             const densityValues = subset
               .map((r) => (r.density == null ? NaN : Number(r.density)))
               .filter((v) => Number.isFinite(v));
-            const densityDefaultLower = Math.min(densityStart, ...densityValues);
+            const densityDefaultLower = Math.min(
+              densityStart,
+              ...densityValues,
+            );
             const densityDefaultUpper = Math.max(
               densityDefaultLower + 0.01,
               Math.ceil(Math.max(...densityValues) * 20) / 20,
@@ -1796,169 +1840,173 @@ export function InteractiveResultView({
               />
             );
             return (
-              <section className="ww-panel ww-tier-chart" key={c}>
-                <h3 hidden={!exportMode && (!c || channels.length > 1)}>
-                  {measured
-                    ? String(subset[0]?.direction_name ?? output.title)
-                    : !exportMode && c
-                      ? heightLabel(c)
-                      : c || output.title}
-                </h3>
-                <div
-                  className={
-                    all && !turbulence && !showRoseYear
-                      ? "ww-chart-table-pair"
-                      : undefined
-                  }
-                >
-                  <div>
-                    {isRose ? (
-                      <div
-                        className={
-                          compareRose ? "ww-rose-comparison" : "ww-rose-stack"
-                        }
-                      >
-                        <RoseChart
-                          key={`${chartRun?.id ?? original.id}:${outputId}:${month}:${roseMetric}`}
-                          rows={showRoseYear ? yearRoseRows : subset}
-                          title={showRoseYear ? `全年${roseLabel}` : roseLabel}
-                          rose={roseStyle}
+              <Fragment key={c}>
+                {!exportMode &&
+                  outputId === "density" &&
+                  densityValues.length > 0 && (
+                    <div className="ww-density-controls">
+                      <AxisRange
+                        setting={densityAxis}
+                        onChange={setDensityAxis}
+                        unit="kg/m³"
+                        lowerDefault={densityDefaultLower}
+                        upperDefault={densityDefaultUpper}
+                        invalid={densityRange.invalid}
+                      />
+                      <label>
+                        <span className="ww-param-name">图表类型</span>
+                        <select
+                          aria-label="空气密度图表类型"
+                          value={densityType}
+                          onChange={(event) =>
+                            setDensityType(event.target.value)
+                          }
+                        >
+                          <option value="line">折线图</option>
+                          <option value="bar">柱状图</option>
+                        </select>
+                      </label>
+                    </div>
+                  )}
+                <section className="ww-panel ww-tier-chart">
+                  <h3 hidden={!exportMode && (!c || channels.length > 1)}>
+                    {measured
+                      ? String(subset[0]?.direction_name ?? output.title)
+                      : !exportMode && c
+                        ? heightLabel(c)
+                        : c || output.title}
+                  </h3>
+                  <div
+                    className={
+                      all && !turbulence && !showRoseYear
+                        ? "ww-chart-table-pair"
+                        : undefined
+                    }
+                  >
+                    <div>
+                      {isRose ? (
+                        <div
+                          className={
+                            compareRose ? "ww-rose-comparison" : "ww-rose-stack"
+                          }
+                        >
+                          <RoseChart
+                            key={`${chartRun?.id ?? original.id}:${outputId}:${month}:${roseMetric}`}
+                            rows={showRoseYear ? yearRoseRows : subset}
+                            title={
+                              showRoseYear ? `全年${roseLabel}` : roseLabel
+                            }
+                            rose={roseStyle}
 
-                          energy={!measured}
-                          radialMax={compareRose ? maxRose : undefined}
-                        />
-                        {compareRose && (
-                          <div>
-                            {peerRows.length ? (
-                              <RoseChart
-                                rows={peerRows}
-                                title={energyTitle}
-                                rose={roseStyle}
+                            energy={!measured}
+                            radialMax={compareRose ? maxRose : undefined}
+                          />
+                          {compareRose && (
+                            <div>
+                              {peerRows.length ? (
+                                <RoseChart
+                                  rows={peerRows}
+                                  title={energyTitle}
+                                  rose={roseStyle}
 
-                                energy
-                                radialMax={maxRose}
-                              />
-                            ) : (
-                              <p>
-                                {busy
-                                  ? "正在更新风能分布…"
-                                  : "本次计算没有可用的风能分布。"}
-                              </p>
-                            )}
-                          </div>
-                        )}
-                        {showRoseYear && (
-                          <div className="ww-rose-month-grid">
-                            {Array.from(
-                              { length: 12 },
-                              (_, index) => index + 1,
-                            ).map((m) => (
-                              <RoseChart
-                                compact
-                                key={m}
-                                rows={subset.filter(
-                                  (row) => Number(row.month) === m,
-                                )}
-                                title={`${m}月 · ${roseLabel}`}
-                                rose={roseStyle}
-                                energy={!measured}
-                              />
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <>
-                        {!exportMode &&
-                          outputId === "density" &&
-                          densityValues.length > 0 && (
-                            <div className="ww-density-controls">
-                              <AxisRange
-                                setting={densityAxis}
-                                onChange={setDensityAxis}
-                                unit="kg/m³"
-                                lowerDefault={densityDefaultLower}
-                                upperDefault={densityDefaultUpper}
-                                invalid={densityRange.invalid}
-                              />
-                              <label>
-                                图表类型
-                                <select
-                                  aria-label="空气密度图表类型"
-                                  value={densityType}
-                                  onChange={(event) =>
-                                    setDensityType(event.target.value)
-                                  }
-                                >
-                                  <option value="line">折线图</option>
-                                  <option value="bar">柱状图</option>
-                                </select>
-                              </label>
+                                  energy
+                                  radialMax={maxRose}
+                                />
+                              ) : (
+                                <p>
+                                  {busy
+                                    ? "正在更新风能分布…"
+                                    : "本次计算没有可用的风能分布。"}
+                                </p>
+                              )}
                             </div>
                           )}
-                        <Plot
-                          key={`${chartRun?.id ?? original.id}:${outputId}:${c}:${month}`}
-                          rows={subset}
-                          fields={
-                            exportMode && turbulence
-                              ? ["mean", "representative", ...iecFields]
-                              : fields.filter((f) => isVisible(c, f))
-                          }
-                          hideCaption={!exportMode}
-                          legendFields={exportMode ? undefined : fields}
-                          onToggle={
-                            exportMode || fields.length < 2
-                              ? undefined
-                              : (f) => {
-                                  if (iecFields.includes(f))
-                                    setVisibleIec((prev) =>
-                                      prev.includes(f)
-                                        ? prev.filter((x) => x !== f)
-                                        : [...prev, f],
-                                    );
-                                  else
-                                    setSeriesVisibility((prev) => ({
-                                      ...prev,
-                                      [seriesKey(c, f)]: !isVisible(c, f),
-                                    }));
-                                }
-                          }
-                          title={
-                            fields.includes("mean_speed")
-                              ? `WS-${height}m / WPD-${height}m`
-                              : output.title
-                          }
-                          outputId={outputId}
-                          density={outputId === "density"}
-                          densityMinimum={densityRange.lower}
-                          densityMaximum={densityRange.upper}
-                          densityBars={densityType === "bar"}
-                          fit={
-                            outputId === "weibull"
-                              ? (
-                                  (output.summary?.channels ?? []) as Row[]
-                                ).find((v) => v.channel === c)
-                              : undefined
-                          }
-                        />
-                      </>
+                          {showRoseYear && (
+                            <div className="ww-rose-month-grid">
+                              {Array.from(
+                                { length: 12 },
+                                (_, index) => index + 1,
+                              ).map((m) => (
+                                <RoseChart
+                                  compact
+                                  key={m}
+                                  rows={subset.filter(
+                                    (row) => Number(row.month) === m,
+                                  )}
+                                  title={`${m}月 · ${roseLabel}`}
+                                  rose={roseStyle}
+                                  energy={!measured}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <>
+                          <Plot
+                            key={`${chartRun?.id ?? original.id}:${outputId}:${c}:${month}`}
+                            rows={subset}
+                            fields={
+                              exportMode && turbulence
+                                ? ["mean", "representative", ...iecFields]
+                                : fields.filter((f) => isVisible(c, f))
+                            }
+                            hideCaption={!exportMode}
+                            legendFields={exportMode ? undefined : fields}
+                            onToggle={
+                              exportMode || fields.length < 2
+                                ? undefined
+                                : (f) => {
+                                    if (iecFields.includes(f))
+                                      setVisibleIec((prev) =>
+                                        prev.includes(f)
+                                          ? prev.filter((x) => x !== f)
+                                          : [...prev, f],
+                                      );
+                                    else
+                                      setSeriesVisibility((prev) => ({
+                                        ...prev,
+                                        [seriesKey(c, f)]: !isVisible(c, f),
+                                      }));
+                                  }
+                            }
+                            title={
+                              fields.includes("mean_speed")
+                                ? `WS-${height}m / WPD-${height}m`
+                                : output.title
+                            }
+                            outputId={outputId}
+                            density={outputId === "density"}
+                            densityMinimum={densityRange.lower}
+                            densityMaximum={densityRange.upper}
+                            densityBars={densityType === "bar"}
+                            fit={
+                              outputId === "weibull"
+                                ? (
+                                    (output.summary?.channels ?? []) as Row[]
+                                  ).find((v) => v.channel === c)
+                                : undefined
+                            }
+                          />
+                        </>
+                      )}
+                    </div>
+                    {exportMode ? (
+                      turbulence ? null : (
+                        <div>{table}</div>
+                      )
+                    ) : (
+                      <details className="ww-chart-data">
+                        <summary>
+                          {turbulence ? "分风速档统计" : "统计表"} ·{" "}
+                          {subset.length} 条
+                        </summary>
+                        {table}
+                      </details>
                     )}
                   </div>
-                  {exportMode ? (
-                    turbulence ? null : (
-                      <div>{table}</div>
-                    )
-                  ) : (
-                    <details className="ww-chart-data">
-                      <summary>
-                        {turbulence ? "分风速档统计" : "统计表"} ·{" "}
-                        {subset.length} 条
-                      </summary>
-                      {table}
-                    </details>
-                  )}
-                </div>
-              </section>
+                </section>
+              </Fragment>
             );
           })}
           {turbulence &&
@@ -1973,6 +2021,7 @@ export function InteractiveResultView({
         </>
       ) : (
         <BaseResultView
+          changeTabs={changeTabs}
           run={chartRun ?? run}
           output={output}
           outputId={outputId}

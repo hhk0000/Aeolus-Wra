@@ -63,6 +63,7 @@ function RoseDownload({
 }) {
   const source = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
   const [failed, setFailed] = useState(false);
   async function save() {
     setFailed(false);
@@ -73,6 +74,8 @@ function RoseDownload({
       const copy = copyFigure(svg, filename).querySelector("svg")!;
       const png = await rasterize(copy, 2400);
       download(png, filename + ".png");
+      setDone(true);
+      window.setTimeout(() => setDone(false), 1500);
     } catch {
       setFailed(true);
     } finally {
@@ -84,12 +87,12 @@ function RoseDownload({
       <button
         type="button"
         className="ww-rose-png"
-        disabled={busy}
+        disabled={busy || done}
         aria-label={"下载 " + filename + " PNG"}
         title={filename + ".png"}
         onClick={save}
       >
-        {busy ? "生成中…" : failed ? "下载失败，重试" : "↓ 下载 PNG"}
+        {busy ? "生成中…" : done ? "✓" : failed ? "重试" : "↓"}
       </button>
       {busy && (
         <div hidden ref={source}>
@@ -158,6 +161,17 @@ function Pair({
               activeIndex={hover}
               onHoverIndex={setHover}
             />{" "}
+            {small &&
+              !i &&
+              rows.every((row) => typeof row.count === "number") && (
+                <small>
+                  扇区合计{" "}
+                  {rows
+                    .reduce((sum, row) => sum + Number(row.count), 0)
+                    .toLocaleString()}{" "}
+                  条
+                </small>
+              )}
             <div className="ww-rose-reading">
               {hover === null && !small && (i ? "主风能方向　" : "主风向　")}
               {reading && Number(reading[field]) > 0
@@ -386,7 +400,7 @@ export function RoseComparison({ run, rose }: { run: Run; rose: string }) {
         <div className="ww-fields">
           {!ref && heights.length > 0 && (
             <label>
-              风向高度
+              <span className="ww-param-name">风向高度</span>
               <select
                 value={current}
                 onChange={(e) => setHeight(e.target.value)}
@@ -401,14 +415,14 @@ export function RoseComparison({ run, rose }: { run: Run; rose: string }) {
           )}
           {!ref && we && v && (
             <label>
-              风速高度
+              <span className="ww-param-name">风速高度</span>
               <select value={v.id} onChange={(e) => setSpeed(e.target.value)}>
                 {options(speeds)}
               </select>
             </label>
           )}
           <label>
-            方位扇区
+            <span className="ww-param-name">方位扇区</span>
             <select
               value={sectors}
               onChange={(e) => setSectors(Number(e.target.value))}

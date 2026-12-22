@@ -51,6 +51,16 @@ export function engineeringStatus(state: WorkspaceState) {
   ).length;
   const estimate = state.feasibilityByTower?.[id];
   const status: Partial<Record<WorkspaceTab, string>> = {
+    correlation: state.correlationJobs.some(
+      (job) =>
+        job.runs?.length &&
+        !state.files.some(
+          (file) => file.id === job.leftFileId && file.towerId !== id,
+        ),
+    )
+      ? "已运行"
+      : "可选",
+    concurrent: state.concurrentJobs?.length ? "已运行" : "可选",
     data: files.length ? "已解析 " + files.length + " 份" : "待导入",
     period: run
       ? fresh
@@ -91,4 +101,8 @@ export function engineeringStatus(state: WorkspaceState) {
       : "可选",
   };
   return status;
+}
+
+export function engineeringLevel(note: string) {
+  return note === "可选" ? "idle" : note.startsWith("已") ? "done" : "warn";
 }

@@ -27,35 +27,37 @@ export function ResultView(
       if (e.buttons && e.target instanceof Element && e.target.closest("svg"))
         changed = true;
     };
-    const buttons = new Map<SVGSVGElement, HTMLButtonElement>();
+    const actions = new Map<SVGSVGElement, HTMLElement>();
     function update() {
       if (!root) return;
-      for (const [svg, button] of buttons)
+      for (const [svg, bar] of actions) {
         if (!root.contains(svg)) {
-          button.remove();
-          buttons.delete(svg);
+          bar.remove();
+          actions.delete(svg);
         }
-      const bounds = root.getBoundingClientRect();
-      for (const svg of root.querySelectorAll("svg")) {
+      }
+      for (const svg of root.querySelectorAll<SVGSVGElement>("svg[viewBox]")) {
         if (
-          svg.closest("details,button,svg svg") ||
-          !svg.hasAttribute("viewBox")
+          actions.has(svg) ||
+          svg.closest("details,button,svg svg,.ww-rose-item") ||
+          svg.getBoundingClientRect().width < 100
         )
           continue;
-        const rect = svg.getBoundingClientRect();
-        if (rect.width < 100) continue;
-        let button = buttons.get(svg);
-        if (!button) {
-          button = document.createElement("button");
-          button.type = "button";
-          button.className = "ww-save-figure";
-          const action = button;
-          action.textContent = "下载 PNG";
+        const bar = document.createElement("div");
+        bar.className = "ww-figure-actions";
+        const title = svg.getAttribute("aria-label") || output.title;
+        const caption = document.createElement("strong");
+        caption.textContent = title;
+        bar.append(caption);
+        for (const copy of [false, true]) {
+          const action = document.createElement("button");
+          action.type = "button";
+          action.className = "ww-save-figure";
+          const label = copy ? "复制" : "下载 PNG";
+          action.textContent = label;
           action.setAttribute(
             "aria-label",
-            "下载 " +
-              (svg.getAttribute("aria-label") || output.title) +
-              " PNG 图片",
+            copy ? "复制" + title : "下载 " + title + " PNG 图片",
           );
           action.onclick = async () => {
             action.disabled = true;
@@ -65,32 +67,34 @@ export function ResultView(
               const name =
                 figure.querySelector("figcaption")?.textContent || output.title;
               const png = await rasterize(figure.querySelector("svg")!, 2400);
-              download(png, name + ".png");
-              action.textContent = "下载 PNG";
+              if (copy)
+                await navigator.clipboard.write([
+                  new ClipboardItem({ "image/png": png }),
+                ]);
+              else download(png, name + ".png");
+              action.textContent = "✓ 已完成";
+              window.setTimeout(() => {
+                action.textContent = label;
+                action.disabled = false;
+              }, 1500);
             } catch {
-              action.textContent = "下载失败，重试";
-            } finally {
+              action.textContent = copy ? "复制失败，重试" : "下载失败，重试";
               action.disabled = false;
             }
           };
-          buttons.set(svg, button);
-          root.append(button);
+          bar.append(action);
         }
-        button.style.top = rect.top - bounds.top + 4 + "px";
-        button.style.left = rect.right - bounds.left - 92 + "px";
+        actions.set(svg, bar);
+        const figure = svg.closest("figure");
+        if (figure) figure.prepend(bar);
+        else svg.before(bar);
       }
     }
-    const hover = (e: PointerEvent) => {
-      const active =
-        e.target instanceof Element ? e.target.closest("svg") : null;
-      for (const [svg, btn] of buttons)
-        btn.classList.toggle("is-visible", svg === active || btn === e.target);
-    };
     const resize = new ResizeObserver(update);
     resize.observe(root);
     const observer = new MutationObserver(update);
     observer.observe(root, { childList: true, subtree: true });
-    root.addEventListener("pointerover", hover);
+
     root.addEventListener("pointermove", drag);
     root.addEventListener("change", mark, true);
     root.addEventListener("click", mark, true);
@@ -98,11 +102,11 @@ export function ResultView(
     return () => {
       observer.disconnect();
       resize.disconnect();
-      root.removeEventListener("pointerover", hover);
+
       root.removeEventListener("pointermove", drag);
       root.removeEventListener("change", mark, true);
       root.removeEventListener("click", mark, true);
-      buttons.forEach((b) => b.remove());
+      actions.forEach((b) => b.remove());
       const active = root.querySelector<HTMLElement>("[data-active-run]");
       if (
         changed &&

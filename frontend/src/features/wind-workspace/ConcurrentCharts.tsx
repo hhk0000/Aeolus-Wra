@@ -49,7 +49,171 @@ function nearestPoint(points: Point[], time: number) {
     : left;
 }
 
+type Part = "start" | "pan" | "end";
+type TimeControls = {
+  full: Range;
+  selected: Range;
+  preview: (range?: Range) => void;
+  cursorTime: number | null;
+  setCursorTime: (time: number | null) => void;
+};
+function TimeSlider({
+  full,
+  selected,
+  preview,
+  commit,
+  label,
+  left,
+  right,
+}: Pick<TimeControls, "full" | "selected" | "preview"> & {
+  commit: (range: Range) => void;
+  label: string;
+  left: number;
+  right: number;
+}) {
+  const drag = useRef<{
+    part: Part;
+    origin: Range;
+    x: number;
+    scale: number;
+    id: number;
+    next: Range;
+  } | null>(null);
+  const span = full.end - full.start;
+  if (span <= 0) return null;
+  const min = Math.min(span, 60);
+  function move(origin: Range, part: Part, delta: number) {
+    const width = origin.end - origin.start;
+    if (part === "start")
+      return {
+        ...origin,
+        start: Math.max(
+          full.start,
+          Math.min(origin.end - min, origin.start + delta),
+        ),
+      };
+    if (part === "end")
+      return {
+        ...origin,
+        end: Math.min(
+          full.end,
+          Math.max(origin.start + min, origin.end + delta),
+        ),
+      };
+    const start = Math.max(
+      full.start,
+      Math.min(full.end - width, origin.start + delta),
+    );
+    return { start, end: start + width };
+  }
+  const width = selected.end - selected.start;
+  const fraction =
+    width < span ? (selected.start - full.start) / (span - width) : 0;
+  return (
+    <div
+      className="ww-time-track"
+      style={{
+        marginLeft: left / 9 + "%",
+        marginRight: (900 - right) / 9 + "%",
+      }}
+      onPointerDown={(e) => {
+        if (e.button !== 0 || drag.current) return;
+        const box = e.currentTarget.getBoundingClientRect();
+        const part = (e.target as HTMLElement).dataset.part as Part | undefined;
+        const scale = span / box.width;
+        const origin = part
+          ? selected
+          : move(
+              selected,
+              "pan",
+              full.start +
+                (e.clientX - box.left) * scale -
+                width / 2 -
+                selected.start,
+            );
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = {
+          part: part ?? "pan",
+          origin,
+          x: e.clientX,
+          scale,
+          id: e.pointerId,
+          next: origin,
+        };
+        preview(origin);
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d || d.id !== e.pointerId) return;
+        d.next = move(d.origin, d.part, (e.clientX - d.x) * d.scale);
+        preview(d.next);
+      }}
+      onPointerUp={(e) => {
+        const d = drag.current;
+        if (!d || d.id !== e.pointerId) return;
+        drag.current = null;
+        commit(d.next);
+      }}
+      onLostPointerCapture={() => {
+        if (drag.current) {
+          drag.current = null;
+          preview();
+        }
+      }}
+    >
+      <div
+        className="ww-time-window"
+        style={{
+          width: (100 * width) / span + "%",
+          left: 100 * fraction + "%",
+          transform: `translateX(-${100 * fraction}%)`,
+        }}
+      >
+        {(["start", "pan", "end"] as const).map((part, i) => {
+          const value = part === "end" ? selected.end : selected.start;
+          return (
+            <span
+              key={part}
+              role="slider"
+              tabIndex={0}
+              data-part={part}
+              aria-label={label + ["起点", "平移", "终点"][i]}
+              aria-valuenow={value}
+              aria-valuemin={part === "end" ? selected.start + min : full.start}
+              aria-valuemax={
+                part === "start"
+                  ? selected.end - min
+                  : part === "pan"
+                    ? full.end - width
+                    : full.end
+              }
+              onKeyDown={(e) => {
+                const step = Math.max(
+                  min,
+                  (part === "pan" ? width : span) / 50,
+                );
+                const delta = (
+                  {
+                    ArrowLeft: -step,
+                    ArrowRight: step,
+                    Home: -span,
+                    End: span,
+                  } as Record<string, number>
+                )[e.key];
+                if (delta === undefined) return;
+                e.preventDefault();
+                commit(move(selected, part, delta));
+              }}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function ConcurrentChart({
+  controls,
   metric,
   view,
   legend,
@@ -58,6 +222,7 @@ function ConcurrentChart({
   onZoom,
   monthly,
 }: {
+  controls: TimeControls;
   metric: Quantity;
   view: Timeline;
   legend: Legend;
@@ -70,9 +235,18 @@ function ConcurrentChart({
   const series = view.metrics[metric];
   const textSize = useChartTextSize();
   const [drag, setDrag] = useState<[number, number]>();
-  const [cursorIndex, setCursorIndex] = useState<number>();
+
   const dragStart = useRef<number | null>(null);
   const points = series?.points ?? EMPTY_POINTS;
+  const cursorIndex =
+    controls.cursorTime === null || !points.length
+      ? undefined
+      : nearestPoint(points, controls.cursorTime);
+  function setCursorIndex(index?: number) {
+    controls.setCursorTime(
+      index === undefined ? null : (points[index]?.[0] ?? null),
+    );
+  }
   const cursor = cursorIndex === undefined ? undefined : points[cursorIndex];
   const unit = metric === "speed" ? "m/s" : "°";
   const cursorTime = cursor
@@ -164,16 +338,21 @@ function ConcurrentChart({
   }
   return (
     <section className="ww-concurrent-timeline">
-      <h3>{label}同期</h3>
-      {series && (
-        <p>
-          A 有效 {series.counts[0]} · B 有效 {series.counts[1]} · 同期{" "}
-          {series.paired} {monthly ? "个月" : "条"}
-          {!monthly &&
-            series.visible > points.length &&
-            ` · 绘图抽样 ${points.length} 点`}
-        </p>
-      )}
+      <h3>
+        {label}同期
+        {series && (
+          <small>
+            {" "}
+            · {series.paired.toLocaleString()} {monthly ? "个月" : "条"}{" "}
+            <span
+              tabIndex={0}
+              title={`A 有效 ${series.counts[0]} · B 有效 ${series.counts[1]}${!monthly && series.visible > points.length ? " · 绘图抽样 " + points.length + " 点" : ""}。移动鼠标或按方向键逐点查看。`}
+            >
+              ⓘ
+            </span>
+          </small>
+        )}
+      </h3>
       {points.length > 0 ? (
         <>
           <div
@@ -192,9 +371,7 @@ function ConcurrentChart({
                   ),
                 )}
               </>
-            ) : (
-              <span>移动鼠标查看数值，键盘可用方向键逐点查看。</span>
-            )}
+            ) : null}
           </div>
           <SourceLegend items={legend} hidden={hidden} onToggle={onToggle} />
           <div
@@ -230,17 +407,21 @@ function ConcurrentChart({
               )
                 return;
               if (key !== "Escape") event.preventDefault();
-              setCursorIndex((current) => {
-                if (key === "Escape") return undefined;
-                if (key === "Home") return 0;
-                if (key === "End") return points.length - 1;
-                const offset = key === "ArrowRight" ? 1 : -1;
-                return Math.min(
-                  points.length - 1,
-                  Math.max(0, (current ?? 0) + offset),
+              if (key === "Escape") setCursorIndex();
+              else if (key === "Home") setCursorIndex(0);
+              else if (key === "End") setCursorIndex(points.length - 1);
+              else
+                setCursorIndex(
+                  Math.min(
+                    points.length - 1,
+                    Math.max(
+                      0,
+                      (cursorIndex ?? 0) + (key === "ArrowRight" ? 1 : -1),
+                    ),
+                  ),
                 );
-              });
             }}
+            onBlur={() => setCursorIndex()}
           >
             <svg
               viewBox={`0 0 900 ${bottom + 2 * axisSize + 24}`}
@@ -424,6 +605,15 @@ function ConcurrentChart({
             : "未选择" + label + "通道。"}
         </p>
       )}
+      {series && (
+        <TimeSlider
+          {...controls}
+          left={left}
+          right={right}
+          label={label}
+          commit={onZoom}
+        />
+      )}
     </section>
   );
 }
@@ -436,7 +626,23 @@ export function ConcurrentCharts({ result }: { result: ConcurrentComparison }) {
   const [error, setError] = useState("");
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
-  const range = detail ?? result;
+  const [cursorTime, setCursorTime] = useState<number | null>(null);
+  const [draft, setDraft] = useState<Range>();
+  const selected = draft ?? detail ?? result;
+  const controls = {
+    full: result,
+    selected,
+    preview: (range?: Range) => {
+      if (request.current && !request.current.signal.aborted) {
+        request.current.abort();
+        setBusy(false);
+      }
+      setDraft(range);
+    },
+    cursorTime,
+    setCursorTime,
+  };
+  const range = monthly && draft ? { ...result, ...draft } : (detail ?? result);
   const view: Timeline = monthly
     ? {
         ...range,
@@ -484,12 +690,16 @@ export function ConcurrentCharts({ result }: { result: ConcurrentComparison }) {
     };
   }
   function reset() {
+    setDraft(undefined);
+    setCursorTime(null);
     request.current?.abort();
     setBusy(false);
     setError("");
     setDetail(undefined);
   }
   async function zoom(range: Range) {
+    setDraft(undefined);
+    setCursorTime(null);
     const window = {
       start: Math.max(result.start, range.start),
       end: Math.min(result.end, range.end),
@@ -507,6 +717,7 @@ export function ConcurrentCharts({ result }: { result: ConcurrentComparison }) {
     const controller = new AbortController();
     request.current = controller;
     setError("");
+    setDraft(window);
     setBusy(true);
     try {
       const timeline = await api<Timeline>(
@@ -518,7 +729,10 @@ export function ConcurrentCharts({ result }: { result: ConcurrentComparison }) {
     } catch (cause) {
       if (!controller.signal.aborted) setError((cause as Error).message);
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) {
+        setBusy(false);
+        setDraft(undefined);
+      }
     }
   }
   const windowLabel = (stamp: number) =>
@@ -530,7 +744,6 @@ export function ConcurrentCharts({ result }: { result: ConcurrentComparison }) {
     <div className="ww-concurrent-charts">
       {result.metrics.speed && (
         <section className="ww-concurrent-summary">
-          <h3>月均风速对比（m/s）</h3>
           {result.metrics.speed && (
             <p className="ww-inline-note">
               {result.config.aggregation === "hourly" ? "完整小时" : "原始步长"}{" "}
@@ -540,60 +753,63 @@ export function ConcurrentCharts({ result }: { result: ConcurrentComparison }) {
                 : " · 按各自有效样本统计"}
             </p>
           )}
-          <p className="ww-inline-note">
-            按选定时段的自然月汇总；全期平均按所选整段有效样本加权，多年时段合并统计。
-          </p>
-          <div
-            className="ww-table-scroll"
-            role="region"
-            aria-label="月均风速结论表"
-            tabIndex={0}
-          >
-            <table className="ww-result-table">
-              <thead>
-                <tr>
-                  <th scope="col">数据</th>
-                  {Array.from({ length: 12 }, (_, index) => (
-                    <th scope="col" key={index}>
-                      {index + 1} 月
-                    </th>
-                  ))}
-                  <th scope="col">全期平均</th>
-                </tr>
-              </thead>
-              <tbody>
-                {result.summary.monthly_speed.map((row, index) => (
-                  <tr key={index}>
-                    <th scope="row">{names[index]}</th>
-                    {row.map((value, month) => (
-                      <td key={month}>
-                        {value === null ? "—" : value.toFixed(2)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-                {result.config.paired_only && result.metrics.speed && (
+          <details>
+            <summary>逐月平均风速对比表（m/s）</summary>
+            <p className="ww-inline-note">
+              按选定时段的自然月汇总；全期平均按所选整段有效样本加权，多年时段合并统计。
+            </p>
+            <div
+              className="ww-table-scroll"
+              role="region"
+              aria-label="月均风速结论表"
+              tabIndex={0}
+            >
+              <table className="ww-result-table">
+                <thead>
                   <tr>
-                    <th scope="row">差值（A − B）</th>
-                    {result.summary.monthly_speed[0].map((a, i) => {
-                      const b = result.summary.monthly_speed[1][i];
-                      const delta =
-                        a == null || b == null
-                          ? null
-                          : Number((a - b).toFixed(2));
-                      return (
-                        <td key={i}>
-                          {delta == null
-                            ? "—"
-                            : (delta > 0 ? "+" : "") + delta.toFixed(2)}
-                        </td>
-                      );
-                    })}
+                    <th scope="col">数据</th>
+                    {Array.from({ length: 12 }, (_, index) => (
+                      <th scope="col" key={index}>
+                        {index + 1} 月
+                      </th>
+                    ))}
+                    <th scope="col">全期平均</th>
                   </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {result.summary.monthly_speed.map((row, index) => (
+                    <tr key={index}>
+                      <th scope="row">{names[index]}</th>
+                      {row.map((value, month) => (
+                        <td key={month}>
+                          {value === null ? "—" : value.toFixed(2)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                  {result.config.paired_only && result.metrics.speed && (
+                    <tr>
+                      <th scope="row">差值（A − B）</th>
+                      {result.summary.monthly_speed[0].map((a, i) => {
+                        const b = result.summary.monthly_speed[1][i];
+                        const delta =
+                          a == null || b == null
+                            ? null
+                            : Number((a - b).toFixed(2));
+                        return (
+                          <td key={i}>
+                            {delta == null
+                              ? "—"
+                              : (delta > 0 ? "+" : "") + delta.toFixed(2)}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </details>
         </section>
       )}
       <div className="ww-concurrent-zoom">
@@ -632,8 +848,8 @@ export function ConcurrentCharts({ result }: { result: ConcurrentComparison }) {
           </button>
         </div>
         <p className="ww-inline-note">
-          拖选任一图的时间段可同步放大两张曲线。{windowLabel(view.start)} →{" "}
-          {windowLabel(view.end)}
+          <span title="拖选任一图的时间段可同步放大两张曲线。">ⓘ</span>{" "}
+          {windowLabel(selected.start)} → {windowLabel(selected.end)}
         </p>
         {monthly && (
           <p className="ww-inline-note">
@@ -644,7 +860,7 @@ export function ConcurrentCharts({ result }: { result: ConcurrentComparison }) {
         {error && <p role="alert">{error}</p>}
       </div>
       <ConcurrentChart
-        key={`speed-${mode}-${view.start}-${view.end}`}
+        controls={controls}
         {...visibility("speed")}
         metric="speed"
         view={view}
@@ -653,7 +869,7 @@ export function ConcurrentCharts({ result }: { result: ConcurrentComparison }) {
         onZoom={(range) => void zoom(range)}
       />
       <ConcurrentChart
-        key={`direction-${mode}-${view.start}-${view.end}`}
+        controls={controls}
         {...visibility("direction")}
         metric="direction"
         view={view}

@@ -61,25 +61,35 @@ export function frequencyAxisMaximum(maximum: number) {
 
 export function useSeries() {
   const c = useChartColors();
-  const palette = [c.windSpeed, c.windPower, c.iecB, c.iecC, c.tiMean, c.tiStd];
-  const fields: Record<string, string> = {
-    mean_speed: c.windSpeed,
-    frequency: c.windSpeed,
-    density: c.windSpeed,
-    power_density: c.windPower,
-    energy_frequency: c.windPower,
-    fitted_frequency: c.fitLine,
-    representative: c.ti,
-    IEC_A: c.iecA,
-    IEC_B: c.iecB,
-    IEC_C: c.iecC,
-    mean: c.tiMean,
-    std: c.tiStd,
-    characteristic: c.tiCharacteristic,
+  const keys = [
+    "windSpeed",
+    "windPower",
+    "iecB",
+    "iecC",
+    "tiMean",
+    "tiStd",
+  ] as const;
+  const palette = keys.map((k) => c[k]);
+  const fields: Record<string, keyof typeof c> = {
+    mean_speed: "windSpeed",
+    frequency: "windSpeed",
+    density: "windSpeed",
+    power_density: "windPower",
+    energy_frequency: "windPower",
+    fitted_frequency: "fitLine",
+    representative: "ti",
+    IEC_A: "iecA",
+    IEC_B: "iecB",
+    IEC_C: "iecC",
+    mean: "tiMean",
+    std: "tiStd",
+    characteristic: "tiCharacteristic",
   };
+  const seriesKey = (field: string, index: number) =>
+    fields[field] ?? keys[index % keys.length];
   return {
     palette,
-    seriesColor: (field: string, index: number) =>
-      fields[field] ?? palette[index % palette.length],
+    seriesKey,
+    seriesColor: (field: string, index: number) => c[seriesKey(field, index)],
   };
 }

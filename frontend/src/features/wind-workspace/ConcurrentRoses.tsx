@@ -10,7 +10,7 @@ type Row = {
   energy_frequency?: number | null;
 };
 export type Roses = { direction: Row[][]; energy: Row[][] };
-export type Legend = { name: string; color: string }[];
+export type Legend = { name: string; color: string; colorKey?: string }[];
 type Visibility = { hidden: number | null; onToggle: (side: number) => void };
 
 export function SourceLegend({
@@ -20,7 +20,7 @@ export function SourceLegend({
 }: { items: Legend } & Visibility) {
   return (
     <div className="ww-plot-legend" role="group" aria-label="数据来源">
-      {items.map(({ name, color }, side) => (
+      {items.map(({ name, color, colorKey }, side) => (
         <button
           key={name}
           type="button"
@@ -31,7 +31,12 @@ export function SourceLegend({
           onClick={() => onToggle(side)}
         >
           <span>
-            <i style={{ borderColor: color }} />
+            <i
+              data-color-key={
+                colorKey ?? (side === 0 ? "windSpeed" : "compareSeries")
+              }
+              style={{ borderColor: color }}
+            />
             {name}
           </span>
         </button>
@@ -63,6 +68,11 @@ export function ConcurrentRoses({
     ];
     return names.map((name, i) => ({
       color: palette[i],
+      colorKey: i
+        ? "compareSeries"
+        : isEnergy
+          ? "windEnergyRose"
+          : "windDirection",
       name:
         name +
         (isEnergy ? "风能" : "风向") +
@@ -99,6 +109,7 @@ export function ConcurrentRoses({
             energy={isEnergy}
             rose={style}
             compact
+            colorKey={items[a.length ? 0 : 1].colorKey}
             lineColor={items[a.length ? 0 : 1].color}
             overlay={
               a.length && b.length

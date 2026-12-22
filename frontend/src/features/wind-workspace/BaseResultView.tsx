@@ -316,6 +316,7 @@ function MovableMeanLabel({
       y={y + offset.y}
       textAnchor="end"
       fontSize={size}
+      data-color-key={"meanLine"}
       fill={c.meanLine}
       stroke="white"
       strokeWidth="3"
@@ -406,7 +407,7 @@ export function CartesianPlot({
 }) {
   const textSize = useChartTextSize();
   const c = useChartColors();
-  const { palette, seriesColor } = useSeries();
+  const { palette, seriesColor, seriesKey } = useSeries();
   const isAnnual = outputId === "reference-years";
   const isTI = outputId === "turbulence";
   const isFrequency = outputId === "frequency" || outputId === "weibull";
@@ -611,6 +612,11 @@ export function CartesianPlot({
                           (isFrequency ? 0.25 : 0.65),
                       )}
                       height={bottom - y(Number(row[key]), key)}
+                      data-color-key={
+                        isAnnual && row.concurrent
+                          ? "compareSeries"
+                          : seriesKey(key, k)
+                      }
                       fill={
                         isAnnual && row.concurrent
                           ? c.compareSeries
@@ -631,10 +637,7 @@ export function CartesianPlot({
                             : 0.8
                       }
                     >
-                      <title>
-                        {label(row)} · {labels[key]}：{display(row[key])}
-                        {row.complete === false ? "（不完整周年）" : ""}
-                      </title>
+                      <title>{`${label(row)} · ${labels[key]}：${display(row[key])}${row.complete === false ? "（不完整周年）" : ""}`}</title>
                     </rect>
                   ),
               )
@@ -643,6 +646,7 @@ export function CartesianPlot({
                 <polyline
                   data-chart-motion="line"
                   fill="none"
+                  data-color-key={seriesKey(key, k)}
                   stroke={seriesColor(key, k)}
                   strokeWidth={compact && dual ? 2.5 : EXCEL.lineWidth}
                   strokeDasharray={
@@ -678,6 +682,7 @@ export function CartesianPlot({
                           width="12"
                           height="12"
                           transform={`rotate(45 ${cx} ${cy})`}
+                          data-color-key={seriesKey(key, k)}
                           fill={seriesColor(key, k)}
                         />
                       ) : (
@@ -686,12 +691,11 @@ export function CartesianPlot({
                           y={cy - 5}
                           width="10"
                           height="10"
+                          data-color-key={seriesKey(key, k)}
                           fill={seriesColor(key, k)}
                         />
                       )}
-                      <title>
-                        {label(row)} · {labels[key]}：{display(row[key])}
-                      </title>
+                      <title>{`${label(row)} · ${labels[key]}：${display(row[key])}`}</title>
                     </g>
                   ) : (
                     <circle
@@ -701,11 +705,10 @@ export function CartesianPlot({
                       cx={cx}
                       cy={cy}
                       r={EXCEL.marker}
+                      data-color-key={seriesKey(key, k)}
                       fill={seriesColor(key, k)}
                     >
-                      <title>
-                        {label(row)} · {labels[key]}：{display(row[key])}
-                      </title>
+                      <title>{`${label(row)} · ${labels[key]}：${display(row[key])}`}</title>
                     </circle>
                   );
                 })}
@@ -719,11 +722,12 @@ export function CartesianPlot({
             x2={right}
             y1={y(densityMean, "density")}
             y2={y(densityMean, "density")}
+            data-color-key={"meanLine"}
             stroke={c.meanLine}
             strokeWidth="2"
             strokeDasharray="6 4"
           >
-            <title>月均空气密度的平均值 {densityMean.toFixed(3)} kg/m³</title>
+            <title>{`月均空气密度的平均值 ${densityMean.toFixed(3)} kg/m³`}</title>
           </line>
         )}
         {means
@@ -737,6 +741,7 @@ export function CartesianPlot({
                 x2={right}
                 y1={y(Number(m.mean_speed), "mean_speed")}
                 y2={y(Number(m.mean_speed), "mean_speed")}
+                data-color-key={"meanLine"}
                 stroke={c.meanLine}
                 strokeWidth="2"
               />
@@ -806,6 +811,7 @@ export function CartesianPlot({
                 y={top - axisSize - 12}
                 textAnchor="end"
                 fontSize={axisSize}
+                data-color-key={"windPower"}
                 fill={palette[1]}
               >
                 风功率密度 (W/m²)
@@ -831,13 +837,21 @@ export function CartesianPlot({
           {isAnnual ? (
             <>
               <span>
-                <i className="box" style={{ backgroundColor: palette[0] }} />
+                <i
+                  className="box"
+                  data-color-key="windSpeed"
+                  style={{ backgroundColor: palette[0] }}
+                />
                 周年均值（蓝柱）
               </span>
               {bars && showConcurrent && (
-                <span style={{ color: c.compareSeries }}>
+                <span
+                  data-color-key="compareSeries"
+                  style={{ color: c.compareSeries }}
+                >
                   <i
                     className="box"
+                    data-color-key="compareSeries"
                     style={{ backgroundColor: c.compareSeries }}
                   />
                   实测同期（黄柱）
@@ -847,7 +861,10 @@ export function CartesianPlot({
                 .filter((mean) => numeric(mean.mean_speed))
                 .map((mean, index) => (
                   <span key={String(mean.years ?? index)}>
-                    <i style={{ borderColor: c.meanLine }} />
+                    <i
+                      data-color-key="meanLine"
+                      style={{ borderColor: c.meanLine }}
+                    />
                     {String(mean.years ?? rows.length)} 年中尺度均值线{" "}
                     {Number(mean.mean_speed).toFixed(3)} m/s
                   </span>
@@ -855,7 +872,11 @@ export function CartesianPlot({
             </>
           ) : (
             used.map((key, i) => (
-              <span key={key} style={{ color: seriesColor(key, i) }}>
+              <span
+                data-color-key={seriesKey(key, i)}
+                key={key}
+                style={{ color: seriesColor(key, i) }}
+              >
                 <i style={{ borderColor: seriesColor(key, i) }} />
                 {labels[key]}
               </span>
@@ -955,6 +976,7 @@ export function ScatterPlot({
           cx={x(a)}
           cy={y(b)}
           r="2"
+          data-color-key={"windSpeed"}
           fill={palette[0]}
           opacity=".45"
         />
@@ -970,6 +992,7 @@ export function ScatterPlot({
             y2={y(
               Number(row.slope) * Number(row.x_max) + Number(row.intercept),
             )}
+            data-color-key={"windPower"}
             stroke={palette[1]}
             strokeWidth="4"
             strokeDasharray="6 4"
@@ -1052,12 +1075,19 @@ export function WindProfilePlot({
       fontSize={textSize(13)}
     >
       <rect width="900" height="350" fill="white" />
-      <circle cx="330" cy="15" r="5" fill={palette[0]} />
+      <circle
+        cx="330"
+        cy="15"
+        r="5"
+        data-color-key={"windSpeed"}
+        fill={palette[0]}
+      />
       <text x="342" y="20" fill={EXCEL.text}>
         实测均值
       </text>
       <path
         d="M450 15h32"
+        data-color-key={"windPower"}
         stroke={palette[1]}
         strokeDasharray="5 3"
         strokeWidth="2"
@@ -1106,6 +1136,7 @@ export function WindProfilePlot({
       <polyline
         points={curve}
         fill="none"
+        data-color-key={"windPower"}
         stroke={palette[1]}
         strokeDasharray="5 3"
         strokeWidth="2"
@@ -1116,11 +1147,10 @@ export function WindProfilePlot({
           cx={x(p.mean_speed)}
           cy={y(p.height)}
           r="5"
+          data-color-key={"windSpeed"}
           fill={palette[0]}
         >
-          <title>
-            {p.height}m：{p.mean_speed.toFixed(4)}m/s
-          </title>
+          <title>{`${p.height}m：${p.mean_speed.toFixed(4)}m/s`}</title>
         </circle>
       ))}
       <text x="65" y="20" fontSize={textSize(13)} fill={EXCEL.text}>
@@ -1504,11 +1534,17 @@ export function BaseResultView({
             {outputId === "monthly-hourly" ? (
               <>
                 <div className="ww-plot-legend is-dual" aria-label="小图图例">
-                  <span style={{ color: palette[0] }}>
+                  <span
+                    data-color-key="windSpeed"
+                    style={{ color: palette[0] }}
+                  >
                     <i className="diamond" style={{ background: palette[0] }} />
                     风速
                   </span>
-                  <span style={{ color: palette[1] }}>
+                  <span
+                    data-color-key="windPower"
+                    style={{ color: palette[1] }}
+                  >
                     <i className="square" style={{ background: palette[1] }} />
                     风功率密度
                   </span>

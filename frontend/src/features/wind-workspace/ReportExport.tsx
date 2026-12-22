@@ -1,6 +1,6 @@
 import { ExportPalette } from "../../app/ChartPalette";
 import { ChartPaletteContext, classicColors } from "../../app/chartReading";
-import { recolorSnapshot } from "./chartReports";
+import { savedSnapshot } from "./chartReports";
 import { useChartColors } from "../../app/chartReading";
 import { useContext, useEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
@@ -203,7 +203,7 @@ export default function ReportExport({
           run_id: String(chart.config.runId),
           output_id: String(chart.config.outputId),
           title: chart.title,
-          html: recolorSnapshot(chart.html, classicColors, exportColors),
+          html: savedSnapshot(chart, exportColors),
         });
       }
       if (format === "docx")

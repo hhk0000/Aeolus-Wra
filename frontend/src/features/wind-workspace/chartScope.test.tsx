@@ -1,3 +1,4 @@
+import { classicColors, palettes } from "../../app/chartReading";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { InteractiveResultView } from "./InteractiveResultView";
@@ -124,6 +125,7 @@ it("keeps the report controls on the report page", () => {
 });
 
 import {
+  savedSnapshot,
   cleanCharts,
   previewFor,
   rememberPreview,
@@ -362,4 +364,57 @@ it("uses sector and layout dropdowns without zoom or axis controls", async () =>
   expect(html).toContain("全风向");
   expect(html).not.toContain('type="range"');
   expect(html).not.toContain("统一坐标轴");
+});
+
+it("keeps same-color series and legend keys independent in preview and saved exports", () => {
+  const run = fixture("monthly");
+  const html =
+    '<svg><path stroke="#4F81BD" data-color-key="windSpeed"/><path data-color-key="ti" stroke="#4F81BD"/><rect data-color-key="ti" fill="rgb(79, 129, 189)"/></svg>';
+  rememberPreview(run, "monthly", {
+    run_id: run.id,
+    output_id: "monthly",
+    title: "test",
+    html,
+  });
+  expect(
+    previewFor(run, "monthly", { ...classicColors, ti: "#123456" })?.html,
+  ).toBe(
+    html
+      .replace('stroke="#4F81BD"/>', 'stroke="#123456"/>')
+      .replace("rgb(79, 129, 189)", "#123456"),
+  );
+  expect(
+    savedSnapshot(
+      {
+        id: "old",
+        title: "TI",
+        config: { outputId: "turbulence" },
+        html: '<path stroke="#4F81BD"/>',
+      },
+      { ...classicColors, ti: "#123456" },
+    ),
+  ).toBe('<path stroke="#123456"/>');
+  const colors = palettes.colorblind;
+  const chart = {
+    id: "a",
+    title: "test",
+    config: {},
+    colors,
+    html: '<path data-color-key="windPower" stroke="#D55E00"/><rect data-color-key="compareSeries" fill="#D55E00"/>',
+  };
+  expect(savedSnapshot(chart, { ...colors, compareSeries: "#123456" })).toBe(
+    chart.html.replace('fill="#D55E00"', 'fill="#123456"'),
+  );
+  expect(
+    savedSnapshot(
+      { ...chart, html: `<path stroke="${colors.windSpeed}"/>` },
+      classicColors,
+    ),
+  ).toBe('<path stroke="#4F81BD"/>');
+  expect(
+    savedSnapshot(
+      { ...chart, colors: undefined, html: '<path stroke="#4F81BD"/>' },
+      colors,
+    ),
+  ).toBe(`<path stroke="${colors.windSpeed}"/>`);
 });

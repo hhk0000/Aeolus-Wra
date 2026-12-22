@@ -112,7 +112,7 @@ export function Plot({
   activeIndex?: number | null;
   onHoverIndex?: (index: number | null) => void;
 }) {
-  const { palette: colors, seriesColor } = useSeries();
+  const { palette: colors, seriesColor, seriesKey } = useSeries();
   const { windDirection, windEnergyRose } = useChartColors();
   const textSize = useChartTextSize();
   const [hover, setHover] = useState("");
@@ -397,6 +397,9 @@ export function Plot({
                       {rose === "filled" && (
                         <path
                           d={`M${p1} A${r1},${r1} 0 0 1 ${p2} L${p3} A${base},${base} 0 0 0 ${p4} Z`}
+                          data-color-key={
+                            energy ? "windEnergyRose" : "windDirection"
+                          }
                           fill={energy ? windEnergyRose : windDirection}
                         />
                       )}
@@ -415,6 +418,7 @@ export function Plot({
                   <polygon
                     points={rows.map((r) => rp(r).join(",")).join(" ")}
                     fill="none"
+                    data-color-key={energy ? "windEnergyRose" : "windDirection"}
                     stroke={energy ? windEnergyRose : windDirection}
                     strokeWidth="2"
                   />
@@ -484,6 +488,7 @@ export function Plot({
                               x={j ? R + 6 : L - 6}
                               y={T + (i * (B - T)) / 4}
                               textAnchor={j ? "start" : "end"}
+                              data-color-key={seriesKey(f, j)}
                               fill={seriesColor(f, j)}
                               fontSize={textSize(13)}
                             >
@@ -528,6 +533,7 @@ export function Plot({
                             y={y(Number(r[f]), f)}
                             width={barW * (density ? 1 : 0.9)}
                             height={Math.max(0, B - y(Number(r[f]), f))}
+                            data-color-key={seriesKey(f, j)}
                             fill={seriesColor(f, j)}
                           >
                             <title>
@@ -550,6 +556,7 @@ export function Plot({
                             .filter(Boolean)
                             .join(" ")}
                           fill="none"
+                          data-color-key={seriesKey(f, j)}
                           stroke={seriesColor(f, j)}
                           strokeWidth={
                             dualAxis
@@ -586,6 +593,7 @@ export function Plot({
                                     width={rows.length > 16 ? 10 : 13}
                                     height={rows.length > 16 ? 10 : 13}
                                     transform={`rotate(45 ${x(i)} ${y(Number(r[f]), f)})`}
+                                    data-color-key={seriesKey(f, j)}
                                     fill={seriesColor(f, j)}
                                   />
                                 ) : (
@@ -597,6 +605,7 @@ export function Plot({
                                     }
                                     width={rows.length > 16 ? 8 : 9}
                                     height={rows.length > 16 ? 8 : 9}
+                                    data-color-key={seriesKey(f, j)}
                                     fill={seriesColor(f, j)}
                                   />
                                 )}
@@ -614,6 +623,7 @@ export function Plot({
                                 cx={x(i)}
                                 cy={y(Number(r[f]), f)}
                                 r={EXCEL.marker}
+                                data-color-key={seriesKey(f, j)}
                                 fill={seriesColor(f, j)}
                                 onMouseEnter={() => setHover(formatHover(r, f))}
                               >
@@ -642,6 +652,7 @@ export function Plot({
                         cx={x(highlightedBin)}
                         cy={y(Number(value), field)}
                         r="6"
+                        data-color-key={seriesKey(field, index)}
                         fill={color}
                         stroke="white"
                         strokeWidth="2"
@@ -700,6 +711,7 @@ export function Plot({
                       textAnchor="start"
                       fontSize={axisSize}
                       fontWeight="600"
+                      data-color-key={seriesKey(fields[0], 0)}
                       fill={seriesColor(fields[0], 0)}
                     >
                       风速 (m/s)
@@ -710,6 +722,7 @@ export function Plot({
                       textAnchor="end"
                       fontSize={axisSize}
                       fontWeight="600"
+                      data-color-key={"windPower"}
                       fill={colors[1]}
                     >
                       风功率密度 (W/m²)
@@ -721,6 +734,9 @@ export function Plot({
                     textAnchor="middle"
                     fontSize={textSize(13)}
                     fontWeight="600"
+                    data-color-key={
+                      fields.length ? seriesKey(fields[0], 0) : undefined
+                    }
                     fill={
                       fields.length ? seriesColor(fields[0], 0) : EXCEL.text
                     }
@@ -773,6 +789,7 @@ export function Plot({
                             cx={x(effectiveIndex)}
                             cy={cyVal}
                             r="9"
+                            data-color-key={seriesKey(f, j)}
                             fill={color}
                             opacity="0.2"
                           />
@@ -780,6 +797,7 @@ export function Plot({
                             cx={x(effectiveIndex)}
                             cy={cyVal}
                             r="5.5"
+                            data-color-key={seriesKey(f, j)}
                             fill={color}
                             stroke="#ffffff"
                             strokeWidth="2.5"
@@ -887,10 +905,16 @@ export function Plot({
                   disabled={active && fields.length === 1}
                   onClick={() => onToggle(f)}
                 >
-                  <span style={{ color }}>{label}</span>
+                  <span data-color-key={seriesKey(f, j)} style={{ color }}>
+                    {label}
+                  </span>
                 </button>
               ) : (
-                <span key={f} style={{ color }}>
+                <span
+                  data-color-key={seriesKey(f, j)}
+                  key={f}
+                  style={{ color }}
+                >
                   {label}
                 </span>
               );

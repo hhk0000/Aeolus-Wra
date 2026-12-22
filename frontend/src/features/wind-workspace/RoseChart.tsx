@@ -21,6 +21,7 @@ export function RoseChart({
   comparison = false,
   radialMax,
   lineColor,
+  colorKey,
   overlay,
   activeIndex = null,
   onHoverIndex,
@@ -35,6 +36,7 @@ export function RoseChart({
   comparison?: boolean;
   radialMax?: number;
   lineColor?: string;
+  colorKey?: string;
   overlay?: { rows: Row[]; color: string };
   activeIndex?: number | null;
   onHoverIndex?: (index: number | null) => void;
@@ -71,6 +73,7 @@ export function RoseChart({
   const maxR = labelR - labelGap;
   const key = energy ? "energy_frequency" : "frequency";
   const c = useChartColors();
+  const lineKey = colorKey ?? (energy ? "windEnergyRose" : "windDirection");
   const color = lineColor ?? (energy ? c.windEnergyRose : c.windDirection);
   const rawMax = Math.max(
     0.001,
@@ -232,6 +235,7 @@ export function RoseChart({
                 y={label[1] + Math.round(compassSize * 0.32)}
                 textAnchor="middle"
                 fontSize={compassSize}
+                data-color-key={isHighlighted ? lineKey : undefined}
                 fill={isHighlighted ? color : EXCEL.text}
               >
                 {String(r.label ?? a)}
@@ -260,6 +264,7 @@ export function RoseChart({
                     ? 0.16
                     : 0
               }
+              data-color-key={lineKey}
               stroke={color}
               strokeWidth={comparison ? (miniature ? 7 : 3.5) : 2}
             />
@@ -272,6 +277,7 @@ export function RoseChart({
                   .join(" ")}
                 fill={rose === "filled" ? overlay.color : "none"}
                 fillOpacity={rose === "filled" ? 0.18 : 0}
+                data-color-key={"compareSeries"}
                 stroke={overlay.color}
                 strokeWidth="4"
               />
@@ -285,6 +291,7 @@ export function RoseChart({
                   cx={p[0]}
                   cy={p[1]}
                   r={3}
+                  data-color-key={lineKey}
                   fill={color}
                 />
               );
@@ -301,6 +308,7 @@ export function RoseChart({
                 y1={cy}
                 x2={activeRayEnd[0]}
                 y2={activeRayEnd[1]}
+                data-color-key={lineKey}
                 stroke={color}
                 strokeWidth="2"
                 strokeDasharray="5 4"
@@ -311,6 +319,7 @@ export function RoseChart({
                 cx={activePoint[0]}
                 cy={activePoint[1]}
                 r={compact ? 11 : 8}
+                data-color-key={lineKey}
                 fill={color}
                 opacity="0.22"
               />
@@ -318,6 +327,7 @@ export function RoseChart({
                 cx={activePoint[0]}
                 cy={activePoint[1]}
                 r={compact ? 6.5 : 5}
+                data-color-key={lineKey}
                 fill={color}
                 stroke="#ffffff"
                 strokeWidth="2.5"
@@ -348,6 +358,7 @@ export function RoseChart({
               x={framePadding}
               y={32}
               fontSize={compact ? 24 : EXCEL.tickSize + 3}
+              data-color-key={lineKey}
               fill={color}
             >
               {hoverText}

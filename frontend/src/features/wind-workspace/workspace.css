@@ -5404,7 +5404,11 @@
   align-items: center;
   gap: 8px;
 }
-.ww-assessment-config .ww-primary-tabs button .ww-step-dot {
+.ww-assessment-config .ww-primary-tabs button .ww-assessment-tree-caret,
+.ww-assessment-config
+  .ww-primary-tabs
+  button:not(:has(.ww-assessment-tree-caret))
+  .ww-step-dot {
   margin-left: auto;
 }
 .ww-assessment-config .ww-step-dot-ready {

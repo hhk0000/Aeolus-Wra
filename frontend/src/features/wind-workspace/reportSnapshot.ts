@@ -77,6 +77,10 @@ export function copyFigure(svg: SVGSVGElement, title: string) {
       text.setAttribute("font-size", "15");
       text.setAttribute("fill", item.style.color || EXCEL.text);
       text.textContent = label;
+      const key = item.dataset.colorKey ?? mark?.dataset.colorKey;
+      if (key) rect.setAttribute("data-color-key", key);
+      if (item.dataset.colorKey && item.style.color)
+        text.setAttribute("data-color-key", item.dataset.colorKey);
       copy.append(rect, text);
       x += width;
     }

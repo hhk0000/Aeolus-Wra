@@ -9,9 +9,11 @@ from urllib.parse import unquote
 from zipfile import ZipFile
 
 import pytest
+from docx import Document
 from fastapi.testclient import TestClient
 from wind_platform.main import create_app
 from wind_platform.services import project_archive
+from wind_platform.services.report_catalog import release
 from wind_platform.services.store import LocalStore
 
 PROJECTS = "/api/v1/projects"
@@ -377,3 +379,48 @@ def test_delete_report_history_item(client):
 
     assert client.delete(f"{HISTORY}/{first_id}").status_code == 404
     assert client.delete(f"{HISTORY}/../bad").status_code in (404, 422)
+
+
+def test_assessment_export_full_multipart_form(client):
+    create(client, "full")
+    source = upload(client, f"{REPORTS}/assessment/files/source", None, "wind.txt", SOURCE)
+    energy = upload(client, f"{REPORTS}/mesoscale/energy/parse", None, "energy.csv", ENERGY)
+    options = dict(
+        source_id=source["id"],
+        density=1.2,
+        analysis_year=2023,
+        density_reference_height_m=100,
+        hub_height_m=120,
+        hub_density=1.198,
+        wind_shear_exponent=0.14,
+        period_start="2023-01-01",
+        period_end="2024-01-01",
+    )
+    run = client.post(f"{REPORTS}/assessment/runs", json=options)
+    assert run.status_code == 200, run.text
+    template = Document(BytesIO(release("mesoscale", "1.3.7")[0]))
+    losses = {row.cells[0].text: 2 for row in template.tables[-1].rows[2:-2]}
+    fields = {
+        **options,
+        "run_id": run.json()["id"],
+        "project_id": "full",
+        "project": "Wind",
+        "region": "North",
+        "lat": 40,
+        "lon": 110,
+        "alt": 800,
+        "factor": 75,
+        "weibull_method": "moments",
+        "extreme": "{}",
+        "energy_id": energy["id"],
+        "energy_config": json.dumps({"consider_curtailment": True}),
+        "energy_sensitivity": json.dumps({"standard": losses}),
+        "chart_colors": json.dumps({"windSpeed": "#123456"}),
+    }
+    assert len(fields) == 23
+    # Exercise the multipart parser at the limit, including room for future options.
+    fields.update({f"reserved_{i}": "1" for i in range(9)})
+    response = client.post(EXPORT, files={k: (None, str(v)) for k, v in fields.items()})
+    assert response.status_code == 200, response.text[:400]
+    with ZipFile(BytesIO(response.content)) as doc:
+        assert "word/document.xml" in doc.namelist()

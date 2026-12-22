@@ -437,6 +437,7 @@ function ConcurrentChart({
                     data-side={side}
                     d={paths[side]}
                     fill="none"
+                    data-color-key={side === 0 ? "windSpeed" : "compareSeries"}
                     stroke={legend[side].color}
                     strokeWidth={side === 0 ? 1.6 : 2}
                     strokeLinecap="round"
@@ -452,6 +453,9 @@ function ConcurrentChart({
                           cx={x(point[0])}
                           cy={y(value)}
                           r="3.5"
+                          data-color-key={
+                            side === 0 ? "windSpeed" : "compareSeries"
+                          }
                           fill={legend[side].color}
                         />
                       );
@@ -496,6 +500,9 @@ function ConcurrentChart({
                       cx={x(cursor[0])}
                       cy={y(value)}
                       r="5"
+                      data-color-key={
+                        side === 0 ? "windSpeed" : "compareSeries"
+                      }
                       fill={legend[side].color}
                       stroke="white"
                       strokeWidth="1.5"

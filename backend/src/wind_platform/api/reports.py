@@ -491,7 +491,7 @@ class EnergySensitivityOptions(BaseModel):
 @router.post("/reports/templates/{key}/{version}/export")
 async def export_registered(key: str, version: str, request: Request):
     data, render = release(key, version)
-    async with request.form(max_files=2, max_fields=24) as form:
+    async with request.form(max_files=2, max_fields=32) as form:
         chart_colors = {}
         if key == "mesoscale" and form.get("chart_colors"):
             try:

@@ -31,17 +31,17 @@ from wind_platform.services.analysis import (
     run_long_term,
 )
 from wind_platform.services.comparison import ComparisonOptions, compare_towers
-from wind_platform.services.rose_periods import rose_periods
-from wind_platform.services.feasibility_extreme import FeasibilityExtreme, compare_extremes
 from wind_platform.services.concurrent import (
     ConcurrentOptions,
     ConcurrentWindow,
     compare_concurrent,
 )
+from wind_platform.services.feasibility_extreme import FeasibilityExtreme, compare_extremes
 from wind_platform.services.measured_direction import run_measured_direction
 from wind_platform.services.merging import MergeDatasetsOptions, merge_datasets
 from wind_platform.services.processing import ProcessingOptions, process
 from wind_platform.services.review import ReviewOptions, review
+from wind_platform.services.rose_periods import rose_periods
 
 router = APIRouter(tags=["wind-resource"])
 MAX_FILE_BYTES = 32 * 1024 * 1024

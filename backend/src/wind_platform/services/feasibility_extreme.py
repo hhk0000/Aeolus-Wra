@@ -38,8 +38,10 @@ def compare_extremes(config: FeasibilityExtreme):
     station = None
     bases = {}
     if fit:
-        if not fit.confirmed or len(fit.years) != len(fit.maxima) or any(
-            b != a + 1 for a, b in zip(fit.years, fit.years[1:], strict=False)
+        if (
+            not fit.confirmed
+            or len(fit.years) != len(fit.maxima)
+            or any(b != a + 1 for a, b in zip(fit.years, fit.years[1:], strict=False))
         ):
             raise CalculationError("请确认独立、同质、连续升序的逐年最大10分钟平均风速，每年一值。")
         station = extreme_gumbel(fit.maxima, 50, fit.interpolate)
@@ -55,19 +57,20 @@ def compare_extremes(config: FeasibilityExtreme):
     rows = []
     for height in dict.fromkeys(config.heights):
         estimates = {
-            name: value * (height / base) ** config.shear
-            for name, (value, base) in bases.items()
+            name: value * (height / base) ** config.shear for name, (value, base) in bases.items()
         }
         method = max(estimates, key=estimates.get)
         maximum = estimates[method]
         standard = maximum * sqrt(config.density / STANDARD_DENSITY)
-        rows.append({
-            "height": height,
-            "methods": estimates,
-            "method": method,
-            "maximum": maximum,
-            "gust": maximum * config.gust if config.gust is not None else None,
-            "standard": standard,
-            "wind_class": reference_wind_class(standard),
-        })
+        rows.append(
+            {
+                "height": height,
+                "methods": estimates,
+                "method": method,
+                "maximum": maximum,
+                "gust": maximum * config.gust if config.gust is not None else None,
+                "standard": standard,
+                "wind_class": reference_wind_class(standard),
+            }
+        )
     return {"station": station, "bases": bases, "rows": rows}

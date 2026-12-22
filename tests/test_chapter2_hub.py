@@ -48,9 +48,7 @@ class SyntheticStore:
             meta,
             1735689600 + t * 600,
             {
-                "WS": 6
-                + 2 * np.sin(t * 2 * np.pi / 144)
-                + 1.5 * np.cos(t * 2 * np.pi / len(t)),
+                "WS": 6 + 2 * np.sin(t * 2 * np.pi / 144) + 1.5 * np.cos(t * 2 * np.pi / len(t)),
                 "WD": (t * 13) % 360,
             },
         )
@@ -115,9 +113,7 @@ def test_sample(snapshot):
     assert month.cell(1, 1).paragraphs[0].runs[0].font.name == "Times New Roman"
 
 
-@pytest.mark.parametrize(
-    "field,value", [("tower_id", "a"), ("stage", "qc"), ("id", "wrong")]
-)
+@pytest.mark.parametrize("field,value", [("tower_id", "a"), ("stage", "qc"), ("id", "wrong")])
 def test_wrong_source(snapshot, field, value):
     run = deepcopy(snapshot)
     run["sources"]["result"][field] = value
@@ -174,8 +170,6 @@ def test_no_rounding_into_25():
     assert data[-2][0] == 20 and data[-1][0] == 20
     assert extra.count == 3 and extra.frequency == 60
     assert extra.energy_frequency == pytest.approx(
-        100
-        * (25.0001**3 + 26**3 + 30**3)
-        / (24.9999**3 + 25**3 + 25.0001**3 + 26**3 + 30**3)
+        100 * (25.0001**3 + 26**3 + 30**3) / (24.9999**3 + 25**3 + 25.0001**3 + 26**3 + 30**3)
     )
     assert sum(row[1] for row in data) + extra.energy_frequency == pytest.approx(100)

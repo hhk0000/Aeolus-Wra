@@ -205,15 +205,27 @@ def test_rose_periods_group_samples_before_normalizing(client, sectors):
         b"2024-01-31 23:50,2,0,180\n"
         b"2024-02-01 00:00,4,90,270\n"
     )
-    _, data = import_csv(client, "result", csv, [
-        {"index": 1, "quantity": "speed", "height": 80, "unit": "m/s"},
-        {"index": 2, "quantity": "direction", "height": 80, "unit": "deg"},
-        {"index": 3, "quantity": "direction", "height": 60, "unit": "deg"},
-    ])
-    run = client.post("/api/v1/analysis", json={
-        "result_id": data["id"], "start": "2024-01-31", "end": "2024-02-02",
-        "direction_channel": "c1", "density_method": "manual", "manual_density": 1.2,
-    })
+    _, data = import_csv(
+        client,
+        "result",
+        csv,
+        [
+            {"index": 1, "quantity": "speed", "height": 80, "unit": "m/s"},
+            {"index": 2, "quantity": "direction", "height": 80, "unit": "deg"},
+            {"index": 3, "quantity": "direction", "height": 60, "unit": "deg"},
+        ],
+    )
+    run = client.post(
+        "/api/v1/analysis",
+        json={
+            "result_id": data["id"],
+            "start": "2024-01-31",
+            "end": "2024-02-02",
+            "direction_channel": "c1",
+            "density_method": "manual",
+            "manual_density": 1.2,
+        },
+    )
     assert run.status_code == 200, run.text
     url = f"/api/v1/runs/{run.json()['id']}/rose-periods"
     params = {"speed": "c0", "direction": "c1", "sectors": sectors}

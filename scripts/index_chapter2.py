@@ -71,9 +71,7 @@ if __name__ == "__main__":
     rows = list(inventory(sys.argv[1]))
     with Path(sys.argv[2]).open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")
-        writer.writerow(
-            ["母版分段", "对象", "段落样式或表格行列", "图像引用含预览", "嵌入对象"]
-        )
+        writer.writerow(["母版分段", "对象", "段落样式或表格行列", "图像引用含预览", "嵌入对象"])
         writer.writerows(rows)
     print(
         len(rows),

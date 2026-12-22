@@ -6,7 +6,13 @@ from wind_platform.core import calculations as calc
 from wind_platform.core.ingestion import parse_timestamp
 from wind_platform.core.timezones import resolve_timezone
 from wind_platform.services.timeseries import (
-    channel, epochs, local_month_hour, period, read_series, shift_year, values,
+    channel,
+    epochs,
+    local_month_hour,
+    period,
+    read_series,
+    shift_year,
+    values,
 )
 
 

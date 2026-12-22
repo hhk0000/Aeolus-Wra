@@ -82,7 +82,7 @@ it("offers height pairs from separate correlation jobs only in the task list", (
       galleryTarget={{ filter: "correlation", activeId: "second" }}
     />,
   );
-  expect(html).toContain('测风塔 100 m / 参考站 90 m');
+  expect(html).toContain("测风塔 100 m / 参考站 90 m");
   expect(html).toContain("测风塔 70 m / 参考站 50 m");
   expect(html).not.toContain("高度对");
   expect(html).toContain('aria-label="相关性运行记录"');
@@ -354,7 +354,9 @@ it("keeps feasibility inputs out of charts and isolates saved estimates by tower
 
 it("uses sector and layout dropdowns without zoom or axis controls", async () => {
   const { CorrelationBoard } = await import("./CorrelationBoard");
-  const html = renderToStaticMarkup(<CorrelationBoard rows={[]} sectors={16} busy={false} change={vi.fn()} />);
+  const html = renderToStaticMarkup(
+    <CorrelationBoard rows={[]} sectors={16} busy={false} change={vi.fn()} />,
+  );
   expect(html.match(/<select/g)).toHaveLength(2);
   expect(html).toContain('value="compact" selected="">紧凑');
   expect(html).toContain("全风向");

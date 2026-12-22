@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import {regressionEquation} from "./resultFormatting";
+import { regressionEquation } from "./resultFormatting";
 import { DataTable, ScatterPlot } from "./BaseResultView";
 
 type Row = Record<string, unknown>;

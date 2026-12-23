@@ -13,6 +13,7 @@ import {
   frequencyAxisMaximum,
   frequencyTickStep,
   windAxisMaximum,
+  alignedWindAxes,
 } from "./chartTheme";
 import { RoseChart } from "./RoseChart";
 import { AxisRange } from "./AxisRangeControl";
@@ -136,6 +137,10 @@ export function Plot({
     : 0;
   const axisSize = textSize(13);
   const compactFreq = compactLayout && frequencyAxis && !rose && !dualAxis;
+  const aligned = compactLayout && dualAxis ? alignedWindAxes(rows) : undefined;
+  const compactPlot = compactFreq || !!aligned;
+  const speedSize = aligned ? 5 : rows.length > 16 ? 10 : 13;
+  const powerSize = aligned ? 5 : rows.length > 16 ? 8 : 9;
   const extraHeight = compactFreq
     ? Math.max(0, (frequencyTop / frequencyTickStep) * 14 - 236)
     : Math.max(0, (frequencyTop / frequencyTickStep) * (axisSize + 5) - 185);
@@ -143,7 +148,9 @@ export function Plot({
     h = rose
       ? 680
       : dualAxis
-        ? 468
+        ? aligned
+          ? 324
+          : 468
         : compactFreq
           ? 294 + extraHeight
           : 340 + extraHeight,
@@ -160,9 +167,17 @@ export function Plot({
         : fit
           ? 54
           : dualAxis
-            ? 2 * axisSize + 22
+            ? aligned
+              ? axisSize + 17
+              : 2 * axisSize + 22
             : 35,
-    B = dualAxis ? 406 : compactFreq ? 250 + extraHeight : 275 + extraHeight;
+    B = dualAxis
+      ? aligned
+        ? 274
+        : 406
+      : compactFreq
+        ? 250 + extraHeight
+        : 275 + extraHeight;
   const cx = rose ? 450 : 400,
     cy = rose ? 310 : 165;
   const base = 80,
@@ -177,6 +192,8 @@ export function Plot({
   const rp = (r: Row) =>
     point(Number(r.degrees), base + (Number(r[roseKey]) / max) * maxR);
   const limits = (f: string) => {
+    if (aligned && (f === "mean_speed" || f === "power_density"))
+      return [0, aligned[f]];
     if (frequencyAxis) return [0, frequencyTop];
     const shared = fields.includes("power_density") ? [f] : fields;
     const vals = rows
@@ -349,12 +366,12 @@ export function Plot({
   return (
     <figure
       className={
-        compactFreq
+        compactPlot
           ? "ww-interactive-plot ww-interactive-plot-compact"
           : "ww-interactive-plot"
       }
     >
-      {compactFreq && (
+      {compactPlot && (
         <div className="ww-plot-compact-head">
           {fields.length > 0 && (
             <div
@@ -376,9 +393,9 @@ export function Plot({
       )}
       <div className="ww-plot-scroll">
         <div
-          className={compactFreq ? "ww-plot-compact-canvas" : undefined}
+          className={compactPlot ? "ww-plot-compact-canvas" : undefined}
           style={
-            compactFreq
+            compactPlot
               ? ({
                   position: "relative",
                   "--ww-compact-aspect": String(w / h),
@@ -413,7 +430,7 @@ export function Plot({
             >
               {hover}
             </text>
-            {!compactFreq &&
+            {!compactPlot &&
               fit &&
               typeof fit.k === "number" &&
               typeof fit.c === "number" && (
@@ -547,6 +564,7 @@ export function Plot({
                   strokeWidth="1.1"
                 />
                 {dualAxis &&
+                  !aligned &&
                   rows.map((_, i) => (
                     <line
                       key={`v-${i}`}
@@ -560,6 +578,7 @@ export function Plot({
                   ))}
                 {dualAxis ? (
                   <WindAxisTicks
+                    divisions={aligned?.count}
                     left={L}
                     right={R}
                     maximum={(f) => domains.get(f)?.[1] ?? 0}
@@ -663,11 +682,13 @@ export function Plot({
                           data-color-key={seriesKey(f, j)}
                           stroke={seriesColor(f, j)}
                           strokeWidth={
-                            dualAxis
-                              ? rows.length > 16
-                                ? 2.2
-                                : 2.6
-                              : EXCEL.lineWidth
+                            aligned
+                              ? 2
+                              : dualAxis
+                                ? rows.length > 16
+                                  ? 2.2
+                                  : 2.6
+                                : EXCEL.lineWidth
                           }
                           strokeDasharray={
                             f === "power_density" ? "6 4" : undefined
@@ -689,26 +710,20 @@ export function Plot({
                               >
                                 {j === 0 ? (
                                   <rect
-                                    x={x(i) - (rows.length > 16 ? 5 : 6.5)}
-                                    y={
-                                      y(Number(r[f]), f) -
-                                      (rows.length > 16 ? 5 : 6.5)
-                                    }
-                                    width={rows.length > 16 ? 10 : 13}
-                                    height={rows.length > 16 ? 10 : 13}
+                                    x={x(i) - speedSize / 2}
+                                    y={y(Number(r[f]), f) - speedSize / 2}
+                                    width={speedSize}
+                                    height={speedSize}
                                     transform={`rotate(45 ${x(i)} ${y(Number(r[f]), f)})`}
                                     data-color-key={seriesKey(f, j)}
                                     fill={seriesColor(f, j)}
                                   />
                                 ) : (
                                   <rect
-                                    x={x(i) - (rows.length > 16 ? 4 : 4.5)}
-                                    y={
-                                      y(Number(r[f]), f) -
-                                      (rows.length > 16 ? 4 : 4.5)
-                                    }
-                                    width={rows.length > 16 ? 8 : 9}
-                                    height={rows.length > 16 ? 8 : 9}
+                                    x={x(i) - powerSize / 2}
+                                    y={y(Number(r[f]), f) - powerSize / 2}
+                                    width={powerSize}
+                                    height={powerSize}
                                     data-color-key={seriesKey(f, j)}
                                     fill={seriesColor(f, j)}
                                   />
@@ -941,10 +956,10 @@ export function Plot({
                     activeRow[f] != null &&
                     y(Number(activeRow[f]), f) < (T + B) / 2,
                 )
-                  ? compactFreq
+                  ? compactPlot
                     ? "36%"
                     : "48%"
-                  : compactFreq
+                  : compactPlot
                     ? "12%"
                     : "22%",
                 left: `${(activeRatio * 100).toFixed(2)}%`,
@@ -978,7 +993,7 @@ export function Plot({
             </div>
           )}
         </div>
-        {!compactFreq && fields.length > 0 && (
+        {!compactPlot && fields.length > 0 && (
           <div
             className={`ww-plot-legend${dualAxis ? " is-dual" : ""}`}
             aria-label="图例"
@@ -987,7 +1002,7 @@ export function Plot({
           </div>
         )}
       </div>
-      {!hideCaption && !compactFreq && (
+      {!hideCaption && !compactPlot && (
         <figcaption className="ww-paper-caption">{title}</figcaption>
       )}
     </figure>

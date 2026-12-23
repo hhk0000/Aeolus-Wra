@@ -15,9 +15,7 @@
 .ar-host dialog::backdrop {
   background: #10172566;
 }
-.ar-host .ar-full {
-  width: 96vw;
-}
+
 .ar-host .ar-detail {
   width: min(1140px, 95vw);
 }
@@ -65,7 +63,7 @@
   background: var(--ui-ink);
   color: var(--ui-paper);
 }
-.ar-host .ar-tools .ar-focus {
+.ar-host .ar-tools .ar-close {
   margin-left: auto;
   border: 1px solid var(--ui-line);
   color: var(--ui-ink);
@@ -81,9 +79,7 @@
   color: var(--ui-muted);
   padding: 9px 1px;
 }
-.ar-legend span:last-child {
-  margin-left: auto;
-}
+
 .ar-legend i {
   display: inline-block;
   vertical-align: middle;
@@ -115,9 +111,7 @@
   --cols: 4;
   --rows: 3;
 }
-.ar-full .ar-grid:not(.ar-p0) {
-  height: max(calc(var(--rows) * 124px), calc(96dvh - 126px));
-}
+
 .ar-card {
   position: relative;
   min-width: 0;
@@ -243,9 +237,7 @@
   .ar-host .ar-tabs button {
     padding-inline: 7px;
   }
-  .ar-legend span:last-child {
-    margin-left: 0;
-  }
+
   .ar-tools {
     gap: 4px;
   }
@@ -286,5 +278,11 @@
   }
   .ar-legend {
     padding-block: 5px;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ar-card:not(:hover):not(:focus-within) .ar-head button {
+    opacity: 0;
   }
 }

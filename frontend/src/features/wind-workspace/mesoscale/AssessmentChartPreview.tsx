@@ -39,7 +39,6 @@ function buildKpiItems(
   chart: Result["charts"][number] | undefined,
   statistics:
     { headers: string[]; rows: string[][]; summary_rows?: number } | undefined,
-  displayHeight: number | undefined,
   result: Result | undefined,
 ): { label: string; value: string; unit?: string; accent?: boolean }[] {
   if (!chart?.rows?.length) return [];
@@ -77,26 +76,23 @@ function buildKpiItems(
     const low = valid.reduce((a, b) => (b.speed < a.speed ? b : a));
     return [
       {
-        label:
-          changeMode === "monthly"
-            ? `年均风速（${displayHeight ?? "—"} m）`
-            : `平均风速（${displayHeight ?? "—"} m）`,
+        label: changeMode === "monthly" ? "年平均风速" : "平均风速",
         value: avgSpeed.toFixed(2),
         unit: "m/s",
       },
       {
-        label: "平均风功率密度",
+        label: changeMode === "monthly" ? "年平均风功率密度" : "平均风功率密度",
         value: avgPower !== undefined ? avgPower.toFixed(1) : "—",
         unit: "W/m²",
       },
       {
-        label: changeMode === "monthly" ? "最大风月" : "峰值时段",
+        label: changeMode === "monthly" ? "最大风速月份" : "峰值时段",
         value: peak.label,
         unit: `${peak.speed.toFixed(2)} m/s`,
         accent: true,
       },
       {
-        label: changeMode === "monthly" ? "最小风月" : "谷值时段",
+        label: changeMode === "monthly" ? "最小风速月份" : "谷值时段",
         value: low.label,
         unit: `${low.speed.toFixed(2)} m/s`,
       },
@@ -137,11 +133,6 @@ function buildKpiItems(
         label: "有效风速档数",
         value: String(freqRows.length),
         unit: "档",
-      },
-      {
-        label: "分析高度",
-        value: displayHeight !== undefined ? String(displayHeight) : "—",
-        unit: "m",
       },
     ];
   }
@@ -249,7 +240,9 @@ export default function AssessmentChartPreview({
     : undefined;
   const isWeibull = activeGroup === "weibull";
   const isCompactChartPage =
-    activeGroup === "frequency" || activeGroup === "weibull";
+    activeGroup === "wind-change" ||
+    activeGroup === "frequency" ||
+    activeGroup === "weibull";
   const preferredMethod = state.weibullMethod ?? "mle";
   const alternate = isWeibull
     ? result?.weibull_charts?.[preferredMethod]
@@ -496,7 +489,13 @@ export default function AssessmentChartPreview({
           <div className="ww-assessment-chart-heading">
             <h2>{groupSpec.title}</h2>
             {showHeadingControls && (
-              <div className="ww-assessment-heading-controls">
+              <div
+                className={
+                  activeGroup === "frequency"
+                    ? "ww-assessment-heading-controls"
+                    : "ww-assessment-heading-controls has-actions"
+                }
+              >
                 {activeGroup === "wind-change" && (
                   <div
                     className="ww-change-tabs"
@@ -519,12 +518,6 @@ export default function AssessmentChartPreview({
                       </button>
                     ))}
                   </div>
-                )}
-                {displayHeight !== undefined && (
-                  <span className="ww-param-readonly" aria-label="风速高度">
-                    <span className="ww-param-name">风速高度</span>
-                    <strong>{displayHeight} m</strong>
-                  </span>
                 )}
                 {isWeibull &&
                   result.weibull_charts &&
@@ -560,6 +553,11 @@ export default function AssessmentChartPreview({
                       </select>
                     </label>
                   )}
+                {displayHeight !== undefined && (
+                  <span className="ww-assessment-meta">
+                    分析高度 {displayHeight} m
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -662,7 +660,6 @@ export default function AssessmentChartPreview({
                         changeMode,
                         chart,
                         statistics,
-                        displayHeight,
                         result,
                       );
                       const getColumnClass = (index: number) => {

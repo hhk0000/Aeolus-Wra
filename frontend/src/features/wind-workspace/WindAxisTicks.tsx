@@ -34,6 +34,7 @@ export function FrequencyAxisTicks({
 }
 
 export function WindAxisTicks({
+  divisions,
   left,
   right,
   maximum,
@@ -41,13 +42,14 @@ export function WindAxisTicks({
 }: {
   left: number;
   right: number;
+  divisions?: number;
   maximum: (field: string) => number;
   y: (value: number, field: string) => number;
 }) {
   const { palette } = useSeries();
   return windAxes.flatMap((field, side) => {
     const top = maximum(field);
-    const step = windAxisStep(field, top);
+    const step = divisions ? top / divisions : windAxisStep(field, top);
     return Array.from({ length: Math.round(top / step) + 1 }, (_, i) => {
       const tick = i * step;
       const position = y(tick, field);
@@ -58,13 +60,21 @@ export function WindAxisTicks({
             x2={side ? right + 4 : right}
             y1={position}
             y2={position}
-            stroke={side ? EXCEL.axis : EXCEL.grid}
+            stroke={
+              divisions
+                ? side
+                  ? "#CBD5E1"
+                  : "#E5E7EB"
+                : side
+                  ? EXCEL.axis
+                  : EXCEL.grid
+            }
           />
           <text
             x={side ? right + 7 : left - 6}
             y={position + 4}
             textAnchor={side ? "start" : "end"}
-            fill={palette[side]}
+            fill={divisions ? "#64748B" : palette[side]}
           >
             {tick}
           </text>

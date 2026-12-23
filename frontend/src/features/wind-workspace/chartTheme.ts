@@ -93,3 +93,34 @@ export function useSeries() {
     seriesColor: (field: string, index: number) => c[seriesKey(field, index)],
   };
 }
+
+// Screen-only dual axes. Keep the report and feasibility chart scales unchanged.
+export function alignedWindAxes(rows: Record<string, unknown>[]) {
+  const peaks = windAxes.map((field) =>
+    Math.max(
+      0,
+      ...rows.map((row) => Number(row[field])).filter(Number.isFinite),
+    ),
+  );
+  function step(peak: number, count: number) {
+    const target = Math.max(1, (peak * 1.05) / count);
+    const unit = 10 ** Math.floor(Math.log10(target));
+    return (
+      [1, 2, 2.5, 5, 10]
+        .map((n) => n * unit)
+        .find((n) => Number.isInteger(n) && n >= target) ?? 10 * unit
+    );
+  }
+  function candidate(count: number) {
+    const [speed, power] = peaks.map((peak) => step(peak, count) * count);
+    return {
+      count,
+      mean_speed: speed,
+      power_density: power,
+      coverage: peaks[0] / speed + peaks[1] / power,
+    };
+  }
+  const five = candidate(5),
+    six = candidate(6);
+  return five.coverage >= six.coverage ? five : six;
+}

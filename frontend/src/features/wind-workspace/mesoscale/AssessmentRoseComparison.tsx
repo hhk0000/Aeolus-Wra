@@ -245,9 +245,7 @@ export default function AssessmentRoseComparison({
 }) {
   const [period, setPeriod] = useState(0);
   const [views, setViews] = useState<Mode[]>(["双图", "双图", "叠加"]);
-  const [focus, setFocus] = useState(false);
   const [index, setIndex] = useState<number | null>(null);
-  const full = useRef<HTMLDialogElement>(null);
   const detail = useRef<HTMLDialogElement>(null);
   const colors = useChartColors();
   const year = {
@@ -264,7 +262,7 @@ export default function AssessmentRoseComparison({
   // Measure once per layout change; scrolling must not resize the chart under the pointer.
   useLayoutEffect(() => {
     const node = grid.current;
-    if (!node || focus || current === 0) return;
+    if (!node || current === 0) return;
     const fit = () => {
       const top = Math.max(0, node.getBoundingClientRect().top);
       node.style.setProperty(
@@ -275,7 +273,7 @@ export default function AssessmentRoseComparison({
     fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
-  }, [current, mode, focus]);
+  }, [current, mode]);
   const groups =
     current === 0
       ? [year]
@@ -330,19 +328,13 @@ export default function AssessmentRoseComparison({
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          className="ar-focus"
-          onClick={() => {
-            if (focus) full.current?.close();
-            else {
-              full.current?.showModal();
-              setFocus(true);
-            }
-          }}
-        >
-          {focus ? "退出专注" : "⛶ 专注模式"}
-        </button>
+        <span className="ww-assessment-meta">
+          分析高度 {heightMeters} m ·{" "}
+          {year.direction.length ||
+            year.energy.length ||
+            groups[0].direction.length}{" "}
+          扇区
+        </span>
       </div>
       <div className="ar-legend">
         {mode !== "风能" && (
@@ -363,13 +355,6 @@ export default function AssessmentRoseComparison({
           </span>
         )}
         <span>统一刻度 0–{max}%</span>
-        <span>
-          {heightMeters} m ·{" "}
-          {year.direction.length ||
-            year.energy.length ||
-            groups[0].direction.length}{" "}
-          扇区
-        </span>
       </div>
       <div ref={grid} className={"ar-grid ar-p" + current} key={current + mode}>
         {groups.map((group, i) => (
@@ -420,7 +405,7 @@ export default function AssessmentRoseComparison({
               )}
               <button
                 type="button"
-                className="ar-focus"
+                className="ar-close"
                 onClick={() => detail.current?.close()}
               >
                 关闭 ×
@@ -439,17 +424,5 @@ export default function AssessmentRoseComparison({
       </dialog>
     </div>
   );
-  return (
-    <div className="ar-host">
-      {!focus && board}
-      <dialog
-        className="ar-full"
-        ref={full}
-        aria-label="风向与风能频率专注模式"
-        onClose={() => setFocus(false)}
-      >
-        {focus && board}
-      </dialog>
-    </div>
-  );
+  return <div className="ar-host">{board}</div>;
 }

@@ -276,6 +276,12 @@ def omit_pressure_section(doc, *, thunderstorm):
     for child in children[start:end]:
         body.remove(child)
     replace_wording(children[end], "（2）平均风速倍数法", "（1）平均风速倍数法")
+    for child, text in zip(children[end:], texts[end:], strict=True):
+        if text.strip() == "灾害性天气":
+            break
+        for number in range(4, 8):
+            for _ in range(text.count(f"1-{number}）") + text.count(f"1-{number})")):
+                replace_wording(child, f"1-{number}", f"1-{number - 3}")
     comparison_prefix = "综合以上方法计算结果，出于安全保守考虑，取各方法较大值，"
     for child, text in zip(children, texts, strict=True):
         if thunderstorm and text.startswith("（3）五日雷暴法"):
@@ -404,7 +410,7 @@ def style_inserted_numbers(run, *, density_units=False):
 def apply_formula_typefaces(body):
     for table in body.xpath("./w:tbl"):
         if not any(
-            re.fullmatch(r"[（(]1-[1-8][）)]", "".join(p.xpath(".//w:t/text()")).strip())
+            re.fullmatch(r"[（(]1-[1-7][）)]", "".join(p.xpath(".//w:t/text()")).strip())
             for p in table.xpath(".//w:p")
         ):
             continue
@@ -414,21 +420,7 @@ def apply_formula_typefaces(body):
             apply_typefaces(run)
 
 
-PRESSURE_HEIGHT_NOTE = "风压法沿用风压参考值的原高度基准。"
 EXTREME_CONCLUSION = " m/s。按《风力发电场设计规范》（GB 51096—2015）表 3.2.12 的参考风速初判，"
-
-
-def remove_pressure_height_note(paragraph):
-    if not paragraph.text.endswith(PRESSURE_HEIGHT_NOTE):
-        return
-    remaining = len(PRESSURE_HEIGHT_NOTE)
-    for run in reversed(paragraph.runs):
-        if remaining == 0:
-            break
-        count = min(remaining, len(run.text))
-        if count:
-            run.text = run.text[:-count]
-            remaining -= count
 
 
 def revise_extreme_conclusion(paragraph, speed, wind_class, *, bind_class=False):
@@ -519,3 +511,49 @@ def validate_release(doc, *, reviewed_layout=False):
             if f"【{field}】" not in body:
                 raise CalculationError(f"评估模板缺少字段：{field}")
     remove_long_term_word_content(doc)
+
+
+def refresh_contents(doc):
+    """Keep cached headings accurate until the reader refreshes page fields."""
+    headings = [
+        p for p in doc.paragraphs if p.style.name in ("Heading 1", "Heading 2", "Heading 3")
+    ]
+    entries = [p for p in doc.paragraphs if p.style.name in ("toc 1", "toc 2", "toc 3")]
+    if not entries or not headings:
+        return
+    prototypes = {p.style.name: p._p for p in entries[1:]}
+    counters = [0, 0, 0]
+    for idx, h in enumerate(headings, 1):
+        level = int(h.style.name[-1])
+        counters[level - 1] += 1
+        counters[level:] = [0] * (3 - level)
+        if idx == 1:
+            continue
+        item = deepcopy(prototypes[f"toc {level}"])
+        bookmark = f"AeolusContents{idx}"
+        start = OxmlElement("w:bookmarkStart")
+        start.set(qn("w:id"), str(60000 + idx))
+        start.set(qn("w:name"), bookmark)
+        end = OxmlElement("w:bookmarkEnd")
+        end.set(qn("w:id"), str(60000 + idx))
+        h._p.insert(1, start)
+        h._p.append(end)
+        link = item.xpath("./w:hyperlink")[0]
+        link.set(qn("w:anchor"), bookmark)
+        for instr in link.xpath(".//w:instrText"):
+            if "PAGEREF" in instr.text:
+                instr.text = f"PAGEREF {bookmark} \\h"
+        nodes = link.xpath(".//w:t")
+        nodes[0].text = ".".join(map(str, counters[:level]))
+        nodes[1].text = h.text
+        for node in nodes[2:-1]:
+            node.text = ""
+        nodes[-1].text = "—"
+        entries[1]._p.addprevious(item)
+    for old in entries[1:]:
+        old._p.getparent().remove(old._p)
+    for p in doc.paragraphs:
+        if p.text in ("1. 风资源分析", "2. 发电量计算") or p.text.startswith(
+            ("（1）补充实测", "（2）开展机型")
+        ):
+            p.paragraph_format.keep_with_next = True

@@ -117,7 +117,7 @@ def test_word_export_uses_detected_groups_and_display_ids_without_explicit_confi
     )
     client = TestClient(create_app(tmp_path))
     response = client.post(
-        f"{BASE}/templates/mesoscale/1.3.7/export",
+        f"{BASE}/templates/mesoscale/1.3.8/export",
         files={"data": ("wind.txt", RAW), "energy": ("energy.xlsx", energy)},
         data={"density": "1.2"},
     )
@@ -176,7 +176,7 @@ def test_word_energy_report_uses_selected_points_and_repeating_headers(
 ):
     client = TestClient(create_app(tmp_path))
     response = client.post(
-        f"{BASE}/templates/mesoscale/1.3.7/export?review=1",
+        f"{BASE}/templates/mesoscale/1.3.8/export?review=1",
         files={"data": ("wind.txt", RAW), "energy": ("energy.csv", CSV)},
         data={
             "density": "1.2",
@@ -311,7 +311,7 @@ def test_word_turbine_table_wraps_long_ids_without_splitting_numeric_cells(tmp_p
     energy = CSV.replace(b"1,10000", f"{turbine_id},10000".encode())
     client = TestClient(create_app(tmp_path))
     response = client.post(
-        f"{BASE}/templates/mesoscale/1.3.7/export",
+        f"{BASE}/templates/mesoscale/1.3.8/export",
         files={"data": ("wind.txt", RAW), "energy": ("energy.csv", energy)},
         data={"density": "1.2", "energy_config": '{"consider_curtailment":true}'},
     )
@@ -380,7 +380,7 @@ def test_cgcs2000_saved_upload_populates_single_model_report(tmp_path):
     saved = upload.json()
     assert saved["coordinate_system"] == "CGCS2000_3deg"
     response = client.post(
-        f"{BASE}/templates/mesoscale/1.3.7/export",
+        f"{BASE}/templates/mesoscale/1.3.8/export",
         files={"data": ("wind.txt", RAW)},
         data={"density": "1.2", "energy_id": saved["id"]},
     )

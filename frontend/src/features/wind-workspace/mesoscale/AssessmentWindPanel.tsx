@@ -154,7 +154,7 @@ export default function AssessmentWindPanel({
             {canRun ? "参数已就绪" : `待完善 ${pending.length} 项`}
           </span>
         </h2>
-        <p>设置场址、轮毂高度与极大风速参数，计算代表年风况。</p>
+        <p>设置场址、轮毂高度与最大风速参数，计算代表年风况。</p>
       </header>
       {!source?.year && (
         <p className="ww-inline-note">请先在「数据资料」上传测风数据。</p>
@@ -283,7 +283,11 @@ export default function AssessmentWindPanel({
                 step="any"
                 min="-1"
                 max="2"
-                required={needsExtrapolation}
+                required={
+                  needsExtrapolation ||
+                  !!pressureStation ||
+                  !!state.pressureOverride?.trim()
+                }
                 placeholder="如 0.15"
                 id="shear"
                 value={windShearText}
@@ -424,7 +428,7 @@ export default function AssessmentWindPanel({
           aria-labelledby="assessment-extreme-heading"
         >
           <h3 id="assessment-extreme-heading">
-            极大风速计算<small>三种方法并行校核</small>
+            最大风速计算<small>三种方法并行校核</small>
           </h3>
           <div className="ww-form-row ww-row-3">
             <div className="ww-field-block">

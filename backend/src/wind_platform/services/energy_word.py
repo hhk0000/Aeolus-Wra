@@ -234,13 +234,24 @@ def write_summary(paragraph, result, config, factor):
             "%限电损失后，估算本风电场年上网电量为",
         ]
         hours_title = "年等效满负荷利用小时数"
-    if LEGACY_SUMMARY in paragraph.text:
+    conclusion = paragraph.text == "发电量计算结果待补。"
+    if conclusion or LEGACY_SUMMARY in paragraph.text:
         props = body_run_properties(paragraph)
         paragraph.clear()
         write_parts(
             paragraph,
             [
-                SUMMARY,
+                *(
+                    [
+                        "本项目",
+                        marked(str(len(result["primary"]))),
+                        "台正选风机的尾流后理论年发电量合计为",
+                        marked(f"{result['energy'] / 10:.2f}"),
+                        "万kWh，在此基础上综合修正系数取",
+                    ]
+                    if conclusion
+                    else [SUMMARY]
+                ),
                 marked(values["综合修正系数"]),
                 "%",
                 *correction,
@@ -249,7 +260,7 @@ def write_summary(paragraph, result, config, factor):
                 marked(values["年装机满发利用小时"]),
                 "h，容量系数为",
                 marked(values["容量系数"]),
-                "。各风机发电量估算结果见表2.3-1。",
+                "。" if conclusion else "。各风机发电量估算结果见表2.3-1。",
             ],
             props,
         )
@@ -284,7 +295,7 @@ def write_body(doc, result, config, factor):
     specs = sorted(result["specs"].items(), key=lambda item: (item[0][1], item[0][0] or 0))
     for paragraph in doc.paragraphs:
         text = paragraph.text
-        if text.startswith(SUMMARY) or LEGACY_SUMMARY in text:
+        if text == "发电量计算结果待补。" or text.startswith(SUMMARY) or LEGACY_SUMMARY in text:
             write_summary(paragraph, result, config, factor)
         elif text.startswith(THEORY):
             body_props = body_run_properties(paragraph)

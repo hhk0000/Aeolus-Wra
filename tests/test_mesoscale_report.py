@@ -114,9 +114,9 @@ def sparse_report_fixture(monkeypatch):
 def test_assessment_library_exposes_only_updated_template(tmp_path):
     client = TestClient(create_app(tmp_path))
     base = "/api/v1/reports/templates"
-    assert [item["version"] for item in client.get(base).json()] == ["1.3.7"]
+    assert [item["version"] for item in client.get(base).json()] == ["1.3.8"]
     assert client.get(f"{base}/mesoscale/1.3.3/source").status_code == 422
-    current = client.get(f"{base}/mesoscale/1.3.7/source")
+    current = client.get(f"{base}/mesoscale/1.3.8/source")
     assert current.status_code == 200
     doc = Document(BytesIO(current.content))
     assert_clean_assessment_wording(doc)
@@ -133,7 +133,7 @@ def test_assessment_library_exposes_only_updated_template(tmp_path):
 
 
 def test_assessment_template_body_captions_recommendations_and_page_alignment():
-    template, _ = release("mesoscale", "1.3.7")
+    template, _ = release("mesoscale", "1.3.8")
     doc = Document(BytesIO(template))
     paragraphs = doc.paragraphs
     first_heading = next(i for i, p in enumerate(paragraphs) if p.style.name == "Heading 1")
@@ -153,7 +153,7 @@ def test_assessment_template_body_captions_recommendations_and_page_alignment():
 
     start = next(i for i, p in enumerate(paragraphs) if p.text.strip() == "建议")
     assert paragraphs[start].text == "建议"
-    assert any(p.style.name == "Heading 2" and p.text == "结论及建议" for p in paragraphs)
+    assert any(p.style.name == "Heading 1" and p.text == "结论及建议" for p in paragraphs)
     conclusion = next(p for p in paragraphs if p.text.startswith("② 根据各时段"))
     for prefix in ("（3）轮毂高度", "① 根据风电场"):
         paragraph = next(p for p in paragraphs if p.text.startswith(prefix))
@@ -162,10 +162,7 @@ def test_assessment_template_body_captions_recommendations_and_page_alignment():
         assert all(r.font.size.pt == 12 and not r.bold for r in paragraph.runs if r.text)
     assert not any(p.text.startswith("根据通过检验的风电场风资源计算模型") for p in paragraphs)
     assert [p.text for p in paragraphs[start + 1 : start + 3]] == [
-        "本阶段风能资源分析主要采用中尺度模拟数据。由于中尺度数据是通过气象模型推算得到的，"
-        "网格划分较粗，很难精细反映场址局部地形起伏、林木及周边遮挡对风况的影响，"
-        "在风速大小、风切变、极大风速等方面与现场实际情况可能存在一定偏差；"
-        "在没有现场实测数据校验之前，评估结果具有一定不确定性。",
+        "（1）补充实测测风数据并复核发电量",
         "鉴于目前尚未收集到参证气象站长序列实测资料及场区测风塔数据，建议下阶段尽快开展场区测风工作，"
         "待取得满一年的测风塔连续实测数据并结合参证气象站资料完成代表年订正后，"
         "对场区风能资源、机组安全等级进行全面复核。",
@@ -211,7 +208,7 @@ def test_assessment_template_body_captions_recommendations_and_page_alignment():
 
 
 def test_assessment_template_uses_reviewed_project_heading_and_sample_wording():
-    template, _ = release("mesoscale", "1.3.7")
+    template, _ = release("mesoscale", "1.3.8")
     doc = Document(BytesIO(template))
     paragraphs = doc.paragraphs
     heading = next(p for p in paragraphs if p.text == "项目概况及自然环境")
@@ -229,14 +226,14 @@ def test_assessment_template_uses_reviewed_project_heading_and_sample_wording():
             "平均风功率密度（W/m²）",
         ]
     for prefix, wording in (
-        ("场址自然环境及项目背景", "国土空间总体规划（2023—2035年）"),
-        ("地区气候概况", "极端最高气温40.9℃，极端最低气温-12.1℃。"),
+        ("场址自然环境及项目背景", "自然环境及项目背景"),
+        ("地区气候概况", "地区气候概况"),
     ):
         p = next(p for p in paragraphs if p.text.startswith(prefix))
         assert wording in "".join(
             r.text for r in p.runs if r.font.highlight_color == WD_COLOR_INDEX.YELLOW
         )
-    layout = next(p for p in paragraphs if p.text.startswith("根据第1.8.1节风资源分析结论"))
+    layout = next(p for p in paragraphs if p.text.startswith("根据第 1.5 节风资源分析结论"))
     rule = next(r for r in layout.runs if r.text.startswith("本阶段风机布置原则上"))
     assert rule.text == (
         "本阶段风机布置原则上沿主风能方向间距不小于5倍风轮直径，"
@@ -256,7 +253,7 @@ def test_assessment_template_uses_reviewed_project_heading_and_sample_wording():
 
 
 def extreme_equation_images(doc):
-    equation_labels = {f"(1-{number})" for number in range(1, 9)}
+    equation_labels = {f"(1-{number})" for number in range(1, 8)}
     images = {}
     for table in doc.tables:
         label = table.rows[0].cells[-1].text
@@ -268,21 +265,31 @@ def extreme_equation_images(doc):
 
 
 def test_assessment_extreme_template_keeps_equations_and_green_fields():
-    template, _ = release("mesoscale", "1.3.7")
+    template, _ = release("mesoscale", "1.3.8")
     validate_release(Document(BytesIO(template)), reviewed_layout=True)
     doc = Document(BytesIO(template))
     equations = extreme_equation_images(doc)
-    assert set(equations) == {f"(1-{number})" for number in range(1, 9)}
+    assert set(equations) == {f"(1-{number})" for number in range(1, 8)}
     for data in equations.values():
         with Image.open(BytesIO(data)) as image:
             image.verify()
     paragraphs = doc.paragraphs
     for prefix, expected_fields in (
         (
-            "依据《建筑结构荷载规范》",
-            {"风压地区", "基本风压", "风压法标准风速", "场址空气密度", "风压法场址风速"},
+            "【风压来源】",
+            {
+                "风压来源",
+                "风压地区",
+                "10m空气密度",
+                "10m最大风速",
+                "风切变指数",
+                "分析高度",
+                "基本风压",
+                "风压法标准风速",
+                "风压法场址风速",
+            },
         ),
-        ("按式（1-5）及式（1-6）计算", {"倍数法场址风速", "倍数法标准风速", "报告采用倍数"}),
+        ("按式（1-4）及式（1-5）计算", {"倍数法场址风速", "倍数法标准风速", "报告采用倍数"}),
         ("统计【五日雷暴分析年】", {"五日雷暴分析年", "分析高度"}),
         (
             "经统计，样本均值",
@@ -307,8 +314,8 @@ def test_assessment_extreme_template_keeps_equations_and_green_fields():
         assert {r.text for r in paragraph.runs if is_green(r._r)} == {
             f"【{field}】" for field in expected_fields
         }
-    assert any("γ 为空气重度，N/m³" in p.text for p in paragraphs)
-    assert any("0.01225 kN/m³" in p.text for p in paragraphs)
+    assert not any("空气重度" in p.text for p in paragraphs)
+    assert any("2000 wₚ" in p.text for p in paragraphs)
     assert any("按 73 个样本对应的系数取值" in p.text for p in paragraphs)
 
 
@@ -474,7 +481,7 @@ def test_rolling_twenty_year_assessment_uses_latest_sample_end_to_end(tmp_path, 
     assert result["analysis_end_exclusive"] == f"{chosen_year + 1}-06-01T14:00"
     assert result["extreme"]["mean_speed"] == pytest.approx(details["annual"][chosen_year - 2000])
     report = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export", data={**options, "run_id": run_id}
+        "/api/v1/reports/templates/mesoscale/1.3.8/export", data={**options, "run_id": run_id}
     )
     assert report.status_code == 200, report.text[:300]
     exported = Document(BytesIO(report.content))
@@ -498,7 +505,7 @@ def test_rolling_midnight_word_dates_and_thunderstorm_height_are_separated():
     lines.extend(f"{time:%Y-%m-%d %H:%M}\t{speed}\t90" for time, speed in sorted(records.items()))
     source = "\n".join(lines).encode()
     assert assessment_source(source)["window_start"] == "2006-11-02T00:00"
-    template, render = release("mesoscale", "1.3.7")
+    template, render = release("mesoscale", "1.3.8")
     report = Document(BytesIO(render(template, source, 1.2, "", analysis_year=2022)))
     texts = [p.text for p in report.paragraphs]
     assert any("2006年11月02日—2026年11月01日" in text for text in texts)
@@ -610,6 +617,7 @@ def test_versioned_mesoscale_download_and_export(tmp_path):
             "density": "1.2",
             "project": "测试场址",
             "factor": "75",
+            "wind_shear_exponent": 0.02,
             "extreme": dumps({"pressure_override": 0.45}),
         },
     )
@@ -617,7 +625,7 @@ def test_versioned_mesoscale_download_and_export(tmp_path):
     doc = Document(BytesIO(result.content))
     text = "".join(p.text for p in doc.paragraphs)
     assert "测试场址" in text and "【分析高度】" not in text
-    assert entry["version"] == "1.3.7"
+    assert entry["version"] == "1.3.8"
     assert "五日雷暴法" not in text and "取风压法" in text
     assert "24.74 m/s" in text
     assert doc.tables[0].rows[-1].cells[1].text == "5.00"
@@ -632,6 +640,7 @@ def test_versioned_mesoscale_download_and_export(tmp_path):
         data={
             "density": "1.2",
             "project": "测试场址",
+            "wind_shear_exponent": 0.02,
             "extreme": dumps({"pressure_override": 0.45}),
         },
     )
@@ -680,7 +689,7 @@ def test_versioned_mesoscale_download_and_export(tmp_path):
     assert "近20年平均风速为5.00" in approved_text
     assert "采用空气密度 1.200 kg/m³" in approved_text
     assert "风压法沿用风压参考值的原高度基准" not in approved_text
-    assert "50 年一遇最大风速取 26.83 m/s" in approved_text
+    assert "50 年一遇最大风速取 28.35 m/s" in approved_text
     assert "场址风速对应 IEC III 类及以上的机组" in approved_text
     for shape in formal_doc.inline_shapes:
         assert shape.width == 5040000
@@ -734,7 +743,7 @@ def test_versioned_mesoscale_download_and_export(tmp_path):
     assert no_pressure["adopted_method"] == "平均风速倍数法" and no_pressure["multiplier"] == 5
     assert no_pressure["adopted"] == no_pressure["multiplier_standard"]
     report = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export",
+        "/api/v1/reports/templates/mesoscale/1.3.8/export",
         data={"source_id": data["id"], "density": "1.2", "run_id": run.json()["id"]},
     )
     assert report.status_code == 200, report.text[:400]
@@ -750,7 +759,7 @@ def test_versioned_mesoscale_download_and_export(tmp_path):
     assert "取各方法较大值" not in summary and "综合以上方法" not in summary
     assert f"最大风速取{no_pressure['adopted_site']:.2f}m/s" in summary
     assert f"标准空气密度下为{no_pressure['adopted']:.2f}m/s" in summary
-    assert set(extreme_equation_images(report_doc)) == {"(1-5)", "(1-6)"}
+    assert set(extreme_equation_images(report_doc)) == {"(1-1)", "(1-2)"}
 
     place = "河北省张家口市怀来县"
     lookup = client.get("/api/v1/reports/assessment/pressure-match", params={"place": place}).json()
@@ -758,6 +767,7 @@ def test_versioned_mesoscale_download_and_export(tmp_path):
     location_options = {
         "source_id": data["id"],
         "density": 1.2,
+        "wind_shear_exponent": 0.02,
         "extreme": {"place": place},
     }
     location_run = client.post("/api/v1/reports/assessment/runs", json=location_options)
@@ -772,7 +782,7 @@ def test_versioned_mesoscale_download_and_export(tmp_path):
         "extreme"
     ]
     assert manual["station"]["matched_pressure"] == 0.35
-    assert manual["station"]["manual"] and manual["adopted"] == pytest.approx((1600 * 0.60) ** 0.5)
+    assert manual["station"]["manual"] and manual["adopted"] == pytest.approx(32.731324946)
     manual_word = client.post(
         path + "/export",
         data={**location_options, "extreme": dumps(location_options["extreme"])},
@@ -781,7 +791,7 @@ def test_versioned_mesoscale_download_and_export(tmp_path):
     manual_text = "\n".join(p.text for p in Document(BytesIO(manual_word.content)).paragraphs)
     assert "按工程给定基本风压取值。" in manual_text
     assert "河北怀来站的 0.35 kN/m²" in manual_text
-    assert "30.98 m/s" in manual_text
+    assert "32.73 m/s" in manual_text
     assert [len(table["rows"]) for table in output["tables"].values()] == [
         13,
         24,
@@ -822,13 +832,18 @@ def test_versioned_mesoscale_download_and_export(tmp_path):
         "pressure_station_index": 0,
         "multiplier": 5.1,
     }
-    options = {"source_id": data["id"], "density": 1.2, "extreme": extreme}
+    options = {
+        "source_id": data["id"],
+        "density": 1.2,
+        "wind_shear_exponent": 0.02,
+        "extreme": extreme,
+    }
     selected_run = client.post("/api/v1/reports/assessment/runs", json=options)
     selected_result = client.get(
         "/api/v1/reports/assessment/runs/" + selected_run.json()["id"]
     ).json()["extreme"]
-    assert selected_result["pressure_standard"] == pytest.approx(26.83281573)
-    assert selected_result["pressure_site"] == pytest.approx(26.83281573 * (1.225 / 1.2) ** 0.5)
+    assert selected_result["pressure_standard"] == pytest.approx(28.346158903)
+    assert selected_result["pressure_site"] == pytest.approx(28.346158903 * (1.225 / 1.2) ** 0.5)
     assert selected_result["site_speed"] == 25.5
     assert selected_result["multiplier_standard"] == pytest.approx(25.5 * (1.2 / 1.225) ** 0.5)
     assert selected_result["adopted"] == pytest.approx(selected_result["pressure_standard"])
@@ -850,8 +865,8 @@ def test_versioned_mesoscale_download_and_export(tmp_path):
     archive_doc = Document(BytesIO(archive_export.content))
     extracted = "\n".join(p.text for p in archive_doc.paragraphs)
     assert any(shape._inline.docPr.get("descr") == "矩估计" for shape in archive_doc.inline_shapes)
-    assert "繁峙县" in extracted and "0.45 kN/m²" in extracted and "26.83 m/s" in extracted
-    assert "等效参考风速为 27.11 m/s" in extracted
+    assert "繁峙县" in extracted and "0.45 kN/m²" in extracted and "28.35 m/s" in extracted
+    assert "等效参考风速为 28.64 m/s" in extracted
     assert "折算至标准空气密度后为 29.69 m/s" in extracted and "五日雷暴法" not in extracted
     registry = client.get("/api/v1/standards").json()
     transfer = next(m for m in registry["methods"] if m["id"] == "assessment-density-transfer")
@@ -883,6 +898,7 @@ def test_figure_review_template_binds_location_density_and_extreme_conclusion(tm
             "lat": "22",
             "lon": "111",
             "alt": "1111",
+            "wind_shear_exponent": 0.02,
             "extreme": dumps({"pressure_override": 0.45}),
         },
     )
@@ -956,7 +972,7 @@ def test_figure_review_template_binds_location_density_and_extreme_conclusion(tm
     energy_share = 100 * (10**3 + 9**3) / (8**3 + 9**3 + 10**3)
     assert f"主风能方向为S、N，所列方向的风能频率合计为{energy_share:.2f}%" in text
     assert "（5）风电场138m高度处按当地空气密度估算" in text
-    assert "IEC I 类及以上" in text
+    assert "S 类" in text
     assert "【结论主风" not in text
     assert "风功率密度等级及风能资源评价：2 级" in text
 
@@ -1011,7 +1027,11 @@ def test_short_assessment_exports_only_the_actual_period(tmp_path, year_count):
         assert month["rows"][-1][0] == "分析期平均"
     report = client.post(
         "/api/v1/reports/templates/mesoscale/1.1.0/export",
-        data={**options, "extreme": dumps({"pressure_override": 0.45})},
+        data={
+            **options,
+            "wind_shear_exponent": 0.02,
+            "extreme": dumps({"pressure_override": 0.45}),
+        },
     )
     assert report.status_code == 200
     doc = Document(BytesIO(report.content))
@@ -1076,7 +1096,7 @@ def test_assessment_frequency_matches_excel_boundaries_in_preview_and_word(tmp_p
     assert result["fields"]["区间累计时数"] == "8"
     assert result["fields"]["风能频率最高区间"] == "25 m/s 档"
     report = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export",
+        "/api/v1/reports/templates/mesoscale/1.3.8/export",
         data={**options, "run_id": run_id},
     )
     assert report.status_code == 200, report.text[:400]
@@ -1123,7 +1143,7 @@ def test_assessment_density_reference_and_history_downloads(tmp_path):
     assert result["extreme"]["density"] == pytest.approx(expected)
 
     report = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export",
+        "/api/v1/reports/templates/mesoscale/1.3.8/export",
         data={**options, "run_id": run_id},
     )
     assert report.status_code == 200, report.text[:400]
@@ -1155,13 +1175,13 @@ def test_energy_sensitivity_export_updates_table_and_report_text(tmp_path, wake_
         b"2023-01-01 01:00\t6\t90\n"
         b"2023-12-31 23:00\t8\t90\n"
     )
-    template_bytes, _ = release("mesoscale", "1.3.7")
+    template_bytes, _ = release("mesoscale", "1.3.8")
     template = Document(BytesIO(template_bytes))
     sample = template.tables[-1]
     names = [row.cells[0].text for row in sample.rows[2:-2]]
     losses = [2.37, 5.25, 6, 1.8, 2.35, 4.4, wake_loss, 0, 5, 1.62]
     response = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
+        "/api/v1/reports/templates/mesoscale/1.3.8/export?review=1",
         files={
             "data": ("wind.txt", raw),
             "energy": (
@@ -1288,12 +1308,12 @@ def test_energy_sensitivity_export_updates_table_and_report_text(tmp_path, wake_
 
 def test_sensitivity_table_wraps_a_long_uninterrupted_custom_name(tmp_path):
     client = TestClient(create_app(tmp_path))
-    payload, _ = release("mesoscale", "1.3.7")
+    payload, _ = release("mesoscale", "1.3.8")
     template = Document(BytesIO(payload))
     factors = [row.cells[0].text for row in template.tables[-1].rows[2:-2]]
     name = "W" * 80
     response = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export",
+        "/api/v1/reports/templates/mesoscale/1.3.8/export",
         files={"data": ("wind.txt", assessment_word_source([(2025, 7)]))},
         data={
             "density": "1.2",
@@ -1318,13 +1338,13 @@ def test_energy_sensitivity_report_without_configuration_keeps_examples(tmp_path
     client = TestClient(create_app(tmp_path))
     raw = assessment_word_source([(2025, 7)])
     response = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
+        "/api/v1/reports/templates/mesoscale/1.3.8/export?review=1",
         files={"data": ("wind.txt", raw)},
         data={"density": 1.2},
     )
     assert response.status_code == 200, response.text[:400]
     doc = Document(BytesIO(response.content))
-    sample_bytes, _ = release("mesoscale", "1.3.7")
+    sample_bytes, _ = release("mesoscale", "1.3.8")
     sample_table = Document(BytesIO(sample_bytes)).tables[-1]
     assert [[cell.text for cell in row.cells] for row in doc.tables[-1].rows] == [
         [cell.text for cell in row.cells] for row in sample_table.rows
@@ -1333,9 +1353,12 @@ def test_energy_sensitivity_report_without_configuration_keeps_examples(tmp_path
     installation = next(p for p in paragraphs if "本期规划建设" in p.text)
     plans = [p for p in paragraphs if p.text.startswith("本项目风力发电机组布置方案为")]
     theory = next(p for p in paragraphs if p.text.startswith("理论年发电量需结合"))
-    assert "本期规划建设【31.25】MW，采用【5】台单机容量为【6.25】MW" in installation.text
+    assert (
+        "本期规划建设【规划容量】MW，采用【规划台数】台单机容量为【单机容量】MW"
+        in installation.text
+    )
     assert len(plans) == 2
-    assert all("【5台6.25MW风力发电机组方案】" in p.text for p in plans)
+    assert all("【机组布置方案】" in p.text for p in plans)
     assert "【发电量模型、机型及功率曲线待补充】" in theory.text
     for p in (installation, *plans, theory):
         assert any(r.text and r.font.highlight_color == WD_COLOR_INDEX.YELLOW for r in p.runs)
@@ -1412,7 +1435,11 @@ def test_selected_natural_year_is_shared_by_results_and_word(tmp_path):
     assert result["year"] == 2004
     assert result["tables"]["风速和风功率密度月变化图"]["rows"][0][1] == "8.00"
     export_url = "/api/v1/reports/templates/mesoscale/1.0.0/export"
-    export_options = {**options, "extreme": dumps({"pressure_override": 0.45})}
+    export_options = {
+        **options,
+        "wind_shear_exponent": 0.02,
+        "extreme": dumps({"pressure_override": 0.45}),
+    }
     word = client.post(export_url, data=export_options)
     assert word.status_code == 200
     report = Document(BytesIO(word.content))
@@ -1423,6 +1450,7 @@ def test_selected_natural_year_is_shared_by_results_and_word(tmp_path):
         client.post(export_url, data={**export_options, "run_id": run.json()["id"]}).status_code
         == 422
     )
+    options["wind_shear_exponent"] = 0.02
     options["extreme"] = {"pressure_override": 0.45}
     matching_run = client.post(run_url, json=options)
     assert matching_run.status_code == 200
@@ -1454,6 +1482,7 @@ def test_five_day_thunderstorm_automatically_uses_hourly_observations(tmp_path):
     options = {
         "source_id": source["id"],
         "density": 1.2,
+        "wind_shear_exponent": 0.02,
         "extreme": {"pressure_override": 0.45},
     }
     incomplete = client.post(path + "/runs", json=options)
@@ -1518,7 +1547,7 @@ def test_five_day_thunderstorm_automatically_uses_hourly_observations(tmp_path):
         f"50 年一遇最大风速取 {extreme['adopted']:.2f} m/s" in paragraph for paragraph in paragraphs
     )
     revised = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export",
+        "/api/v1/reports/templates/mesoscale/1.3.8/export",
         data={**options, "extreme": dumps(options["extreme"])},
     )
     assert revised.status_code == 200, revised.text[:400]
@@ -1536,7 +1565,7 @@ def test_five_day_thunderstorm_automatically_uses_hourly_observations(tmp_path):
         for text in revised_text
     )
     assert any("Vave 为轮毂高度年平均风速" in text for text in revised_text)
-    assert any(text.startswith("按式（1-5）及式（1-6）计算") for text in revised_text)
+    assert any(text.startswith("按式（1-4）及式（1-5）计算") for text in revised_text)
     assert any("选取分析年度每 5 天 1 h 平均风速" in text for text in revised_text)
     assert any("采用极值Ⅰ型概率分布推求" in text for text in revised_text)
     assert any("C₁＝1.187907，C₂＝0.555403" in text for text in revised_text)
@@ -1548,7 +1577,7 @@ def test_five_day_thunderstorm_automatically_uses_hourly_observations(tmp_path):
     conclusion = next(text for text in revised_text if text.startswith("⑥ 风电场100m 高度处"))
     assert f"按场址空气密度估算的 50 年一遇最大风速为{extreme['adopted_site']:.2f}m/s" in conclusion
     assert f"折算至标准空气密度后为{extreme['adopted']:.2f}m/s" in conclusion
-    template, _ = release("mesoscale", "1.3.7")
+    template, _ = release("mesoscale", "1.3.8")
     assert extreme_equation_images(revised_doc) == extreme_equation_images(
         Document(BytesIO(template))
     )
@@ -1561,7 +1590,7 @@ def test_five_day_thunderstorm_automatically_uses_hourly_observations(tmp_path):
     ]
     assert no_pressure_extreme["adopted_method"] == "五日雷暴法"
     no_pressure_report = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export",
+        "/api/v1/reports/templates/mesoscale/1.3.8/export",
         data={**options, "extreme": dumps(without_pressure)},
     )
     assert no_pressure_report.status_code == 200, no_pressure_report.text[:400]
@@ -1570,7 +1599,7 @@ def test_five_day_thunderstorm_automatically_uses_hourly_observations(tmp_path):
     assert all("风压法" not in p.text for p in no_pressure_doc.paragraphs)
     assert any(p.text.startswith("本节采用多种方法估算场址") for p in no_pressure_doc.paragraphs)
     assert any("取各方法较大值" in p.text for p in no_pressure_doc.paragraphs)
-    assert set(extreme_equation_images(no_pressure_doc)) == {f"(1-{n})" for n in range(5, 9)}
+    assert set(extreme_equation_images(no_pressure_doc)) == {f"(1-{n})" for n in range(1, 5)}
 
     two_years = hourly + hourly[hourly.index("\n") + 1 :].replace("2023", "2022")
     source = client.post(path + "/files/source", files={"file": ("two-years.txt", two_years)})
@@ -1746,7 +1775,7 @@ def test_assessment_coordinates_flow_through_upload_existing_source_and_word(tmp
         assert source["coordinates"] == {"lat": 27.75, "lon": 106.5}
         assert source["coordinates_source"] == "filename"
     report = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export",
+        "/api/v1/reports/templates/mesoscale/1.3.8/export",
         data={"source_id": older["id"], "density": "1.2", "lon": "106.55"},
     )
     assert report.status_code == 200, report.text[:400]
@@ -1806,7 +1835,7 @@ def test_assessment_uses_highest_populated_layer_for_grade_and_hub_density(tmp_p
     assert estimated["density_adjustment"]["density_source"] == "height_exponential"
     assert estimated["extreme"]["density"] == pytest.approx(expected_density)
     estimate_report = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export",
+        "/api/v1/reports/templates/mesoscale/1.3.8/export",
         data={**options, "run_id": estimated_run.json()["id"]},
     )
     assert estimate_report.status_code == 200
@@ -1882,7 +1911,7 @@ def test_assessment_extrapolates_power_grade_to_120m_only_without_an_available_l
     assert grade["power_density"] == pytest.approx(expected_power)
     assert grade["grade"] == "3"
     report = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export", data={**options, "run_id": run_id}
+        "/api/v1/reports/templates/mesoscale/1.3.8/export", data={**options, "run_id": run_id}
     )
     assert report.status_code == 200, report.text[:400]
     assert any(
@@ -1934,7 +1963,7 @@ def test_export_review_reflects_report_marks(tmp_path):
     run = client.post("/api/v1/reports/assessment/runs", json=options)
     assert run.status_code == 200
     response = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
+        "/api/v1/reports/templates/mesoscale/1.3.8/export?review=1",
         data={**options, "run_id": run.json()["id"], "lat": "27", "lon": "106", "alt": "1000"},
     )
     assert response.status_code == 200
@@ -1947,7 +1976,7 @@ def test_export_review_reflects_report_marks(tmp_path):
     assert any(run.font.highlight_color == 6 for p in doc.paragraphs for run in p.runs)
     assert_clean_assessment_wording(doc)
     stale = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
+        "/api/v1/reports/templates/mesoscale/1.3.8/export?review=1",
         data={**options, "run_id": run.json()["id"], "analysis_year": 2009},
     )
     assert stale.status_code == 422 and "X-Assessment-Review" not in stale.headers
@@ -1997,7 +2026,7 @@ def test_assessment_export_keeps_review_workflow_out_of_word(
             ).encode(),
         )
     response = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
+        "/api/v1/reports/templates/mesoscale/1.3.8/export?review=1",
         files=files,
         data=form,
     )
@@ -2014,7 +2043,7 @@ def test_assessment_export_keeps_review_workflow_out_of_word(
 
 
 def test_assessment_template_orders_station_before_observations():
-    template, _ = release("mesoscale", "1.3.7")
+    template, _ = release("mesoscale", "1.3.8")
     doc = Document(BytesIO(template))
     paragraphs = doc.paragraphs
     texts = [p.text for p in paragraphs]
@@ -2024,9 +2053,9 @@ def test_assessment_template_orders_station_before_observations():
     assert texts[station:observations] == ["参考气象站情况", "本阶段暂未收集到相关气象站数据。"]
     assert texts[observations:analysis] == [
         "风电场风资源观测概况",
-        "本项目场址区域位于【上海市崇明区横沙岛内】，其地形地貌为【平原】，海拔约为【0】m。"
-        "场区中心坐标为东经【121.892701】°、北纬【31.349331】°，场址南北长约【1.4】km，"
-        "东西宽约【0.8】km。本期规划建设【31.25】MW，采用【5】台单机容量为【6.25】MW的风力发电机。",
+        "本项目场址区域位于【场址区域】，其地形地貌为【地形地貌】，海拔约为【场址海拔】m。"
+        "场区中心坐标为东经【中心经度】°、北纬【中心纬度】°，场址南北长约【南北长度】km，"
+        "东西宽约【东西宽度】km。本期规划建设【规划容量】MW，采用【规划台数】台单机容量为【单机容量】MW的风力发电机。",
         "本阶段暂未收集到场区测风塔实测资料，采用场址附近的中尺度数据开展初步风资源分析。"
         "根据【20年起止年月】的【分析高度】 m高度处的月平均风速资料统计，"
         "【20年统计起止年份】平均风速为【20年平均风速】 m/s，"
@@ -2068,7 +2097,7 @@ def test_assessment_template_orders_station_before_observations():
 
 @pytest.mark.parametrize("years", [5, 20], ids=["short", "twenty-years"])
 def test_assessment_export_uses_section_14_figure_and_table_numbers(years):
-    template, render = release("mesoscale", "1.3.7")
+    template, render = release("mesoscale", "1.3.8")
     first_year = 2026 - years
     source = assessment_word_source((year, 6 + year % 3) for year in range(first_year, 2026))
     doc = Document(BytesIO(render(template, source, 1.2, "")))
@@ -2108,7 +2137,7 @@ def bookmarked_runs(root, number):
 def test_assessment_project_name_cover_and_headers(tmp_path, project, filename_project):
     client = TestClient(create_app(tmp_path))
     response = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
+        "/api/v1/reports/templates/mesoscale/1.3.8/export?review=1",
         files={"data": ("wind.txt", assessment_word_source([(2025, 7)]))},
         data={"density": 1.2, "project": project},
     )
@@ -2133,7 +2162,7 @@ def test_assessment_project_name_cover_and_headers(tmp_path, project, filename_p
                         run._r.xpath("./w:rPr/w:rFonts/@w:eastAsia") == ["宋体"] for run in runs
                     )
                 else:
-                    assert text.startswith("【") and text.endswith("】") and "横沙" in text
+                    assert text.startswith("【") and text.endswith("】") and "横沙" not in text
                     assert all(run.font.highlight_color == WD_COLOR_INDEX.YELLOW for run in runs)
             if part != "word/document.xml":
                 paragraph = root.xpath("./w:p")[0]
@@ -2167,8 +2196,8 @@ def test_assessment_project_name_cover_and_headers(tmp_path, project, filename_p
         if r.text and r.font.highlight_color == WD_COLOR_INDEX.YELLOW
     ]
     assert len(yellow_fields) == (2 if project else 3)
-    assert yellow_fields[-2].startswith("【上海市崇明区横沙岛")
-    assert yellow_fields[-1] == "【单用户绿电直连项目】"
+    assert yellow_fields[-2].startswith("【项目所在地")
+    assert yellow_fields[-1] == "【项目类型】"
     bound_section = doc.sections[5]
     (right_stop,) = bound_section.header.paragraphs[0].paragraph_format.tab_stops
     assert right_stop.position == (
@@ -2178,8 +2207,8 @@ def test_assessment_project_name_cover_and_headers(tmp_path, project, filename_p
         - bound_section.gutter
     )
     example = next(p for p in doc.paragraphs if p.text.startswith("图1.2-1"))
-    assert example.text == "图1.2-1 【横沙新洲园区】位置图"
-    sample_name = next(r for r in example.runs if r.text == "【横沙新洲园区】")
+    assert example.text == "图1.2-1 【项目位置】位置图"
+    sample_name = next(r for r in example.runs if r.text == "【项目位置】")
     assert sample_name.font.highlight_color == WD_COLOR_INDEX.YELLOW
     now = datetime.now()
     disposition = response.headers["Content-Disposition"]
@@ -2203,7 +2232,7 @@ def test_assessment_project_name_cover_and_headers(tmp_path, project, filename_p
 def test_assessment_entered_coordinates_are_green_with_one_degree_sign(tmp_path):
     client = TestClient(create_app(tmp_path))
     response = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
+        "/api/v1/reports/templates/mesoscale/1.3.8/export?review=1",
         files={"data": ("wind.txt", assessment_word_source([(2025, 7)]))},
         data={"density": 1.2, "lat": "31.25°", "lon": "-121.60°", "alt": "12.5"},
     )
@@ -2217,7 +2246,7 @@ def test_assessment_entered_coordinates_are_green_with_one_degree_sign(tmp_path)
 
 @pytest.mark.parametrize(("speed", "safety_class"), [(7, "IEC III 类及以上"), (12, "IEC S 类")])
 def test_assessment_extreme_conclusions_use_safety_class(speed, safety_class):
-    template, render = release("mesoscale", "1.3.7")
+    template, render = release("mesoscale", "1.3.8")
     data = render(template, assessment_word_source([(2025, speed)]), 1.2, "")
     doc = Document(BytesIO(data))
     summary = next(
@@ -2261,7 +2290,7 @@ def test_assessment_representative_year_report_wording(
     )
     assert assessment_source(raw)["year"] == recommendation
     selected = None if selected_offset is None else recommendation + selected_offset
-    template, render = release("mesoscale", "1.3.7")
+    template, render = release("mesoscale", "1.3.8")
     report = Document(BytesIO(render(template, raw, 1.2, "", analysis_year=selected)))
     paragraph = next(p for p in report.paragraphs if "风资源分析的代表年" in p.text)
     assert wording in paragraph.text
@@ -2299,7 +2328,7 @@ def test_assessment_representative_year_report_wording(
     ids=["same-height", "calculated", "specified", "separate-reference"],
 )
 def test_assessment_air_density_report_wording(options, expected, numbers):
-    template, render = release("mesoscale", "1.3.7")
+    template, render = release("mesoscale", "1.3.8")
     raw = assessment_word_source([(2025, 7)])
     report = Document(BytesIO(render(template, raw, 1.2, "", **options)))
     paragraph = next(p for p in report.paragraphs if p.text == expected)
@@ -2315,11 +2344,11 @@ def test_assessment_air_density_report_wording(options, expected, numbers):
 
 
 def test_assessment_same_height_report_fills_hub_height_without_shear():
-    template, render = release("mesoscale", "1.3.7")
+    template, render = release("mesoscale", "1.3.8")
     report = Document(BytesIO(render(template, assessment_word_source([(2025, 7)]), 1.2, "")))
     for wording in (
-        "本阶段轮毂高度暂定为100m，中尺度风速资料高度与轮毂高度一致，无需进行风切变外推。",
-        "（1）中尺度风速资料高度与轮毂高度（100m）一致，未进行风切变外推。",
+        "本阶段轮毂高度暂定为100m，中尺度风速资料高度与轮毂高度一致，未进行风切变外推。",
+        "（1）本阶段轮毂高度暂定为100m，中尺度风速资料高度与轮毂高度一致，未进行风切变外推。",
     ):
         paragraph = next(p for p in report.paragraphs if p.text == wording)
         height = next(run for run in paragraph.runs if run.text == "100")
@@ -2347,13 +2376,15 @@ def test_assessment_pressure_area_and_multiplier_report_wording(
 ):
     client = TestClient(create_app(tmp_path))
     response = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
+        "/api/v1/reports/templates/mesoscale/1.3.8/export?review=1",
         files={"data": ("wind.txt", assessment_word_source([(2025, 7)]))},
-        data={"density": "1.2", "extreme": dumps(extreme)},
+        data={"density": "1.2", "wind_shear_exponent": 0.02, "extreme": dumps(extreme)},
     )
     assert response.status_code == 200, response.text[:400]
     report = Document(BytesIO(response.content))
-    pressure = next(p for p in report.paragraphs if p.text.startswith("依据《建筑结构荷载规范》"))
+    pressure = next(
+        p for p in report.paragraphs if "查询到" in p.text and "50 年一遇基本风压为" in p.text
+    )
     assert f"查询到{area}50 年一遇基本风压为" in pressure.text
     assert "手动填写" not in pressure.text
     area_run = next(run for run in pressure.runs if run.text == area)
@@ -2368,7 +2399,7 @@ def test_assessment_pressure_area_and_multiplier_report_wording(
         assert str(area_run.font.color.rgb) == "008000"
         assert review_label not in review["yellow"]
     multiplier = next(
-        p for p in report.paragraphs if p.text.startswith("按式（1-5）及式（1-6）计算")
+        p for p in report.paragraphs if p.text.startswith("按式（1-4）及式（1-5）计算")
     )
     assert "（采用倍数" not in multiplier.text
     if multiplier_phrase:
@@ -2397,7 +2428,7 @@ def test_export_review_matches_pressure_area_with_or_without_spacing(spacing):
 def test_assessment_unclassified_power_density_is_red_in_report(tmp_path, height, speed):
     client = TestClient(create_app(tmp_path))
     response = client.post(
-        "/api/v1/reports/templates/mesoscale/1.3.7/export?review=1",
+        "/api/v1/reports/templates/mesoscale/1.3.8/export?review=1",
         files={"data": ("wind.txt", assessment_word_source([(2025, speed)], height))},
         data={"density": "1.2"},
     )
@@ -2425,7 +2456,7 @@ def test_assessment_word_colors_are_request_scoped(tmp_path):
 
     def export(options):
         response = client.post(
-            "/api/v1/reports/templates/mesoscale/1.3.7/export",
+            "/api/v1/reports/templates/mesoscale/1.3.8/export",
             files={"data": ("wind.txt", raw)},
             data={"density": "1.2", **options},
         )

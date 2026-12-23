@@ -1,0 +1,310 @@
+import { useState } from "react";
+import { api } from "../api";
+import type { Assessment } from "./assessmentModel";
+
+type TableData = {
+  model: string;
+  diameter?: number;
+  suggested_diameter?: number;
+  rho?: number;
+  cut_in?: number;
+  cut_out?: number;
+  capacity?: number;
+  points: [number, number, number | null][];
+  notices: string[];
+};
+export type Curve = {
+  id: string;
+  name: string;
+  table: number;
+  model: string;
+  diameter: number;
+  rho: number;
+  capacity: number;
+  cut_out: number;
+  binding?: number;
+  cp: number;
+  confirmed?: boolean;
+  inferred: boolean;
+  notices: string[];
+};
+type Upload = { id: string; name: string; tables: TableData[] };
+type Props = {
+  state: Assessment;
+  change: (patch: Partial<Assessment>) => void;
+  site?: number;
+};
+
+export default function CurvePanel({ state, change, site }: Props) {
+  const [queue, setQueue] = useState<Upload[]>([]);
+  const [index, setIndex] = useState(0);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const file = queue[0],
+    table = file?.tables[index];
+  const curves = state.curves ?? [];
+  const models = state.energy?.models ?? [];
+  function save(next: Curve[]) {
+    change({
+      curves: next.map((c) => ({ ...c, confirmed: false, binding: undefined })),
+      curveEnergyId: state.energy?.id,
+    });
+  }
+  async function upload(files: File[]) {
+    setError("");
+    setBusy(true);
+    try {
+      const records = [];
+      for (const f of files) {
+        const form = new FormData();
+        form.set("file", f);
+        records.push(
+          await api<Upload>("/reports/assessment/files/curve", form),
+        );
+      }
+      setQueue(records);
+      setIndex(records[0]?.tables.length === 1 ? 0 : -1);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  function advance() {
+    setQueue(queue.slice(1));
+    setIndex(queue[1]?.tables.length === 1 ? 0 : -1);
+    setError("");
+  }
+  function update(i: number, patch: Partial<Curve>) {
+    change({
+      curves: curves.map((c, j) => ({
+        ...c,
+        confirmed: false,
+        ...(j === i ? patch : {}),
+      })),
+      curveEnergyId: state.energy?.id,
+    });
+  }
+  return (
+    <section>
+      <h3>初选机型功率曲线</h3>
+      <label>
+        导入厂家曲线（WTG、XLSX、CSV）
+        <input
+          type="file"
+          multiple
+          disabled={busy || !!file}
+          accept=".wtg,.xlsx,.csv,.xls"
+          onChange={(e) => {
+            void upload(Array.from(e.target.files ?? []));
+            e.target.value = "";
+          }}
+        />
+      </label>
+      {!file && error && <p role="alert">{error}</p>}
+      {file && (
+        <dialog
+          ref={(el) => {
+            if (el && !el.open) el.showModal();
+          }}
+          onCancel={advance}
+        >
+          <h3>{file.name}</h3>
+          {file.tables.length > 1 && (
+            <label>
+              选择性能表
+              <select value={index} onChange={(e) => setIndex(+e.target.value)}>
+                <option value="-1">请选择曲线空气密度</option>
+                {file.tables.map((t, i) => (
+                  <option key={i} value={i}>
+                    {i + 1} · {t.rho} kg/m³
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {table && (
+            <form
+              key={file.id + "-" + index}
+              onSubmit={(e) => {
+                e.preventDefault();
+                const data = new FormData(e.currentTarget);
+                const diameter = Number(data.get("diameter")),
+                  rho = Number(data.get("rho")),
+                  cut_out = Number(data.get("cut_out")),
+                  capacity = Number(data.get("capacity"));
+                const points = table.points.filter(
+                  ([v, p]) =>
+                    v > 0 &&
+                    v >= Number(table.cut_in ?? 0) &&
+                    p > 0 &&
+                    v <= cut_out,
+                );
+                if (
+                  points.length < 2 ||
+                  Math.max(...points.map((p) => p[1])) <
+                    0.995 * Math.max(...table.points.map((p) => p[1]))
+                ) {
+                  setError("有效发电点不足两个或切出风速低于额定风速");
+                  return;
+                }
+                const cp = Math.max(
+                  ...points.map(
+                    ([v, p]) =>
+                      (8000 * p) / (rho * Math.PI * diameter ** 2 * v ** 3),
+                  ),
+                );
+                save([
+                  ...curves,
+                  {
+                    id: file.id,
+                    name: file.name,
+                    model: table.model,
+                    table: index,
+                    rho,
+                    diameter,
+                    capacity,
+                    cut_out,
+                    cp,
+                    inferred: !table.cut_out,
+                    notices: table.notices,
+                  },
+                ]);
+                advance();
+              }}
+            >
+              <p>{table.model}</p>
+              <label>
+                空气密度（kg/m³）
+                <input
+                  name="rho"
+                  type="number"
+                  min=".001"
+                  max="2.999999"
+                  step="any"
+                  required
+                  defaultValue={table.rho}
+                  readOnly={!!table.rho}
+                />
+              </label>
+              <label>
+                风轮直径（m）
+                {!table.diameter && table.suggested_diameter
+                  ? "（型号推断，请核对）"
+                  : ""}
+                <input
+                  name="diameter"
+                  type="number"
+                  min=".01"
+                  step="any"
+                  required
+                  defaultValue={table.diameter ?? table.suggested_diameter}
+                  readOnly={!!table.diameter}
+                />
+              </label>
+              <label>
+                单机容量（MW）
+                <input
+                  name="capacity"
+                  type="number"
+                  min=".001"
+                  step="any"
+                  required
+                  defaultValue={
+                    table.capacity ??
+                    +(
+                      Math.max(...table.points.map((p) => p[1])) / 1000
+                    ).toFixed(2)
+                  }
+                />
+              </label>
+              <label>
+                切出风速（m/s）
+                <input
+                  name="cut_out"
+                  type="number"
+                  min=".01"
+                  step="any"
+                  required
+                  defaultValue={
+                    table.cut_out ??
+                    Math.max(
+                      ...table.points.filter((p) => p[1] > 0).map((p) => p[0]),
+                    )
+                  }
+                />
+              </label>
+              {!table.cut_out && <p>由曲线末个有效出力点推断，请核对</p>}
+              {error && <p role="alert">{error}</p>}
+              <button type="submit">确认参数</button>
+            </form>
+          )}
+          <button type="button" onClick={advance}>
+            取消此文件
+          </button>
+        </dialog>
+      )}
+      {curves.map((c, i) => (
+        <div key={c.id + i}>
+          <strong>
+            {c.model} · {c.capacity} MW · {c.diameter} m · 最大 Cp{" "}
+            {c.cp.toFixed(3)}
+          </strong>
+          <p>
+            {c.rho.toFixed(3)} kg/m³ · 切出 {c.cut_out} m/s{" "}
+            {c.inferred ? "（参考值）" : ""} {c.notices.join(" ")}
+          </p>
+          {site != null && site.toFixed(3) !== c.rho.toFixed(3) && (
+            <p>
+              注：本功率曲线对应空气密度为 {c.rho.toFixed(3)}{" "}
+              kg/m³，与轮毂高度场址空气密度 {site.toFixed(3)} kg/m³ 不同；Cp
+              按曲线自身密度计算，未对曲线做空气密度折算。
+            </p>
+          )}
+          {state.energy && (
+            <label>
+              对应正选机型
+              <select
+                value={c.binding ?? ""}
+                onChange={(e) =>
+                  update(i, { binding: +e.target.value || undefined })
+                }
+              >
+                <option value="">按型号、容量和直径唯一匹配</option>
+                {models.map((x) => (
+                  <option key={x.index} value={x.index}>
+                    {x.index} · {x.original} {x.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <button
+            type="button"
+            onClick={() => save(curves.filter((_, j) => i !== j))}
+          >
+            移除曲线
+          </button>
+        </div>
+      ))}
+      {!!curves.length && state.energy && (
+        <label>
+          <input
+            type="checkbox"
+            checked={curves.every((c) => c.confirmed)}
+            onChange={(e) =>
+              change({
+                curves: curves.map((c) => ({
+                  ...c,
+                  confirmed: e.target.checked,
+                })),
+                curveEnergyId: state.energy?.id,
+              })
+            }
+          />
+          发电量估算采用上述功率曲线
+        </label>
+      )}
+    </section>
+  );
+}

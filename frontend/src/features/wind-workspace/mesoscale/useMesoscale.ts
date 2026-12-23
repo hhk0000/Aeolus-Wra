@@ -201,6 +201,8 @@ export function useMesoscale({
     Number.isFinite(hubHeight) &&
     hubHeight !== source.height;
 
+  const shearRequired =
+    needsExtrapolation || !!pressureStation || pressureOverride !== undefined;
   const windShearText = state.windShear ?? "";
   const windShear =
     windShearText.trim() !== "" ? Number(windShearText) : undefined;
@@ -408,7 +410,7 @@ export function useMesoscale({
     hubHeight !== undefined &&
     Number.isFinite(hubHeight) &&
     hubHeight > 0 &&
-    (!needsExtrapolation ||
+    (!shearRequired ||
       (windShear !== undefined &&
         Number.isFinite(windShear) &&
         windShear >= -1 &&
@@ -434,7 +436,7 @@ export function useMesoscale({
       missingRunItems.push("中尺度数据空气密度（0–3）");
     }
     if (
-      needsExtrapolation &&
+      shearRequired &&
       (windShear === undefined ||
         !Number.isFinite(windShear) ||
         windShear < -1 ||
@@ -451,7 +453,21 @@ export function useMesoscale({
   }
 
   function change(values: Partial<Assessment>) {
-    setState((current) => ({ ...current, ...values }));
+    setState((current) => ({
+      ...current,
+      ...values,
+      ...(("energy" in values && current.energy?.id !== values.energy?.id) ||
+      "energySettings" in values
+        ? {
+            curves: current.curves?.map((c) => ({
+              ...c,
+              binding: undefined,
+              confirmed: false,
+            })),
+            curveEnergyId: values.energy?.id ?? current.energy?.id,
+          }
+        : {}),
+    }));
   }
 
   const {

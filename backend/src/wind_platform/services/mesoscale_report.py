@@ -44,7 +44,7 @@ from wind_platform.services.mesoscale_sensitivity import (
 )
 from wind_platform.services.mesoscale_word_charts import formal_figure, power_density_axis
 
-ASSESSMENT_CALCULATION_VERSION = 11
+ASSESSMENT_CALCULATION_VERSION = 12
 MAX_ROLLING_START_GAP = timedelta(hours=8)
 
 DENSITY_NAME = r"空气密度|(?:air[ _-]*)?density(?![a-z])|rho(?![a-z])|ρ"
@@ -990,8 +990,8 @@ def pressure_result_text(station, speed, site_speed, density):
     source = pressure_source_text(station)
     return (
         f"{source}50 年一遇基本风压为 {station['pressure']:g} kN/m²，"
-        f"标准空气密度参考风速为 {speed:.2f} m/s。按场址空气密度 {density:.3f} kg/m³ "
-        f"反算的等效参考风速为 {site_speed:.2f} m/s。"
+        f"标准空气密度参考风速为 {speed:.2f} m/s。场址空气密度 {density:.3f} kg/m³ 下"
+        f"换算的等效参考风速为 {site_speed:.2f} m/s。"
     )
 
 
@@ -1028,9 +1028,12 @@ def write_disaster_section(doc, texts):
         or anchor.text != mesoscale_disasters.FALLBACK_INTRO
     ):
         raise CalculationError("评估模板缺少 1.7 节灾害性天气正文锚点。")
-    for text in texts:
+    for index, text in enumerate(texts):
         paragraph = anchor.insert_paragraph_before()
-        paragraph._p.insert(0, deepcopy(anchor._p.pPr))
+        props = deepcopy(anchor._p.pPr)
+        if index < len(texts) - 1 and props.sectPr is not None:
+            props.remove(props.sectPr)
+        paragraph._p.insert(0, props)
         run = paragraph.add_run(text)
         run.bold = False
         run.font.color.rgb = RGBColor(0, 0, 0)
@@ -1071,6 +1074,7 @@ def build(
     exported_at=None,
     report_summary=None,
     chart_colors=None,
+    turbine_curves=None,
 ):
     if weibull_method not in WEIBULL_METHOD_LABELS:
         raise CalculationError("请选择有效的威布尔拟合算法。")
@@ -1206,7 +1210,16 @@ def build(
     hub_mean_speed = stats["mean_speed"]
     if not math.isfinite(hub_mean_speed) or hub_mean_speed <= 0:
         raise CalculationError("轮毂平均风速无效，请检查高度和风切变指数。")
-    extreme = extreme_wind(hub_mean_speed, rho, extreme_multiplier, pressure_station, thunderstorm)
+    extreme = extreme_wind(
+        hub_mean_speed,
+        rho,
+        extreme_multiplier,
+        pressure_station,
+        thunderstorm,
+        height=hub_height,
+        shear=wind_shear_exponent,
+        density_base=(density_height, source_density) if hub_density is None else (hub_height, rho),
+    )
     if hub_height != float(source_height_str):
         extreme["wind_shear"] = {
             "source_height_m": float(source_height_str),
@@ -1798,6 +1811,12 @@ def build(
     grade = power_grade["grade"]
     grade_needs_input = grade is None
     fields["风功率密度等级及评价待校审"] = "\u00a0" * 6 if grade_needs_input else f"{grade} 级"
+    same_height_text = "本阶段轮毂高度暂定为【轮毂高度】m，中尺度风速资料高度与轮毂高度一致，" + (
+        "常规风况分析未进行风切变外推；"
+        "50 年一遇最大风速风压法高度换算采用风切变指数【风切变指数】。"
+        if pressure_station
+        else "未进行风切变外推。"
+    )
     fields["风压法结果"] = pressure_result_text(
         pressure_station, extreme["pressure_standard"], extreme["pressure_site"], rho
     )
@@ -1834,6 +1853,8 @@ def build(
         if pressure_station:
             fields.update(
                 {
+                    "10m空气密度": f"{extreme['pressure_density_10']:.3f}",
+                    "10m最大风速": f"{extreme['pressure_speed_10']:.2f}",
                     "基本风压": f"{pressure_station['pressure']:g}",
                     "风压来源": pressure_source_text(pressure_station).rstrip("。"),
                     "风压法标准风速": f"{extreme['pressure_standard']:.2f}",
@@ -1940,6 +1961,11 @@ def build(
     def replace(para):
         runs = para.runs
         txt = "".join(r.text for r in runs)
+        if not updated_template_layout and "风压法沿用风压参考值的原高度基准。" in txt:
+            approved_assessment_template.replace_wording(
+                para._p, "风压法沿用风压参考值的原高度基准。", ""
+            )
+            txt = para.text
         if not updated_template_layout:
             for old, wording in (
                 ("本次分析配置采用的空气密度", "场址空气密度"),
@@ -1976,13 +2002,13 @@ def build(
             txt = para.text
         if (
             updated_template_layout
-            and wind_shear_exponent is None
+            and hub_height == float(source_height_str)
             and txt.startswith("本次分析采用的风切变指数为")
         ):
             approved_assessment_template.replace_wording(
                 para._p,
                 txt,
-                "本阶段轮毂高度暂定为【轮毂高度】m，中尺度风速资料高度与轮毂高度一致，无需进行风切变外推。",
+                same_height_text,
             )
             txt = para.text
         if conclusion_layout and "结论主风" in txt:
@@ -1996,12 +2022,12 @@ def build(
         if (
             conclusion_layout
             and txt.startswith("（1）中尺度数据的整层风切变指数为")
-            and wind_shear_exponent is None
+            and hub_height == float(source_height_str)
         ):
             approved_assessment_template.replace_wording(
                 para._p,
                 txt,
-                "（1）中尺度风速资料高度与轮毂高度（【轮毂高度】m）一致，未进行风切变外推。",
+                "（1）" + same_height_text,
             )
             txt = para.text
         if reviewed_layout and "【20年统计起止年份】" in txt:
@@ -2122,9 +2148,6 @@ def build(
                 approved_assessment_template.replace_wording(
                     para._p, "根据中尺度数据软件显示，本项目", "本次分析采用的"
                 )
-            txt = para.text
-        if approved_layout and txt.endswith(approved_assessment_template.PRESSURE_HEIGHT_NOTE):
-            approved_assessment_template.remove_pressure_height_note(para)
             txt = para.text
         if "【空气密度说明】" in txt or (
             "【100 m处空气密度】" in txt and "【轮毂高度空气密度】" in txt
@@ -2289,6 +2312,18 @@ def build(
         if report_summary is not None and not disaster_section.matched:
             report_summary["disaster_region_unmatched"] = True
         approved_assessment_template.format_body_text(doc)
+    if turbine_curves:
+        from wind_platform.services.curve_word import write_curves
+
+        write_curves(
+            doc,
+            turbine_curves,
+            energy_output["primary"] if write_energy_details else [],
+            rho,
+            hub_height,
+        )
+    if updated_template_layout and any(p.text == "2. 发电量计算" for p in doc.paragraphs):
+        approved_assessment_template.refresh_contents(doc)
     doc.core_properties.comments = "前期中尺度评估 · mesoscale-v1"
     upd = OxmlElement("w:updateFields")
     current_rids = {

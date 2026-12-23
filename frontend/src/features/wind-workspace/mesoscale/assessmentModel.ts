@@ -47,6 +47,8 @@ export type Source = {
 };
 
 export type Assessment = {
+  curves?: import("./CurvePanel").Curve[];
+  curveEnergyId?: string;
   source?: Source;
   energy?: EnergyFile;
   energySettings?: EnergySettings;
@@ -161,6 +163,9 @@ export type Result = {
     site_speed: number;
     multiplier_standard: number;
     pressure_standard: number | null;
+    pressure_density_10: number | null;
+    pressure_speed_10: number | null;
+    pressure_shear: number | null;
     pressure_site?: number | null;
     adopted: number | null;
     adopted_method?: string | null;
@@ -194,7 +199,7 @@ export type Result = {
 
 export type Template = { id: string; version: string; title: string };
 
-export const REQUIRED_CALCULATION_VERSION = 11;
+export const REQUIRED_CALCULATION_VERSION = 12;
 export const tabs = ["数据资料", "风资源分析", "发电量分析"];
 export const [DATA, WIND, ENERGY] = [0, 1, 2];
 export type WindSubTab = "long-term" | "representative";
@@ -309,7 +314,7 @@ export const titles = [
   "风向频率玫瑰图",
   "风能频率玫瑰图",
   "威布尔分布图",
-  "五十年极大风速",
+  "五十年最大风速",
 ];
 export const shortTitles = Object.fromEntries(
   titles.map((title, index) => [
@@ -321,7 +326,7 @@ export const shortTitles = Object.fromEntries(
       "风向频率玫瑰图",
       "风能频率玫瑰图",
       "威布尔分布",
-      "五十年极大风速",
+      "五十年最大风速",
     ][index],
   ]),
 );
@@ -337,7 +342,7 @@ export const assessmentChartGroups: readonly {
   { id: "frequency", title: "风速与风能频率" },
   { id: "weibull", title: "威布尔分布" },
   { id: "rose", title: "风向与风能频率" },
-  { id: "extreme", title: "五十年极大风速" },
+  { id: "extreme", title: "五十年最大风速" },
 ];
 
 export function aggregateQuarterRoseRows(

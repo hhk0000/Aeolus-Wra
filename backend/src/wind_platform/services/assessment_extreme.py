@@ -6,7 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from math import isfinite, log, log1p, sqrt
 from statistics import mean, stdev
 
-from wind_platform.core.calculations import CalculationError
+from wind_platform.core.calculations import CalculationError, estimate_hub_air_density
 from wind_platform.core.ingestion import decode_text, split_line
 
 STANDARD_DENSITY = 1.225
@@ -29,7 +29,7 @@ def reference_wind_class(standard_speed):
 
 
 def valid_pressure(value):
-    return isfinite(value) and value > 0 and isfinite(1600 * value)
+    return isfinite(value) and value > 0 and isfinite(2000 * value)
 
 
 def pressure_stations(raw):
@@ -65,10 +65,6 @@ def pressure_stations(raw):
     if not stations:
         raise CalculationError("风压库没有站点。")
     return stations
-
-
-def pressure_site_speed(standard_speed, density):
-    return standard_speed * sqrt(STANDARD_DENSITY / density) if standard_speed is not None else None
 
 
 FIVE_DAY_C1 = 1.187907
@@ -138,7 +134,15 @@ def five_day_thunderstorm(records, year, height, *, speed_factor=1.0, period=Non
 
 
 def extreme_wind(
-    mean_speed, density, multiplier=DEFAULT_MULTIPLIER, station=None, thunderstorm=None
+    mean_speed,
+    density,
+    multiplier=DEFAULT_MULTIPLIER,
+    station=None,
+    thunderstorm=None,
+    *,
+    height=None,
+    shear=None,
+    density_base=None,
 ):
     try:
         mean_speed_used = float(Decimal(str(mean_speed)).quantize(Decimal("0.01"), ROUND_HALF_UP))
@@ -148,8 +152,21 @@ def extreme_wind(
     multiplier_standard = site_speed * sqrt(density / STANDARD_DENSITY)
     if not isfinite(site_speed) or not isfinite(multiplier_standard):
         raise CalculationError("风速倍数过大，无法计算有效的风速。")
-    pressure_standard = sqrt(1600 * station["pressure"]) if station else None
-    pressure_site = pressure_site_speed(pressure_standard, density)
+    pressure_standard = pressure_site = rho10 = v10 = None
+    if station:
+        if shear is None or not isfinite(shear):
+            raise CalculationError("启用风压法计算时，请填写风切变指数。")
+        if height is None or not isfinite(height) or height <= 0:
+            raise CalculationError("风压法分析高度须为正数。")
+        h_ref, rho_ref = density_base or (height, density)
+        rho10 = estimate_hub_air_density(rho_ref, 10 - h_ref)
+        if not 0 < rho10 < 3:
+            raise CalculationError("10 m 空气密度须大于0且小于3 kg/m³。")
+        v10 = sqrt(2000 * station["pressure"] / rho10)
+        pressure_site = v10 * (height / 10) ** shear
+        pressure_standard = pressure_site * sqrt(density / STANDARD_DENSITY)
+        if not isfinite(pressure_standard):
+            raise CalculationError("风压法计算超出有效范围。")
     candidates = {}
     standard_candidates = {}
     if pressure_standard is not None:
@@ -175,6 +192,9 @@ def extreme_wind(
         "multiplier": multiplier,
         "site_speed": site_speed,
         "multiplier_standard": multiplier_standard,
+        "pressure_density_10": rho10,
+        "pressure_speed_10": v10,
+        "pressure_shear": shear if station else None,
         "pressure_standard": pressure_standard,
         "pressure_site": pressure_site,
         "thunderstorm": thunderstorm,

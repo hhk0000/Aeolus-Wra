@@ -16,7 +16,7 @@ from wind_platform.services.mesoscale_disasters import (
 )
 from wind_platform.services.report_catalog import release
 
-BASE = "/api/v1/reports/templates/mesoscale/1.3.7/export"
+BASE = "/api/v1/reports/templates/mesoscale/1.3.8/export"
 REVIEW_WARNING = "1.7 节未识别到项目所在省市，已按通用灾害表述生成，请核实"
 REDLINE = r"人工|手填|手动|自动推荐|系统推荐|自动识别|自动生成|分析配置|自行修订|虫灾"
 TEMPERATURE_HEADER = b"Date/Time\tSpeed_100m [m/s]\tDirection_100m [Deg]\tTemperature_100m [C]\n"
@@ -229,7 +229,9 @@ def test_disaster_high_temperature_threshold_and_regional_profiles():
 def disaster_body(doc):
     paragraphs = doc.paragraphs
     start = next(i for i, p in enumerate(paragraphs) if p.text == "灾害性天气")
-    stop = next(i for i in range(start + 1, len(paragraphs)) if paragraphs[i].text == "结论及建议")
+    stop = next(
+        i for i in range(start + 1, len(paragraphs)) if paragraphs[i].text == "风机布置和发电量计算"
+    )
     assert paragraphs[start].style.name == "Heading 2"
     assert not paragraphs[start]._p.xpath(".//w:highlight")
     return paragraphs[start + 1 : stop]
@@ -242,7 +244,7 @@ def assert_no_redline(doc):
 
 
 def test_disaster_template_keeps_one_clean_anchor():
-    data, _ = release("mesoscale", "1.3.7")
+    data, _ = release("mesoscale", "1.3.8")
     doc = Document(BytesIO(data))
     (anchor,) = disaster_body(doc)
     assert anchor.text == FALLBACK_INTRO and anchor.style.name == "内容"
@@ -253,6 +255,7 @@ def test_disaster_template_keeps_one_clean_anchor():
 def test_disaster_word_and_export_review(tmp_path, resolved):
     form = {"density": "1.2", "project": "示例风场"}
     if resolved:
+        form["wind_shear_exponent"] = "0.15"
         form["extreme"] = dumps({"place": "广西壮族自治区　柳州市"})
         raw = (
             b"Elevation [m]: 1800 m\n" + TEMPERATURE_HEADER + b"2023-01-01 00:00\t5\t90\t-31.4\n"

@@ -99,7 +99,7 @@ describe("mesoscale assessment navigation and custom period helpers", () => {
       "风速与风能频率",
       "威布尔分布",
       "风向与风能频率",
-      "五十年极大风速",
+      "五十年最大风速",
     ]);
 
     const monthly = [

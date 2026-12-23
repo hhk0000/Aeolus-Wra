@@ -12,6 +12,15 @@ function reportReviewNotice(header: string | null) {
     const bytes = Uint8Array.from(atob(header), (char) => char.charCodeAt(0));
     const review = JSON.parse(new TextDecoder().decode(bytes));
     const notices = [];
+    if (Array.isArray(review?.yellow)) {
+      for (const item of review.yellow) {
+        if (
+          typeof item === "string" &&
+          (item.includes("机组等级") || item.includes("第 3.1 节"))
+        )
+          notices.push(item + "。");
+      }
+    }
     if (review?.representative_year_needs_review === true) {
       notices.push("推荐代表年距报告编制年份已满 5 年，请复核代表年选取。");
     }
@@ -161,6 +170,27 @@ export function useAssessmentReport({
       }
       form.set("extreme", JSON.stringify(extremeOptions));
       if (state.energy) form.set("energy_id", state.energy.id);
+      if (state.curves?.length)
+        form.set(
+          "turbine_curves",
+          JSON.stringify(
+            state.curves.map((c) => ({
+              id: c.id,
+              table: c.table,
+              rho: c.rho,
+              diameter: c.diameter,
+              capacity: c.capacity,
+              cut_out: c.cut_out,
+              energy_id: state.energy?.id,
+              binding:
+                state.curveEnergyId === state.energy?.id
+                  ? c.binding
+                  : undefined,
+              confirmed:
+                state.curveEnergyId === state.energy?.id && c.confirmed,
+            })),
+          ),
+        );
       if (config) form.set("energy_config", JSON.stringify(config));
       if (latText.trim()) form.set("lat", latText.trim());
       if (lonText.trim()) form.set("lon", lonText.trim());

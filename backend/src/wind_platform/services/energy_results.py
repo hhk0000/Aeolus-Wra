@@ -326,6 +326,8 @@ def parse_energy(raw):
             {
                 **values,
                 "id": name,
+                "original": model,
+                "curve_name": get("功率曲线"),
                 "default_status": group(name) or "primary",
                 "index": index,
                 "capacity": capacity,

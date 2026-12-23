@@ -19,7 +19,7 @@ from wind_platform.services.store import LocalStore
 PROJECTS = "/api/v1/projects"
 REPORTS = "/api/v1/reports"
 HISTORY = f"{REPORTS}/history"
-EXPORT = f"{REPORTS}/templates/mesoscale/1.3.7/export"
+EXPORT = f"{REPORTS}/templates/mesoscale/1.3.8/export"
 SOURCE = (
     b"Date/Time\tSpeed_100m [m/s]\tDirection_100m [Deg]\n"
     b"2023-01-01 00:00\t5\t90\n2023-01-01 01:00\t6\t90\n2023-12-31 23:00\t8\t90\n"
@@ -238,7 +238,7 @@ def record_sample(archive, project_id, content=b"example"):
     return archive.record_report(
         content,
         filename="example.docx",
-        template="mesoscale/1.3.7",
+        template="mesoscale/1.3.8",
         summary={},
         project_id=project_id,
     )
@@ -398,7 +398,7 @@ def test_assessment_export_full_multipart_form(client):
     )
     run = client.post(f"{REPORTS}/assessment/runs", json=options)
     assert run.status_code == 200, run.text
-    template = Document(BytesIO(release("mesoscale", "1.3.7")[0]))
+    template = Document(BytesIO(release("mesoscale", "1.3.8")[0]))
     losses = {row.cells[0].text: 2 for row in template.tables[-1].rows[2:-2]}
     fields = {
         **options,

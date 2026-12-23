@@ -184,7 +184,7 @@ function normalizeGroup(chosen: string): AssessmentChartGroupId {
   if (chosen === "风速和风能频率图") return "frequency";
   if (chosen === "威布尔分布图") return "weibull";
   if (chosen === "风向频率玫瑰图" || chosen === "风能频率玫瑰图") return "rose";
-  if (chosen === "五十年极大风速") return "extreme";
+  if (chosen === "五十年最大风速") return "extreme";
   return "wind-change";
 }
 
@@ -233,7 +233,7 @@ export default function AssessmentChartPreview({
         : activeGroup === "weibull"
           ? "威布尔分布图"
           : activeGroup === "extreme"
-            ? "五十年极大风速"
+            ? "五十年最大风速"
             : "";
 
   const defaultChart = activeTitle
@@ -984,7 +984,7 @@ function ExtremeWindResult({
         <span>场址空气密度 {result.density.toFixed(3)} kg/m³</span>
       </div>
       <div className="ww-table-scroll ww-assessment-table ww-extreme-table">
-        <table className="ww-result-table" aria-label="极大风速估算方法对比">
+        <table className="ww-result-table" aria-label="最大风速估算方法对比">
           <thead>
             <tr>
               <th scope="col">方法</th>
@@ -1008,6 +1008,11 @@ function ExtremeWindResult({
                 <td>
                   <strong>{station.pressure} kN/m²</strong>
                   <small>{pressureSource}</small>
+                  <small>
+                    10 m 密度 {result.pressure_density_10?.toFixed(3)}{" "}
+                    kg/m³，最大风速 {result.pressure_speed_10?.toFixed(2)}{" "}
+                    m/s，切变指数 {result.pressure_shear}
+                  </small>
                 </td>
                 <td>{result.pressure_site?.toFixed(2) ?? "—"}</td>
                 <td>{result.pressure_standard.toFixed(2)}</td>

@@ -1,9 +1,11 @@
+import CurvePanel from "./CurvePanel";
 import EnergyResultTable from "../EnergyResultTable";
 import EnergySensitivityTable from "../EnergySensitivityTable";
 import type { MesoscaleModel } from "./useMesoscale";
 import { DATA } from "./assessmentModel";
 type Props = Pick<
   MesoscaleModel,
+  | "hubDensityPreview"
   | "busy"
   | "change"
   | "combinedFactorNum"
@@ -18,6 +20,7 @@ type Props = Pick<
   | "uploadingKMZ"
 >;
 export default function AssessmentEnergyPanel({
+  hubDensityPreview,
   busy,
   change,
   combinedFactorNum,
@@ -33,6 +36,7 @@ export default function AssessmentEnergyPanel({
 }: Props) {
   return (
     <>
+      <CurvePanel state={state} change={change} site={hubDensityPreview} />
       <EnergySensitivityTable
         losses={energyLosses}
         custom={customEnergyLosses}

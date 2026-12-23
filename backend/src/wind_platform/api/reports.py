@@ -15,7 +15,12 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from wind_platform.core.calculations import CalculationError
-from wind_platform.services import assessment_extreme, mesoscale_report, pressure_location
+from wind_platform.services import (
+    assessment_curves,
+    assessment_extreme,
+    mesoscale_report,
+    pressure_location,
+)
 from wind_platform.services.approved_assessment_template import select_thunderstorm_section
 from wind_platform.services.assessment_export_review import export_review
 from wind_platform.services.energy_kmz import match_points, read_points
@@ -133,7 +138,13 @@ def assessment_file(local, file_id, kind):
 
 @router.post("/reports/assessment/files/{kind}")
 async def upload_assessment_file(kind: str, request: Request):
-    limits = {"source": 64 * MIB, "thunderstorm": 64 * MIB, "energy": 4 * MIB, "pressure": 4 * MIB}
+    limits = {
+        "curve": 4 * MIB,
+        "source": 64 * MIB,
+        "thunderstorm": 64 * MIB,
+        "energy": 4 * MIB,
+        "pressure": 4 * MIB,
+    }
     if kind not in limits:
         raise CalculationError("资料类型无效。")
     async with request.form(max_files=1, max_fields=1) as form:
@@ -157,6 +168,10 @@ async def upload_assessment_file(kind: str, request: Request):
                 row["valid_count"] > 0 for row in detail["year_coverage"]
             ):
                 raise CalculationError(detail["coverage_error"])
+        elif kind == "curve":
+            detail["tables"] = await run_in_threadpool(
+                assessment_curves.parse_curves, raw, file.filename or ""
+            )
         elif kind == "energy":
             detail = await run_in_threadpool(parse_energy, raw)
         elif kind == "pressure":
@@ -460,22 +475,50 @@ def run_assessment(options: AssessmentOptions, request: Request):
 @router.get("/reports/assessment/runs/{run_id}")
 def get_assessment(run_id: str, request: Request):
     run = request.app.state.wind_store.get("assessment-runs", run_id)
-    extreme = run.get("extreme")
-    if extreme and extreme["adopted"] is None:
-        run["extreme"] = extreme = assessment_extreme.extreme_wind(
-            extreme["mean_speed"],
-            extreme["density"],
-            extreme["multiplier"],
-            extreme.get("station"),
-            extreme.get("thunderstorm"),
-        )
-    if extreme and "pressure_site" not in extreme:
-        extreme["pressure_site"] = assessment_extreme.pressure_site_speed(
-            extreme["pressure_standard"], extreme["density"]
-        )
-    if extreme and "wind_speed_class" not in extreme:
-        extreme["wind_speed_class"] = assessment_extreme.reference_wind_class(extreme["adopted"])
+    if run.get("calculation_version") != mesoscale_report.ASSESSMENT_CALCULATION_VERSION:
+        raise HTTPException(status_code=409, detail="中尺度评估计算版本已更新，请重新计算。")
     return run
+
+
+class CurveSelection(BaseModel):
+    id: str
+    table: int | None = Field(default=None, ge=0)
+    diameter: float | None = Field(default=None, gt=0, lt=1000)
+    rho: float | None = Field(default=None, gt=0, lt=3)
+    capacity: float | None = Field(default=None, gt=0, lt=1000)
+    cut_out: float | None = Field(default=None, gt=0, lt=200)
+    binding: int | None = Field(default=None, gt=0)
+    energy_id: str | None = None
+    confirmed: bool = False
+
+
+def resolve_curves(local, raw, energy_id):
+    try:
+        items = loads(raw)
+        if not isinstance(items, list) or len(items) > 20:
+            raise ValueError
+        selections = [CurveSelection.model_validate(item) for item in items]
+    except (ValueError, TypeError) as exc:
+        raise CalculationError("请核对功率曲线配置。") from exc
+    curves = []
+    for item in selections:
+        record = assessment_file_record(local, item.id, "curve")
+        tables = record["tables"]
+        if item.table is None or item.table >= len(tables):
+            raise CalculationError("请明确选择功率曲线空气密度。")
+        if item.energy_id != energy_id:
+            raise CalculationError("发电量表已变更，请重新确认功率曲线关联。")
+        curve = assessment_curves.calculate(tables[item.table], item.model_dump())
+        curves.append(
+            dict(
+                curve,
+                filename=record["name"],
+                multi=len(tables) > 1,
+                binding=item.binding,
+                confirmed=item.confirmed,
+            )
+        )
+    return curves
 
 
 class CustomEnergyLoss(BaseModel):
@@ -491,7 +534,7 @@ class EnergySensitivityOptions(BaseModel):
 @router.post("/reports/templates/{key}/{version}/export")
 async def export_registered(key: str, version: str, request: Request):
     data, render = release(key, version)
-    async with request.form(max_files=2, max_fields=32) as form:
+    async with request.form(max_files=2, max_fields=64) as form:
         chart_colors = {}
         if key == "mesoscale" and form.get("chart_colors"):
             try:
@@ -569,6 +612,11 @@ async def export_registered(key: str, version: str, request: Request):
             energy_bytes = assessment_file(local, energy_id, "energy")
         else:
             energy_bytes = await energy.read() if energy else None
+        curves = (
+            resolve_curves(local, str(form.get("turbine_curves", "[]")), energy_id)
+            if key == "mesoscale"
+            else []
+        )
         location = {}
         for field, label, lo, hi in (
             ("lat", "纬度", -90, 90),
@@ -647,6 +695,7 @@ async def export_registered(key: str, version: str, request: Request):
             period_end_text=period_end,
             exported_at=exported_at,
             report_summary=summary,
+            **({"turbine_curves": curves} if curves else {}),
             **({"chart_colors": chart_colors} if chart_colors else {}),
             **extreme.calculation_options(local),
         )

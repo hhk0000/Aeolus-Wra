@@ -37,7 +37,7 @@ export function RoseChart({
   radialMax?: number;
   lineColor?: string;
   colorKey?: string;
-  overlay?: { rows: Row[]; color: string };
+  overlay?: { rows: Row[]; color: string; colorKey?: "windEnergyRose" };
   activeIndex?: number | null;
   onHoverIndex?: (index: number | null) => void;
 }) {
@@ -277,9 +277,10 @@ export function RoseChart({
                   .join(" ")}
                 fill={rose === "filled" ? overlay.color : "none"}
                 fillOpacity={rose === "filled" ? 0.18 : 0}
-                data-color-key={"compareSeries"}
+                data-color-key={overlay.colorKey ?? "compareSeries"}
+                strokeDasharray={overlay.colorKey ? "18 10" : undefined}
                 stroke={overlay.color}
-                strokeWidth="4"
+                strokeWidth={overlay.colorKey && miniature ? 8 : 4}
               />
             )}
             {rows.map((r, i) => {
@@ -347,7 +348,7 @@ export function RoseChart({
                 onMouseEnter={() => setHoverIdx(i)}
               >
                 <title>
-                  {String(r.label)} · {Number(r[key]).toFixed(2)}%
+                  {`${String(r.label)} · ${Number(r[key]).toFixed(2)}%`}
                 </title>
               </circle>
             );

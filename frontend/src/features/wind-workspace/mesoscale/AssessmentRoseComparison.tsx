@@ -1,7 +1,7 @@
-import { useContext, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { RoseStyleContext, useChartColors } from "../../../app/chartReading";
-import { DataTable } from "../BaseResultView";
+import "./assessmentRose.css";
 import { RoseChart } from "../RoseChart";
 import { download, rasterize } from "../reportDownload";
 import { copyFigure } from "../reportSnapshot";
@@ -57,112 +57,185 @@ function RoseDownload({
   );
 }
 
-function RosePair({
-  heightLabel,
-  direction,
-  energy,
-  title,
-  rose,
-  small = false,
-  onExpand,
-}: {
-  heightLabel: string;
-  direction?: Row[];
-  energy?: Row[];
-  title: string;
-  rose: "line" | "filled";
-  small?: boolean;
-  onExpand?: () => void;
-}) {
-  const colors = useChartColors();
-  const [hover, setHover] = useState<number | null>(null);
-  const max = Math.max(
-    0,
-    ...(direction ?? []).map((r) => Number(r.frequency) || 0),
-    ...(energy ?? []).map((r) => Number(r.energy_frequency) || 0),
-  );
+type Group = { title: string; direction: Row[]; energy: Row[] };
+const modes = ["风向", "风能", "叠加", "双图"] as const;
+type Mode = (typeof modes)[number];
+const periods = ["全年", "季度", "月份"] as const;
+const fields = ["frequency", "energy_frequency"] as const;
+const names = ["风向频率", "风能占比"];
+function scale(groups: Group[], mode: Mode) {
+  const values = groups.flatMap((g) => [
+    ...(mode === "风能"
+      ? []
+      : g.direction.map((r) => Number(r.frequency) || 0)),
+    ...(mode === "风向"
+      ? []
+      : g.energy.map((r) => Number(r.energy_frequency) || 0)),
+  ]);
+  return Math.ceil(Math.max(1, ...values) / 5) * 5;
+}
+function percent(v: unknown) {
+  return v == null ? "—" : Number(v).toFixed(2) + "%";
+}
+function Matrix({ group }: { group: Group }) {
+  const labels = group.direction.length ? group.direction : group.energy;
+  if (!labels.length) return null;
   return (
-    <div className="ww-rose-duo">
-      {[direction, energy].map((rows, i) => {
-        if (!rows) return null;
-        const name = i ? "风能占比" : "风向频率";
-        const field = i ? "energy_frequency" : "frequency";
-        const color = i ? colors.windEnergyRose : colors.windDirection;
-        const peak = rows.reduce<Row | undefined>(
-          (best, row) =>
-            !best || Number(row[field]) > Number(best[field]) ? row : best,
-          undefined,
-        );
-        const reading = hover === null ? peak : (rows[hover] ?? peak);
-        const hasValid = rows.some((r) => r[field] != null);
-        return hasValid ? (
-          <div
-            key={i}
-            className="ww-rose-item"
-            onClick={(e) => {
-              if (!(e.target as Element).closest("button")) onExpand?.();
-            }}
-            style={{ color }}
-          >
-            <RoseChart
-              comparison
-              lineColor={color}
-              rows={rows}
-              title={title + " · " + name}
-              rose={rose}
-              energy={!!i}
-              compact
-              miniature={small}
-              radialMax={max}
-              activeIndex={hover}
-              onHoverIndex={setHover}
-            />
-            <div className="ww-rose-reading">
-              {hover === null && !small && (i ? "主风能方向　" : "主风向　")}
-              {reading && Number(reading[field]) > 0
-                ? `${String(reading.label)} · ${Number(reading[field]).toFixed(2)}%`
-                : hover === null
-                  ? "无主导方向"
-                  : `${String(reading?.label ?? "—")} · 0.00%`}
-            </div>
-            <RoseDownload
-              filename={[title, name, heightLabel, `${rows.length}扇区`].join(
-                "_",
-              )}
-              chart={
-                <RoseChart
-                  comparison
-                  compact
-                  rows={rows}
-                  lineColor={color}
-                  title={title + " · " + name}
-                  energy={!!i}
-                  rose={rose}
-                  radialMax={max}
-                />
-              }
-            />
-            {onExpand && (
-              <button
-                type="button"
-                className="ww-rose-expand"
-                aria-label={"放大" + title + name}
-                onClick={onExpand}
-              >
-                ↗
-              </button>
-            )}
-          </div>
-        ) : (
-          <div key={i} className="ww-rose-missing">
-            {name}有效资料不足
-          </div>
-        );
-      })}
+    <div className="ww-matrix-scroll ar-table">
+      <table className="ww-result-table ww-matrix-table">
+        <caption>{group.title}扇区统计表</caption>
+        <thead>
+          <tr>
+            <th className="ww-matrix-sticky-col">方位</th>
+            {labels.map((r, i) => (
+              <th key={i}>{String(r.label ?? "—")}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {[group.direction, group.energy].map((rows, i) => (
+            <tr key={i}>
+              <th className="ww-matrix-sticky-col">{names[i]}</th>
+              {labels.map((_, j) => (
+                <td key={j}>{percent(rows[j]?.[fields[i]])}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
-
+function RosePanel({
+  group,
+  mode,
+  max,
+  small = false,
+  expand,
+  heightLabel,
+}: {
+  group: Group;
+  mode: Mode;
+  max: number;
+  small?: boolean;
+  expand?: () => void;
+  heightLabel: string;
+}) {
+  const colors = useChartColors();
+  const rose = useContext(RoseStyleContext);
+  const [hover, setHover] = useState<number | null>(null);
+  const series = [group.direction, group.energy];
+  const palette = [colors.windDirection, colors.windEnergyRose];
+  const visible = series.map(
+    (rows, i) =>
+      mode !== (i ? "风向" : "风能") && rows.some((r) => r[fields[i]] != null),
+  );
+  const overlay = mode === "叠加" && visible.every(Boolean);
+  const localMax = scale([group], "双图");
+  return (
+    <section
+      className="ar-card"
+      onClick={(e) => {
+        if (!(e.target as Element).closest("button")) expand?.();
+      }}
+    >
+      <div className="ar-head">
+        <strong>{group.title}</strong>
+        {expand && (
+          <button
+            type="button"
+            title="放大查看双图、统计表与下载"
+            aria-label={"放大" + group.title}
+            onClick={expand}
+          >
+            ↗
+          </button>
+        )}
+      </div>
+      <div className="ar-plots">
+        {series.map((rows, i) => {
+          if (!visible[i] || (overlay && i)) return null;
+          return (
+            <RoseChart
+              key={i}
+              comparison
+              compact
+              miniature={small}
+              rows={rows}
+              title={group.title + " · " + (overlay ? "风向与风能" : names[i])}
+              rose={rose}
+              energy={!!i}
+              radialMax={max}
+              activeIndex={hover}
+              onHoverIndex={setHover}
+              overlay={
+                overlay
+                  ? {
+                      rows: group.energy.map((r) => ({
+                        ...r,
+                        frequency: r.energy_frequency,
+                      })),
+                      color: palette[1],
+                      colorKey: "windEnergyRose",
+                    }
+                  : undefined
+              }
+            />
+          );
+        })}
+        {!visible.some(Boolean) && <span>有效资料不足</span>}
+      </div>
+      <div className="ar-read">
+        {series.map((rows, i) => {
+          if (mode === (i ? "风向" : "风能")) return null;
+          const field = fields[i];
+          const peak = rows.reduce<Row | undefined>(
+            (best, row) =>
+              Number(row[field]) > Number(best?.[field] ?? 0) ? row : best,
+            undefined,
+          );
+          const r = hover === null ? peak : rows[hover];
+          return (
+            <span key={i} style={{ color: palette[i] }}>
+              {!small &&
+                (hover === null
+                  ? i
+                    ? "主风能方向 "
+                    : "主风向 "
+                  : names[i] + " ")}
+              {visible[i]
+                ? r
+                  ? String(r.label) + " · " + percent(r[field])
+                  : "无主导方向"
+                : "资料不足"}
+              {visible[i] && (!expand || !small) && (
+                <RoseDownload
+                  filename={[
+                    group.title,
+                    names[i],
+                    heightLabel,
+                    rows.length + "扇区",
+                  ].join("_")}
+                  chart={
+                    <RoseChart
+                      comparison
+                      compact
+                      rows={rows}
+                      title={group.title + " · " + names[i]}
+                      energy={!!i}
+                      rose={rose}
+                      radialMax={localMax}
+                    />
+                  }
+                />
+              )}
+            </span>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 export default function AssessmentRoseComparison({
   result,
   heightMeters,
@@ -170,217 +243,212 @@ export default function AssessmentRoseComparison({
   result: Result;
   heightMeters: number;
 }) {
-  const rose = useContext(RoseStyleContext);
-  const [wd, setWd] = useState(true);
-  const [we, setWe] = useState(true);
-  const [monthly, setMonthly] = useState(true);
-  const [layout, setLayout] = useState("compact");
-  const [tableKey, setTableKey] = useState("year");
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [focus, setFocus] = useState(0);
-
-  const dirChart = result.charts.find((c) => c.title === "风向频率玫瑰图");
-  const energyChart = result.charts.find((c) => c.title === "风能频率玫瑰图");
-  const annualDir = dirChart?.rows ?? [];
-  const annualEnergy = energyChart?.rows ?? [];
-  const monthlyDir = result.monthly_roses?.frequency;
-  const monthlyEnergy = result.monthly_roses?.energy_frequency;
-  const hasPeriods = Boolean(monthlyDir?.length || monthlyEnergy?.length);
-  const heightLabel = `${heightMeters}m`;
-
-  const periods = [
-    { key: "year", title: "全年" },
-    ...(hasPeriods
-      ? Array.from({ length: monthly ? 12 : 4 }, (_, i) => ({
-          key: (monthly ? "m" : "q") + (i + 1),
-          title: monthly ? `${i + 1} 月` : `第${"一二三四"[i]}季度`,
-        }))
-      : []),
-  ];
-
-  const groups = periods.map(({ key, title }) => {
-    let direction: Row[] | undefined;
-    let energy: Row[] | undefined;
-    if (key === "year") {
-      direction = wd ? annualDir : undefined;
-      energy = we ? annualEnergy : undefined;
-    } else if (key.startsWith("m")) {
-      const mIdx = Number(key.slice(1)) - 1;
-      direction = wd ? (monthlyDir?.[mIdx] ?? []) : undefined;
-      energy = we ? (monthlyEnergy?.[mIdx] ?? []) : undefined;
-    } else {
-      const qIdx = Number(key.slice(1)) - 1;
-      direction = wd
-        ? aggregateQuarterRoseRows(monthlyDir, qIdx, "frequency")
-        : undefined;
-      energy = we
-        ? aggregateQuarterRoseRows(monthlyEnergy, qIdx, "energy_frequency")
-        : undefined;
-    }
-    return { key, title, direction, energy };
-  });
-
-  function expand(index: number) {
-    setFocus(index);
-    dialog.current?.showModal();
-  }
-
-  const activeTableGroup =
-    groups.find((g) => g.key === tableKey) ?? groups[0] ?? null;
-  const sectorCount = Math.max(
-    activeTableGroup?.direction?.length ?? 0,
-    activeTableGroup?.energy?.length ?? 0,
-  );
-  const tableRows: Row[] = Array.from({ length: sectorCount }, (_, i) => {
-    const d = activeTableGroup?.direction?.[i];
-    const e = activeTableGroup?.energy?.[i];
-    return {
-      方位: d?.label ?? e?.label ?? "—",
-      ...(wd ? { "风向频率 (%)": d?.frequency ?? "—" } : {}),
-      ...(we ? { "风能占比 (%)": e?.energy_frequency ?? "—" } : {}),
+  const [period, setPeriod] = useState(0);
+  const [views, setViews] = useState<Mode[]>(["双图", "双图", "叠加"]);
+  const [focus, setFocus] = useState(false);
+  const [index, setIndex] = useState<number | null>(null);
+  const full = useRef<HTMLDialogElement>(null);
+  const detail = useRef<HTMLDialogElement>(null);
+  const colors = useChartColors();
+  const year = {
+    title: "全年",
+    direction:
+      result.charts.find((c) => c.title === "风向频率玫瑰图")?.rows ?? [],
+    energy: result.charts.find((c) => c.title === "风能频率玫瑰图")?.rows ?? [],
+  };
+  const d = result.monthly_roses?.frequency,
+    e = result.monthly_roses?.energy_frequency;
+  const current = d?.length || e?.length ? period : 0;
+  const mode = views[current];
+  const grid = useRef<HTMLDivElement>(null);
+  // Measure once per layout change; scrolling must not resize the chart under the pointer.
+  useLayoutEffect(() => {
+    const node = grid.current;
+    if (!node || focus || current === 0) return;
+    const fit = () => {
+      const top = Math.max(0, node.getBoundingClientRect().top);
+      node.style.setProperty(
+        "--ar-room",
+        Math.floor(window.innerHeight - top - 24) + "px",
+      );
     };
-  });
-
-  if (!annualDir.length && !annualEnergy.length) {
-    return <p className="ww-inline-note">当前资料无法生成风向与风能玫瑰图。</p>;
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [current, mode, focus]);
+  const groups =
+    current === 0
+      ? [year]
+      : Array.from({ length: current === 1 ? 4 : 12 }, (_, i) =>
+          current === 1
+            ? {
+                title: "第" + "一二三四"[i] + "季度",
+                direction: aggregateQuarterRoseRows(d, i, "frequency"),
+                energy: aggregateQuarterRoseRows(e, i, "energy_frequency"),
+              }
+            : {
+                title: i + 1 + " 月",
+                direction: d?.[i] ?? [],
+                energy: e?.[i] ?? [],
+              },
+        );
+  const max = scale(groups, mode);
+  const heightLabel = heightMeters + "m";
+  const selected = index === null ? null : groups[index];
+  function step(delta: number) {
+    setIndex((i) => ((i ?? 0) + delta + groups.length) % groups.length);
   }
-
-  return (
-    <div className="ww-rose-board">
-      <div className="ww-rose-toolbar">
-        <div className="ww-rose-options">
-          <label>
-            <input
-              type="checkbox"
-              checked={wd}
-              onChange={(e) => {
-                setWd(e.target.checked);
-                if (!e.target.checked) setWe(true);
-              }}
-            />
+  if (!year.direction.length && !year.energy.length && !d?.length && !e?.length)
+    return <p className="ww-inline-note">当前资料无法生成风向与风能玫瑰图。</p>;
+  const board = (
+    <div className="ar-board">
+      <div className="ar-tools">
+        <div className="ar-tabs" role="group" aria-label="统计时段">
+          {periods.map((label, i) => (
+            <button
+              type="button"
+              key={label}
+              disabled={i > 0 && !d?.length && !e?.length}
+              aria-pressed={current === i}
+              onClick={() => setPeriod(i)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="ar-tabs" role="group" aria-label="显示指标">
+          {modes.map((label) => (
+            <button
+              type="button"
+              key={label}
+              aria-pressed={mode === label}
+              onClick={() =>
+                setViews(views.map((v, i) => (i === current ? label : v)))
+              }
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="ar-focus"
+          onClick={() => {
+            if (focus) full.current?.close();
+            else {
+              full.current?.showModal();
+              setFocus(true);
+            }
+          }}
+        >
+          {focus ? "退出专注" : "⛶ 专注模式"}
+        </button>
+      </div>
+      <div className="ar-legend">
+        {mode !== "风能" && (
+          <span>
+            <i style={{ borderColor: colors.windDirection }} />
             风向频率
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={we}
-              onChange={(e) => {
-                setWe(e.target.checked);
-                if (!e.target.checked) setWd(true);
+          </span>
+        )}
+        {mode !== "风向" && (
+          <span>
+            <i
+              style={{
+                borderColor: colors.windEnergyRose,
+                borderTopStyle: mode === "叠加" ? "dashed" : "solid",
               }}
             />
             风能占比
-          </label>
-        </div>
-        <div className="ww-fields">
-          <span className="ww-param-readonly" aria-label="中尺度高度">
-            <span className="ww-param-name">中尺度高度</span>
-            <strong>{heightMeters} m</strong>
           </span>
-          <span className="ww-param-readonly" aria-label="方位扇区">
-            <span className="ww-param-name">方位扇区</span>
-            <strong>{annualDir.length || annualEnergy.length || 16}</strong>
-          </span>
-        </div>
+        )}
+        <span>统一刻度 0–{max}%</span>
+        <span>
+          {heightMeters} m ·{" "}
+          {year.direction.length ||
+            year.energy.length ||
+            groups[0].direction.length}{" "}
+          扇区
+        </span>
       </div>
-
-      <RosePair
-        {...groups[0]}
-        heightLabel={heightLabel}
-        rose={rose}
-        onExpand={() => expand(0)}
-      />
-
-      {hasPeriods && (
-        <>
-          <div className="ww-rose-options">
-            <h3>分时段对比</h3>
-            {["季度", "月份"].map((label, i) => (
-              <button
-                type="button"
-                key={label}
-                aria-pressed={monthly === !!i}
-                onClick={() => {
-                  setMonthly(!!i);
-                  setTableKey("year");
-                }}
-              >
-                {label}
-              </button>
-            ))}
-            <select
-              aria-label="图表布局"
-              value={layout}
-              onChange={(e) => setLayout(e.target.value)}
-            >
-              <option value="compact">紧凑</option>
-              <option value="standard">标准</option>
-              <option value="large">放大</option>
-            </select>
-          </div>
-          <div
-            className={
-              "ww-rose-periods " + layout + (monthly ? " monthly" : "")
-            }
-          >
-            {groups.slice(1).map((g, index) => (
-              <section key={g.key}>
-                <RosePair
-                  {...g}
-                  heightLabel={heightLabel}
-                  rose={rose}
-                  small={layout !== "large"}
-                  onExpand={() => expand(index + 1)}
-                />
-              </section>
-            ))}
-          </div>
-        </>
-      )}
-
-      {tableRows.length > 0 && (
-        <details>
-          <summary>扇区统计表 · {sectorCount} 扇区</summary>
-          {groups.length > 1 && (
-            <div className="ww-rose-options">
-              统计时段
-              <select
-                aria-label="统计表时段"
-                value={activeTableGroup?.key ?? "year"}
-                onChange={(e) => setTableKey(e.target.value)}
-              >
-                {groups.map((g) => (
-                  <option key={g.key} value={g.key}>
-                    {g.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          <DataTable key={activeTableGroup?.key} rows={tableRows} continuous />
-        </details>
-      )}
-
+      <div ref={grid} className={"ar-grid ar-p" + current} key={current + mode}>
+        {groups.map((group, i) => (
+          <RosePanel
+            key={group.title}
+            group={group}
+            mode={mode}
+            small={current !== 0}
+            max={max}
+            heightLabel={heightLabel}
+            expand={() => {
+              setIndex(i);
+              detail.current?.showModal();
+            }}
+          />
+        ))}
+      </div>
+      {current === 0 && <Matrix group={year} />}
       <dialog
-        className="ww-rose-dialog"
-        ref={dialog}
+        className="ar-detail"
         aria-label="放大玫瑰图"
-        onClick={(e) => {
-          if (e.target === dialog.current) dialog.current.close();
+        ref={detail}
+        onClose={() => setIndex(null)}
+        onKeyDown={(ev) => {
+          if (ev.key === "ArrowLeft") step(-1);
+          if (ev.key === "ArrowRight") step(1);
+        }}
+        onClick={(ev) => {
+          if (ev.target === detail.current) detail.current.close();
         }}
       >
-        <div className="ww-rose-options">
-          <h3>
-            {groups[focus]?.title} · {heightMeters} m ·{" "}
-            {annualDir.length || annualEnergy.length || 16} 扇区
-          </h3>
-          <button type="button" onClick={() => dialog.current?.close()}>
-            关闭 ×
-          </button>
-        </div>
-        {groups[focus] && (
-          <RosePair {...groups[focus]} heightLabel={heightLabel} rose={rose} />
+        {selected && (
+          <>
+            <div className="ar-tools">
+              <strong>
+                {selected.title} · {heightLabel} · 自适应刻度 0–
+                {scale([selected], "双图")}%
+              </strong>
+              {current !== 0 && (
+                <div className="ar-tabs">
+                  <button type="button" onClick={() => step(-1)}>
+                    ‹ 上一项
+                  </button>
+                  <button type="button" onClick={() => step(1)}>
+                    下一项 ›
+                  </button>
+                </div>
+              )}
+              <button
+                type="button"
+                className="ar-focus"
+                onClick={() => detail.current?.close()}
+              >
+                关闭 ×
+              </button>
+            </div>
+            <RosePanel
+              key={selected.title}
+              group={selected}
+              heightLabel={heightLabel}
+              mode="双图"
+              max={scale([selected], "双图")}
+            />
+            <Matrix group={selected} />
+          </>
         )}
+      </dialog>
+    </div>
+  );
+  return (
+    <div className="ar-host">
+      {!focus && board}
+      <dialog
+        className="ar-full"
+        ref={full}
+        aria-label="风向与风能频率专注模式"
+        onClose={() => setFocus(false)}
+      >
+        {focus && board}
       </dialog>
     </div>
   );

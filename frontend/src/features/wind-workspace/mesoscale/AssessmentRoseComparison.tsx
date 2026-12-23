@@ -5,7 +5,11 @@ import "./assessmentRose.css";
 import { RoseChart } from "../RoseChart";
 import { download, rasterize } from "../reportDownload";
 import { copyFigure } from "../reportSnapshot";
-import { aggregateQuarterRoseRows, type Result } from "./assessmentModel";
+import {
+  annualRose,
+  aggregateQuarterRoseRows,
+  type Result,
+} from "./assessmentModel";
 
 type Row = Record<string, unknown>;
 
@@ -248,12 +252,7 @@ export default function AssessmentRoseComparison({
   const [index, setIndex] = useState<number | null>(null);
   const detail = useRef<HTMLDialogElement>(null);
   const colors = useChartColors();
-  const year = {
-    title: "全年",
-    direction:
-      result.charts.find((c) => c.title === "风向频率玫瑰图")?.rows ?? [],
-    energy: result.charts.find((c) => c.title === "风能频率玫瑰图")?.rows ?? [],
-  };
+  const year = annualRose(result);
   const d = result.monthly_roses?.frequency,
     e = result.monthly_roses?.energy_frequency;
   const current = d?.length || e?.length ? period : 0;
@@ -328,13 +327,6 @@ export default function AssessmentRoseComparison({
             </button>
           ))}
         </div>
-        <span className="ww-assessment-meta">
-          分析高度 {heightMeters} m ·{" "}
-          {year.direction.length ||
-            year.energy.length ||
-            groups[0].direction.length}{" "}
-          扇区
-        </span>
       </div>
       <div className="ar-legend">
         {mode !== "风能" && (

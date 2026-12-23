@@ -5453,12 +5453,18 @@
   overflow-x: hidden;
 }
 .ww-assessment .ww-assessment-chart-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  gap: 8px;
   margin-bottom: 10px;
+}
+.ww-assessment-heading-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
 }
 .ww-assessment .ww-assessment-chart-heading h2 {
   margin: 0;
@@ -5476,11 +5482,7 @@
   max-width: 1120px;
   margin-inline: auto;
 }
-.ww-assessment-heading-controls.has-actions {
-  width: 100%;
-}
 .ww-assessment-meta {
-  margin-left: auto;
   color: var(--ui-muted);
   font-size: 12px;
   white-space: nowrap;

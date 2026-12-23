@@ -32,7 +32,7 @@ it("shows the annual pair with a shared scale and matrix without stacking period
   expect(html).toContain("14.20%");
   expect(html).not.toContain("<select");
   expect(html).not.toContain("专注模式");
-  expect(html).toContain("ww-assessment-meta");
+  expect(html).not.toContain("ww-assessment-meta");
 });
 it("keeps annual readings available when the source lacks monthly roses", () => {
   const html = preview(false);

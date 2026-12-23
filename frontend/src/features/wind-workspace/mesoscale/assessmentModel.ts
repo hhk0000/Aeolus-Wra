@@ -375,3 +375,12 @@ export const initial: Assessment = {
   lon: "",
   alt: "",
 };
+
+export function annualRose(result: Result) {
+  return {
+    title: "全年",
+    direction:
+      result.charts.find((c) => c.title === "风向频率玫瑰图")?.rows ?? [],
+    energy: result.charts.find((c) => c.title === "风能频率玫瑰图")?.rows ?? [],
+  };
+}

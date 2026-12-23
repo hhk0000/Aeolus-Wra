@@ -8,6 +8,7 @@ import {
   pressureLevels,
   type AssessmentChartGroupId,
   type Result,
+  annualRose,
 } from "./assessmentModel";
 import "../galleryActions.css";
 
@@ -386,11 +387,18 @@ export default function AssessmentChartPreview({
   const statistics =
     (activeTitle ? result?.tables?.[activeTitle] : undefined) ?? weibullTable;
 
-  const showHeadingControls =
-    !!result &&
-    (activeGroup === "wind-change" ||
-      activeGroup === "frequency" ||
-      activeGroup === "weibull");
+  const rose =
+    activeGroup === "rose" && result ? annualRose(result) : undefined;
+  const sectors =
+    rose &&
+    (rose.direction.length ||
+      rose.energy.length ||
+      result?.monthly_roses?.frequency?.[0]?.length ||
+      result?.monthly_roses?.energy_frequency?.[0]?.length);
+  const showMethod =
+    isWeibull &&
+    result?.weibull_charts &&
+    (chart || Object.keys(result.weibull_charts).length > 0);
 
   return (
     <div ref={rootRef} className="ww-results ww-assessment ww-page-enter">
@@ -487,15 +495,17 @@ export default function AssessmentChartPreview({
           }
         >
           <div className="ww-assessment-chart-heading">
-            <h2>{groupSpec.title}</h2>
-            {showHeadingControls && (
-              <div
-                className={
-                  activeGroup === "frequency"
-                    ? "ww-assessment-heading-controls"
-                    : "ww-assessment-heading-controls has-actions"
-                }
-              >
+            <div className="ww-assessment-heading-title">
+              <h2>{groupSpec.title}</h2>
+              {activeGroup !== "extreme" && displayHeight !== undefined && (
+                <span className="ww-assessment-meta">
+                  分析高度 {displayHeight} m
+                  {sectors ? ` · ${sectors} 扇区` : ""}
+                </span>
+              )}
+            </div>
+            {result && (activeGroup === "wind-change" || showMethod) && (
+              <div className="ww-assessment-heading-controls">
                 {activeGroup === "wind-change" && (
                   <div
                     className="ww-change-tabs"
@@ -519,44 +529,33 @@ export default function AssessmentChartPreview({
                     ))}
                   </div>
                 )}
-                {isWeibull &&
-                  result.weibull_charts &&
-                  (chart || Object.keys(result.weibull_charts).length > 0) && (
-                    <label className="ww-heading-select">
-                      <span className="ww-param-name">拟合算法</span>
-                      <select
-                        aria-label="拟合算法"
-                        value={method}
-                        onChange={(event) =>
-                          change({
-                            weibullMethod: event.target.value as WeibullMethod,
-                          })
-                        }
-                      >
-                        {Object.entries(weibullMethods).map(
-                          ([value, label]) => (
-                            <option
-                              key={value}
-                              value={value}
-                              disabled={
-                                value === "mle"
-                                  ? !defaultChart
-                                  : !result.weibull_charts?.[
-                                      value as WeibullMethod
-                                    ]
-                              }
-                            >
-                              {label}
-                            </option>
-                          ),
-                        )}
-                      </select>
-                    </label>
-                  )}
-                {displayHeight !== undefined && (
-                  <span className="ww-assessment-meta">
-                    分析高度 {displayHeight} m
-                  </span>
+                {showMethod && (
+                  <label className="ww-heading-select">
+                    <span className="ww-param-name">拟合算法</span>
+                    <select
+                      aria-label="拟合算法"
+                      value={method}
+                      onChange={(event) =>
+                        change({
+                          weibullMethod: event.target.value as WeibullMethod,
+                        })
+                      }
+                    >
+                      {Object.entries(weibullMethods).map(([value, label]) => (
+                        <option
+                          key={value}
+                          value={value}
+                          disabled={
+                            value === "mle"
+                              ? !defaultChart
+                              : !result.weibull_charts?.[value as WeibullMethod]
+                          }
+                        >
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 )}
               </div>
             )}

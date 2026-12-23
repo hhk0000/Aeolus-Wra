@@ -92,6 +92,8 @@ export function Plot({
   fitMethod,
   activeIndex = null,
   onHoverIndex,
+  onClickIndex,
+  compactLayout = false,
 }: {
   rows: Row[];
   fields: string[];
@@ -111,6 +113,8 @@ export function Plot({
   fitMethod?: string;
   activeIndex?: number | null;
   onHoverIndex?: (index: number | null) => void;
+  onClickIndex?: (index: number) => void;
+  compactLayout?: boolean;
 }) {
   const { palette: colors, seriesColor, seriesKey } = useSeries();
   const { windDirection, windEnergyRose } = useChartColors();
@@ -131,22 +135,34 @@ export function Plot({
       )
     : 0;
   const axisSize = textSize(13);
-  const extraHeight = Math.max(
-    0,
-    (frequencyTop / frequencyTickStep) * (axisSize + 5) - 185,
-  );
-  const w = rose ? 900 : dualAxis ? 900 : 800,
-    h = rose ? 680 : dualAxis ? 468 : 340 + extraHeight,
-    L = dualAxis ? Math.max(64, 3.6 * axisSize + 14) : 65,
-    R = dualAxis ? w - Math.max(68, 3.8 * axisSize + 16) : 725,
-    T = fitMethod
-      ? Math.max(68, 4 * axisSize)
-      : fit
-        ? 54
-        : dualAxis
-          ? 2 * axisSize + 22
-          : 35,
-    B = dualAxis ? 406 : 275 + extraHeight;
+  const compactFreq = compactLayout && frequencyAxis && !rose && !dualAxis;
+  const extraHeight = compactFreq
+    ? Math.max(0, (frequencyTop / frequencyTickStep) * 14 - 236)
+    : Math.max(0, (frequencyTop / frequencyTickStep) * (axisSize + 5) - 185);
+  const w = rose ? 900 : dualAxis ? 900 : compactFreq ? 920 : 800,
+    h = rose
+      ? 680
+      : dualAxis
+        ? 468
+        : compactFreq
+          ? 294 + extraHeight
+          : 340 + extraHeight,
+    L = dualAxis ? Math.max(64, 3.6 * axisSize + 14) : compactFreq ? 56 : 65,
+    R = dualAxis
+      ? w - Math.max(68, 3.8 * axisSize + 16)
+      : compactFreq
+        ? 900
+        : 725,
+    T = compactFreq
+      ? 14
+      : fitMethod
+        ? Math.max(68, 4 * axisSize)
+        : fit
+          ? 54
+          : dualAxis
+            ? 2 * axisSize + 22
+            : 35,
+    B = dualAxis ? 406 : compactFreq ? 250 + extraHeight : 275 + extraHeight;
   const cx = rose ? 450 : 400,
     cy = rose ? 310 : 165;
   const base = 80,
@@ -199,19 +215,27 @@ export function Plot({
     setHoveredIndex((prev) => (prev === next ? prev : next));
     onHoverIndex?.(next);
   };
-  const handlePlotPointerMove = (event: PointerEvent<SVGRectElement>) => {
-    if (!rows.length) return;
+  const pointerToIndex = (event: PointerEvent<SVGRectElement>) => {
+    if (!rows.length) return null;
     const svg = event.currentTarget.ownerSVGElement;
-    if (!svg) return;
+    if (!svg) return null;
     const box = svg.getBoundingClientRect();
-    if (!box.width) return;
+    if (!box.width) return null;
     const svgX = ((event.clientX - box.left) / box.width) * w;
     const span = Math.max(1, R - L);
-    const idx = Math.min(
+    return Math.min(
       rows.length - 1,
       Math.max(0, Math.round(((svgX - L) / span) * rows.length - 0.5)),
     );
-    updateHoverIndex(idx);
+  };
+  const handlePlotPointerMove = (event: PointerEvent<SVGRectElement>) => {
+    const idx = pointerToIndex(event);
+    if (idx !== null) updateHoverIndex(idx);
+  };
+  const handlePlotClick = (event: PointerEvent<SVGRectElement>) => {
+    if (!onClickIndex) return;
+    const idx = pointerToIndex(event);
+    if (idx !== null) onClickIndex(idx);
   };
   const formatKeyLabel = (r: Row) => {
     const rawKey = r.period ?? r.bin ?? r.label ?? "";
@@ -279,14 +303,91 @@ export function Plot({
     if (f === "density") return `${keyLabel}：空气密度 ${val.toFixed(3)} kg/m³`;
     return `${keyLabel}：${names[f] ?? f} ${val.toFixed(3)}`;
   };
+  const renderLegendItems = () =>
+    legendFields.map((f, j) => {
+      const active = fields.includes(f);
+      const box = isBar(f);
+      const shape = dualAxis
+        ? j === 0
+          ? "diamond"
+          : "square"
+        : box
+          ? "box"
+          : "";
+      const color = seriesColor(f, j);
+      const label = (
+        <>
+          <i
+            className={shape}
+            style={
+              box || dualAxis
+                ? { backgroundColor: color }
+                : { borderColor: color }
+            }
+          />
+          {names[f] ?? f}
+        </>
+      );
+      return onToggle ? (
+        <button
+          key={f}
+          type="button"
+          aria-pressed={active}
+          disabled={active && fields.length === 1}
+          onClick={() => onToggle(f)}
+        >
+          <span data-color-key={seriesKey(f, j)} style={{ color }}>
+            {label}
+          </span>
+        </button>
+      ) : (
+        <span data-color-key={seriesKey(f, j)} key={f} style={{ color }}>
+          {label}
+        </span>
+      );
+    });
   return (
-    <figure className="ww-interactive-plot">
+    <figure
+      className={
+        compactFreq
+          ? "ww-interactive-plot ww-interactive-plot-compact"
+          : "ww-interactive-plot"
+      }
+    >
+      {compactFreq && (
+        <div className="ww-plot-compact-head">
+          {fields.length > 0 && (
+            <div
+              className="ww-plot-legend ww-plot-legend-inline"
+              aria-label="图例"
+            >
+              {renderLegendItems()}
+            </div>
+          )}
+          {fit && typeof fit.k === "number" && typeof fit.c === "number" && (
+            <div className="ww-plot-compact-fit">
+              {fitMethod && <span>{fitMethod}</span>}
+              <strong>
+                k = {fit.k.toFixed(4)} · A = {fit.c.toFixed(4)} m/s
+              </strong>
+            </div>
+          )}
+        </div>
+      )}
       <div className="ww-plot-scroll">
         <div
-          style={{
-            position: "relative",
-            width: `calc(${Math.max(1, Number(zoom) || 1) * 100}% * var(--ww-plot-scale, 1))`,
-          }}
+          className={compactFreq ? "ww-plot-compact-canvas" : undefined}
+          style={
+            compactFreq
+              ? ({
+                  position: "relative",
+                  "--ww-compact-aspect": String(w / h),
+                } as React.CSSProperties)
+              : {
+                  position: "relative",
+                  width: `calc(${Math.max(1, Number(zoom) || 1) * 100}% * var(--ww-plot-scale, 1))`,
+                }
+          }
         >
           <svg
             viewBox={`0 0 ${w} ${h}`}
@@ -312,34 +413,37 @@ export function Plot({
             >
               {hover}
             </text>
-            {fit && typeof fit.k === "number" && typeof fit.c === "number" && (
-              <>
-                {fitMethod && (
+            {!compactFreq &&
+              fit &&
+              typeof fit.k === "number" &&
+              typeof fit.c === "number" && (
+                <>
+                  {fitMethod && (
+                    <text
+                      x={R}
+                      y={textSize(12) + 5}
+                      textAnchor="end"
+                      fontSize={textSize(12)}
+                      fill="#52665b"
+                    >
+                      {fitMethod}
+                    </text>
+                  )}
                   <text
                     x={R}
-                    y={textSize(12) + 5}
+                    y={
+                      fitMethod
+                        ? textSize(12) + textSize(17) + 10
+                        : textSize(17) + 5
+                    }
                     textAnchor="end"
-                    fontSize={textSize(12)}
-                    fill="#52665b"
+                    fontSize={textSize(17)}
+                    fill={EXCEL.text}
                   >
-                    {fitMethod}
+                    k = {fit.k.toFixed(4)} · A = {fit.c.toFixed(4)} m/s
                   </text>
-                )}
-                <text
-                  x={R}
-                  y={
-                    fitMethod
-                      ? textSize(12) + textSize(17) + 10
-                      : textSize(17) + 5
-                  }
-                  textAnchor="end"
-                  fontSize={textSize(17)}
-                  fill={EXCEL.text}
-                >
-                  k = {fit.k.toFixed(4)} · A = {fit.c.toFixed(4)} m/s
-                </text>
-              </>
-            )}
+                </>
+              )}
             {rose ? (
               <>
                 {[0, 0.25, 0.5, 0.75, 1].map((t) => {
@@ -816,7 +920,9 @@ export function Plot({
                     width={Math.max(0, R - L)}
                     height={Math.max(0, B - T)}
                     fill="transparent"
+                    style={onClickIndex ? { cursor: "pointer" } : undefined}
                     onPointerMove={handlePlotPointerMove}
+                    onPointerDown={onClickIndex ? handlePlotClick : undefined}
                     onPointerLeave={() => {
                       updateHoverIndex(null);
                       setHover("");
@@ -835,8 +941,12 @@ export function Plot({
                     activeRow[f] != null &&
                     y(Number(activeRow[f]), f) < (T + B) / 2,
                 )
-                  ? "48%"
-                  : "22%",
+                  ? compactFreq
+                    ? "36%"
+                    : "48%"
+                  : compactFreq
+                    ? "12%"
+                    : "22%",
                 left: `${(activeRatio * 100).toFixed(2)}%`,
                 transform:
                   activeRatio > 0.5
@@ -868,61 +978,16 @@ export function Plot({
             </div>
           )}
         </div>
-        {fields.length > 0 && (
+        {!compactFreq && fields.length > 0 && (
           <div
             className={`ww-plot-legend${dualAxis ? " is-dual" : ""}`}
             aria-label="图例"
           >
-            {legendFields.map((f, j) => {
-              const active = fields.includes(f);
-              const box = isBar(f);
-              const shape = dualAxis
-                ? j === 0
-                  ? "diamond"
-                  : "square"
-                : box
-                  ? "box"
-                  : "";
-              const color = seriesColor(f, j);
-              const label = (
-                <>
-                  <i
-                    className={shape}
-                    style={
-                      box || dualAxis
-                        ? { backgroundColor: color }
-                        : { borderColor: color }
-                    }
-                  />
-                  {names[f] ?? f}
-                </>
-              );
-              return onToggle ? (
-                <button
-                  key={f}
-                  type="button"
-                  aria-pressed={active}
-                  disabled={active && fields.length === 1}
-                  onClick={() => onToggle(f)}
-                >
-                  <span data-color-key={seriesKey(f, j)} style={{ color }}>
-                    {label}
-                  </span>
-                </button>
-              ) : (
-                <span
-                  data-color-key={seriesKey(f, j)}
-                  key={f}
-                  style={{ color }}
-                >
-                  {label}
-                </span>
-              );
-            })}
+            {renderLegendItems()}
           </div>
         )}
       </div>
-      {!hideCaption && (
+      {!hideCaption && !compactFreq && (
         <figcaption className="ww-paper-caption">{title}</figcaption>
       )}
     </figure>

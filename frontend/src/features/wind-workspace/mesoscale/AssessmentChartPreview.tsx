@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Plot } from "../InteractiveResultView";
 import { type WeibullMethod, weibullMethods } from "../weibullMethods";
 import type { MesoscaleModel } from "./useMesoscale";
@@ -217,6 +217,13 @@ export default function AssessmentChartPreview({
   visibleRunId,
 }: Props) {
   const [changeMode, setChangeMode] = useState<"monthly" | "hourly">("monthly");
+  const rootRef = useRef<HTMLDivElement>(null);
+  const topbarRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLElement>(null);
+  const matrixScrollRef = useRef<HTMLDivElement>(null);
+  const hoverSourceRef = useRef<"chart" | "table" | null>(null);
+  const manualScrollUntilRef = useRef<number>(0);
+
   const activeGroup = normalizeGroup(chosen);
   const groupSpec =
     assessmentChartGroups.find((g) => g.id === activeGroup) ??
@@ -241,12 +248,97 @@ export default function AssessmentChartPreview({
     ? result?.charts?.find((entry) => entry.title === activeTitle)
     : undefined;
   const isWeibull = activeGroup === "weibull";
+  const isCompactChartPage =
+    activeGroup === "frequency" || activeGroup === "weibull";
   const preferredMethod = state.weibullMethod ?? "mle";
   const alternate = isWeibull
     ? result?.weibull_charts?.[preferredMethod]
     : undefined;
   const chart = alternate ?? defaultChart;
   const method = alternate ? preferredMethod : "mle";
+
+  const syncKey = `${visibleRunId ?? ""}:${activeTitle}:${displayHeight ?? ""}:${isWeibull ? method : ""}`;
+  const linkedIndex = hoveredPoint.key === syncKey ? hoveredPoint.index : null;
+  const pinnedIndex = pinnedPoint.key === syncKey ? pinnedPoint.index : null;
+
+  useEffect(() => {
+    const bar = topbarRef.current;
+    const root = rootRef.current;
+    if (!bar || !root) return;
+    const update = () => {
+      root.style.setProperty("--ww-filter-height", `${bar.offsetHeight}px`);
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(bar);
+    update();
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    hoverSourceRef.current = null;
+    setHoveredPoint({ key: syncKey, index: null });
+    setPinnedPoint({ key: syncKey, index: null });
+  }, [syncKey, setHoveredPoint, setPinnedPoint]);
+
+  useEffect(() => {
+    if (hoverSourceRef.current !== "chart" || linkedIndex === null) return;
+    if (Date.now() < manualScrollUntilRef.current) return;
+    const box = matrixScrollRef.current;
+    if (!box) return;
+    const raf = requestAnimationFrame(() => {
+      const target = box.querySelector<HTMLElement>(
+        `thead th[data-col-index="${linkedIndex}"]`,
+      );
+      if (!target) return;
+      const sticky = box.querySelector<HTMLElement>(".ww-matrix-sticky-col");
+      const stickyWidth = sticky ? sticky.offsetWidth : 0;
+      const colLeft = target.offsetLeft;
+      const colRight = colLeft + target.offsetWidth;
+      const visibleLeft = box.scrollLeft + stickyWidth + 6;
+      const visibleRight = box.scrollLeft + box.clientWidth - 6;
+      if (colLeft < visibleLeft) {
+        box.scrollTo({
+          left: Math.max(0, colLeft - stickyWidth - 10),
+          behavior: "smooth",
+        });
+      } else if (colRight > visibleRight) {
+        box.scrollTo({
+          left: Math.max(0, colRight - box.clientWidth + 10),
+          behavior: "smooth",
+        });
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [linkedIndex, syncKey]);
+
+  const showStage = useCallback(() => {
+    const panel = stageRef.current;
+    const bar = topbarRef.current;
+    if (!panel || !bar) return;
+    requestAnimationFrame(() => {
+      if (!panel.isConnected) return;
+      const barBottom = bar.getBoundingClientRect().bottom;
+      const panelTop = panel.getBoundingClientRect().top;
+      if (panelTop < barBottom + 12) {
+        window.scrollBy({ top: panelTop - barBottom - 12 });
+      }
+    });
+  }, []);
+
+  const clearPin = useCallback(() => {
+    setPinnedPoint({ key: syncKey, index: null });
+  }, [setPinnedPoint, syncKey]);
+
+  const togglePin = useCallback(
+    (index: number) => {
+      setPinnedPoint((prev) =>
+        prev.key === syncKey && prev.index === index
+          ? { key: syncKey, index: null }
+          : { key: syncKey, index },
+      );
+    },
+    [setPinnedPoint, syncKey],
+  );
 
   const fmtPct = (value: unknown) =>
     typeof value === "number" && Number.isFinite(value)
@@ -301,14 +393,20 @@ export default function AssessmentChartPreview({
   const statistics =
     (activeTitle ? result?.tables?.[activeTitle] : undefined) ?? weibullTable;
 
+  const showHeadingControls =
+    !!result &&
+    (activeGroup === "wind-change" ||
+      activeGroup === "frequency" ||
+      activeGroup === "weibull");
+
   return (
-    <div className="ww-results ww-assessment ww-page-enter">
+    <div ref={rootRef} className="ww-results ww-assessment ww-page-enter">
       {viewHistory && (runOutdated || visibleRunId !== state.runId) && (
         <p className="ww-recalc-banner" role="status">
           正在查看已保存的历史结果。使用当前配置或最新规则生成报告时，请重新运行风资源分析。
         </p>
       )}
-      <div className="ww-gallery-filter ww-assessment-topbar">
+      <div ref={topbarRef} className="ww-gallery-filter ww-assessment-topbar">
         <div className="ww-assessment-topbar-meta">
           <strong>结果数据</strong>
           {result && (
@@ -372,7 +470,10 @@ export default function AssessmentChartPreview({
               aria-label={group.title}
               title={group.title}
               aria-current={group.id === activeGroup ? "true" : undefined}
-              onClick={() => setChosen(group.id)}
+              onClick={() => {
+                setChosen(group.id);
+                showStage();
+              }}
             >
               <span className="ww-mini-source result" aria-hidden="true" />
               <span>
@@ -384,9 +485,83 @@ export default function AssessmentChartPreview({
             </button>
           ))}
         </aside>
-        <section className="ww-panel ww-chart-stage">
+        <section
+          ref={stageRef}
+          className={
+            isCompactChartPage
+              ? "ww-panel ww-chart-stage ww-chart-stage-compact"
+              : "ww-panel ww-chart-stage"
+          }
+        >
           <div className="ww-assessment-chart-heading">
             <h2>{groupSpec.title}</h2>
+            {showHeadingControls && (
+              <div className="ww-assessment-heading-controls">
+                {activeGroup === "wind-change" && (
+                  <div
+                    className="ww-change-tabs"
+                    role="group"
+                    aria-label="风速和风能变化"
+                  >
+                    {(
+                      [
+                        ["monthly", "月变化"],
+                        ["hourly", "日变化"],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={changeMode === id}
+                        onClick={() => setChangeMode(id)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {displayHeight !== undefined && (
+                  <span className="ww-param-readonly" aria-label="风速高度">
+                    <span className="ww-param-name">风速高度</span>
+                    <strong>{displayHeight} m</strong>
+                  </span>
+                )}
+                {isWeibull &&
+                  result.weibull_charts &&
+                  (chart || Object.keys(result.weibull_charts).length > 0) && (
+                    <label className="ww-heading-select">
+                      <span className="ww-param-name">拟合算法</span>
+                      <select
+                        aria-label="拟合算法"
+                        value={method}
+                        onChange={(event) =>
+                          change({
+                            weibullMethod: event.target.value as WeibullMethod,
+                          })
+                        }
+                      >
+                        {Object.entries(weibullMethods).map(
+                          ([value, label]) => (
+                            <option
+                              key={value}
+                              value={value}
+                              disabled={
+                                value === "mle"
+                                  ? !defaultChart
+                                  : !result.weibull_charts?.[
+                                      value as WeibullMethod
+                                    ]
+                              }
+                            >
+                              {label}
+                            </option>
+                          ),
+                        )}
+                      </select>
+                    </label>
+                  )}
+              </div>
+            )}
           </div>
 
           {resultError ? (
@@ -434,15 +609,6 @@ export default function AssessmentChartPreview({
             />
           ) : (
             (() => {
-              const showToolbar =
-                activeGroup === "wind-change" ||
-                activeGroup === "frequency" ||
-                activeGroup === "weibull";
-              const syncKey = `${visibleRunId ?? ""}:${activeTitle}`;
-              const linkedIndex =
-                hoveredPoint.key === syncKey ? hoveredPoint.index : null;
-              const pinnedIndex =
-                pinnedPoint.key === syncKey ? pinnedPoint.index : null;
               const chartActiveIndex = linkedIndex ?? pinnedIndex;
               const summaryStart =
                 (statistics?.rows.length ?? 0) -
@@ -451,83 +617,23 @@ export default function AssessmentChartPreview({
                 !!statistics &&
                 !!chart?.rows &&
                 summaryStart === chart.rows.length;
+              const formatPinBadge = (raw: string) => {
+                if (activeGroup === "frequency" || activeGroup === "weibull") {
+                  return /m\/s/i.test(raw) ? raw : `${raw} m/s`;
+                }
+                return raw;
+              };
+              const pinnedRowLabel =
+                pinnedIndex !== null &&
+                statistics &&
+                pinnedIndex >= 0 &&
+                pinnedIndex < summaryStart
+                  ? formatPinBadge(
+                      String(statistics.rows[pinnedIndex]?.[0] ?? ""),
+                    )
+                  : null;
               return (
                 <>
-                  {showToolbar && (
-                    <div className="ww-chart-controls">
-                      {activeGroup === "wind-change" && (
-                        <div
-                          className="ww-change-tabs"
-                          role="group"
-                          aria-label="风速和风能变化"
-                        >
-                          {(
-                            [
-                              ["monthly", "月变化"],
-                              ["hourly", "日变化"],
-                            ] as const
-                          ).map(([id, label]) => (
-                            <button
-                              key={id}
-                              type="button"
-                              aria-pressed={changeMode === id}
-                              onClick={() => setChangeMode(id)}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                      <div className="ww-fields">
-                        {displayHeight !== undefined && (
-                          <span
-                            className="ww-param-readonly"
-                            aria-label="风速高度"
-                          >
-                            <span className="ww-param-name">风速高度</span>
-                            <strong>{displayHeight} m</strong>
-                          </span>
-                        )}
-                        {isWeibull &&
-                          result.weibull_charts &&
-                          (chart ||
-                            Object.keys(result.weibull_charts).length > 0) && (
-                            <label>
-                              <span className="ww-param-name">拟合算法</span>
-                              <select
-                                aria-label="拟合算法"
-                                value={method}
-                                onChange={(event) =>
-                                  change({
-                                    weibullMethod: event.target
-                                      .value as WeibullMethod,
-                                  })
-                                }
-                              >
-                                {Object.entries(weibullMethods).map(
-                                  ([value, label]) => (
-                                    <option
-                                      key={value}
-                                      value={value}
-                                      disabled={
-                                        value === "mle"
-                                          ? !defaultChart
-                                          : !result.weibull_charts?.[
-                                              value as WeibullMethod
-                                            ]
-                                      }
-                                    >
-                                      {label}
-                                    </option>
-                                  ),
-                                )}
-                              </select>
-                            </label>
-                          )}
-                      </div>
-                    </div>
-                  )}
-
                   {activeGroup === "wind-change" &&
                     changeMode === "monthly" &&
                     result.power_density_grade && (
@@ -562,12 +668,19 @@ export default function AssessmentChartPreview({
                       const getColumnClass = (index: number) => {
                         const isSummary = index >= summaryStart;
                         if (isSummary) return "ww-matrix-total";
-                        const isLinked = canSyncRows && linkedIndex === index;
+                        const isActiveHover =
+                          canSyncRows && linkedIndex === index;
                         const isPinned = pinnedIndex === index;
+                        const isPinnedActive = isPinned && linkedIndex === null;
+                        const isPinnedPassive =
+                          isPinned &&
+                          linkedIndex !== null &&
+                          linkedIndex !== index;
                         return [
                           "ww-matrix-interactive",
-                          isLinked ? "ww-col-linked" : "",
-                          isPinned ? "ww-col-pinned" : "",
+                          isActiveHover ? "ww-col-linked" : "",
+                          isPinnedActive ? "ww-col-pinned" : "",
+                          isPinnedPassive ? "ww-col-pinned-passive" : "",
                         ]
                           .filter(Boolean)
                           .join(" ");
@@ -577,28 +690,44 @@ export default function AssessmentChartPreview({
                         if (isSummary) return {};
                         return {
                           onMouseEnter: canSyncRows
-                            ? () => setHoveredPoint({ key: syncKey, index })
+                            ? () => {
+                                hoverSourceRef.current = "table";
+                                setHoveredPoint({ key: syncKey, index });
+                              }
                             : undefined,
                           onMouseLeave: canSyncRows
-                            ? () =>
+                            ? () => {
                                 setHoveredPoint((prev) =>
                                   prev.key === syncKey && prev.index === index
                                     ? { key: syncKey, index: null }
                                     : prev,
-                                )
+                                );
+                              }
                             : undefined,
                           onClick: () => {
                             if (window.getSelection()?.toString()) return;
-                            setPinnedPoint((prev) =>
-                              prev.key === syncKey && prev.index === index
-                                ? { key: syncKey, index: null }
-                                : { key: syncKey, index },
-                            );
+                            togglePin(index);
                           },
                         };
                       };
                       return (
-                        <div className="ww-assessment-landscape">
+                        <div
+                          className={
+                            isCompactChartPage
+                              ? "ww-assessment-landscape is-compact-chart"
+                              : "ww-assessment-landscape"
+                          }
+                          tabIndex={-1}
+                          onKeyDown={(event) => {
+                            if (
+                              event.key === "Escape" &&
+                              pinnedIndex !== null
+                            ) {
+                              event.stopPropagation();
+                              clearPin();
+                            }
+                          }}
+                        >
                           {kpiItems.length > 0 && (
                             <div
                               className="ww-assessment-kpis"
@@ -622,7 +751,13 @@ export default function AssessmentChartPreview({
                               ))}
                             </div>
                           )}
-                          <div className="ww-assessment-plot ww-assessment-landscape-plot">
+                          <div
+                            className={
+                              isCompactChartPage
+                                ? "ww-assessment-plot ww-assessment-landscape-plot is-compact"
+                                : "ww-assessment-plot ww-assessment-landscape-plot"
+                            }
+                          >
                             {chart.rows && chart.fields ? (
                               <Plot
                                 key={`${syncKey}:${chart.plot === "weibull" ? method : ""}`}
@@ -631,6 +766,7 @@ export default function AssessmentChartPreview({
                                 title={chart.title}
                                 outputId={chart.plot}
                                 fit={chart.fit}
+                                compactLayout={isCompactChartPage}
                                 fitMethod={
                                   chart.plot === "weibull"
                                     ? method === "mle"
@@ -643,12 +779,17 @@ export default function AssessmentChartPreview({
                                 }
                                 onHoverIndex={
                                   canSyncRows
-                                    ? (index) =>
+                                    ? (index) => {
+                                        hoverSourceRef.current = "chart";
                                         setHoveredPoint({
                                           key: syncKey,
                                           index,
-                                        })
+                                        });
+                                      }
                                     : undefined
+                                }
+                                onClickIndex={
+                                  canSyncRows ? togglePin : undefined
                                 }
                               />
                             ) : chart.image ? (
@@ -664,9 +805,47 @@ export default function AssessmentChartPreview({
                               <div className="ww-assessment-matrix-card">
                                 <div className="ww-side-table-head">
                                   <strong>统计明细</strong>
-                                  {canSyncRows && <span>悬停列联动图表</span>}
+                                  <div className="ww-matrix-head-meta">
+                                    {pinnedRowLabel ? (
+                                      <>
+                                        <span
+                                          className="ww-pin-status"
+                                          role="status"
+                                        >
+                                          已锁定{" "}
+                                          <strong>{pinnedRowLabel}</strong>
+                                        </span>
+                                        <button
+                                          type="button"
+                                          className="ww-pin-clear"
+                                          onClick={clearPin}
+                                        >
+                                          取消锁定
+                                        </button>
+                                      </>
+                                    ) : (
+                                      canSyncRows && (
+                                        <span>悬停联动 · 点击锁定</span>
+                                      )
+                                    )}
+                                  </div>
                                 </div>
-                                <div className="ww-matrix-scroll">
+                                <div
+                                  ref={matrixScrollRef}
+                                  className="ww-matrix-scroll"
+                                  onWheel={() => {
+                                    manualScrollUntilRef.current =
+                                      Date.now() + 700;
+                                  }}
+                                  onPointerDown={() => {
+                                    manualScrollUntilRef.current =
+                                      Date.now() + 700;
+                                  }}
+                                  onTouchStart={() => {
+                                    manualScrollUntilRef.current =
+                                      Date.now() + 700;
+                                  }}
+                                >
                                   <table className="ww-result-table ww-matrix-table">
                                     <caption>报告统计表</caption>
                                     <thead>
@@ -678,16 +857,63 @@ export default function AssessmentChartPreview({
                                           {statistics.headers[0]}
                                         </th>
                                         {statistics.rows.map(
-                                          ([label], index) => (
-                                            <th
-                                              scope="col"
-                                              key={`${label}-${index}`}
-                                              className={getColumnClass(index)}
-                                              {...columnHandlers(index)}
-                                            >
-                                              {label}
-                                            </th>
-                                          ),
+                                          ([label], index) => {
+                                            const isSummary =
+                                              index >= summaryStart;
+                                            const isPinned =
+                                              !isSummary &&
+                                              pinnedIndex === index;
+                                            return (
+                                              <th
+                                                scope="col"
+                                                key={`${label}-${index}`}
+                                                data-col-index={index}
+                                                tabIndex={
+                                                  isSummary ? undefined : 0
+                                                }
+                                                aria-pressed={
+                                                  isSummary
+                                                    ? undefined
+                                                    : isPinned
+                                                }
+                                                className={getColumnClass(
+                                                  index,
+                                                )}
+                                                onKeyDown={
+                                                  isSummary
+                                                    ? undefined
+                                                    : (event) => {
+                                                        if (
+                                                          event.key ===
+                                                            "Enter" ||
+                                                          event.key === " "
+                                                        ) {
+                                                          event.preventDefault();
+                                                          togglePin(index);
+                                                        } else if (
+                                                          event.key ===
+                                                            "Escape" &&
+                                                          pinnedIndex !== null
+                                                        ) {
+                                                          event.stopPropagation();
+                                                          clearPin();
+                                                        }
+                                                      }
+                                                }
+                                                {...columnHandlers(index)}
+                                              >
+                                                <span className="ww-matrix-th-inner">
+                                                  {label}
+                                                  {isPinned && (
+                                                    <i
+                                                      className="ww-pin-dot"
+                                                      aria-hidden="true"
+                                                    />
+                                                  )}
+                                                </span>
+                                              </th>
+                                            );
+                                          },
                                         )}
                                       </tr>
                                     </thead>

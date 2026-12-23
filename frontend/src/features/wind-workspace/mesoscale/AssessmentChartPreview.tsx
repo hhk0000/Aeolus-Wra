@@ -497,7 +497,7 @@ export default function AssessmentChartPreview({
           <div className="ww-assessment-chart-heading">
             <div className="ww-assessment-heading-title">
               <h2>{groupSpec.title}</h2>
-              {activeGroup !== "extreme" && displayHeight !== undefined && (
+              {displayHeight !== undefined && (
                 <span className="ww-assessment-meta">
                   分析高度 {displayHeight} m
                   {sectors ? ` · ${sectors} 扇区` : ""}

@@ -23,6 +23,7 @@ export type Curve = {
   capacity: number;
   cut_out: number;
   binding?: number;
+  sizeConfirmed?: boolean;
   cp: number;
   confirmed?: boolean;
   inferred: boolean;
@@ -46,7 +47,7 @@ export default function CurvePanel({ state, change, site }: Props) {
   const models = state.energy?.models ?? [];
   function save(next: Curve[]) {
     change({
-      curves: next.map((c) => ({ ...c, confirmed: false, binding: undefined })),
+      curves: next.map((c) => ({ ...c, confirmed: false })),
       curveEnergyId: state.energy?.id,
     });
   }
@@ -74,6 +75,37 @@ export default function CurvePanel({ state, change, site }: Props) {
     setQueue(queue.slice(1));
     setIndex(queue[1]?.tables.length === 1 ? 0 : -1);
     setError("");
+  }
+  function bind(i: number, binding?: number) {
+    const curve = curves[i];
+    const model = models.find((x) => x.index === binding);
+    let sizeConfirmed = false;
+    if (model) {
+      const override = state.energySettings?.model_overrides?.[model.index];
+      const capacity = override?.capacity ?? model.capacity;
+      const diameter = override?.diameter ?? model.diameter;
+      if (
+        capacity == null ||
+        diameter == null ||
+        Math.abs(capacity - curve.capacity) > 1e-6 ||
+        Math.abs(diameter - curve.diameter) > 1e-6
+      ) {
+        sizeConfirmed = window.confirm(
+          [
+            curve.model + " 曲线参数与正选机型不一致或缺失。",
+            "曲线：" + curve.capacity + " MW，" + curve.diameter + " m",
+            "发电量表：" +
+              (capacity ?? "未知") +
+              " MW，" +
+              (diameter ?? "未知") +
+              " m",
+            "仍要手动关联吗？此操作不确认发电量估算依据。",
+          ].join("\n"),
+        );
+        if (!sizeConfirmed) return;
+      }
+    }
+    update(i, { binding, sizeConfirmed });
   }
   function update(i: number, patch: Partial<Curve>) {
     change({
@@ -266,9 +298,7 @@ export default function CurvePanel({ state, change, site }: Props) {
               对应正选机型
               <select
                 value={c.binding ?? ""}
-                onChange={(e) =>
-                  update(i, { binding: +e.target.value || undefined })
-                }
+                onChange={(e) => bind(i, +e.target.value || undefined)}
               >
                 <option value="">按型号、容量和直径唯一匹配</option>
                 {models.map((x) => (

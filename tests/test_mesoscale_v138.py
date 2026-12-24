@@ -147,7 +147,17 @@ def test_curve_export(tmp_path, confirmed, energy):
         assert table.cell(2, 2).text == "2"
     assert table.cell(8, 1).text == "IEC S（暂定）"
     assert "第 1.5 节" in text and "1.8.1节" not in text
-    assert text.count("初选风电机组功率曲线") == 6
+    assert text.count("初选风电机组功率曲线") == 2
+    tables = [t for t in doc.tables if len(t.columns) == 8 and t.cell(0, 0).text.startswith("风速")]
+    assert len(tables) == 2
+    for t in tables:
+        assert t.rows[0]._tr.xpath("./w:trPr/w:tblHeader")
+        pairs = [r.cells for r in t.rows[1:]]
+        assert [float(r[j].text) for j in (0, 4) for r in pairs if r[j].text] == [
+            i / 4 for i in range(12, 93)
+        ]
+    titles = [p for p in doc.paragraphs if "初选风电机组功率曲线" in p.text]
+    assert all(len(p._p.getnext().xpath(".//w:drawing")) == 1 for p in titles)
     for raw in (data, release("mesoscale", "1.3.8")[0]):
         with ZipFile(BytesIO(raw)) as archive:
             assert not any("comments" in name for name in archive.namelist())
@@ -194,7 +204,11 @@ def test_stale_binding_and_missing_shear(tmp_path):
     ).json()
     response = client.post(
         BASE + "/assessment/runs",
-        json={"source_id": upload["id"], "density": 1.2, "extreme": {"pressure_override": 0.3}},
+        json={
+            "source_id": upload["id"],
+            "density": 1.2,
+            "extreme": {"pressure_override": 0.3},
+        },
     )
     assert response.status_code == 422 and "风切变指数" in response.text
     response = client.post(
@@ -245,7 +259,12 @@ def test_evidence_and_ambiguous_models():
     from wind_platform.services.assessment_curves import match_curves
 
     curve = dict(
-        model="Demo", filename="D.wtg", diameter=200, capacity=5, multi=False, confirmed=False
+        model="Demo",
+        filename="D.wtg",
+        diameter=200,
+        capacity=5,
+        multi=False,
+        confirmed=False,
     )
     row = dict(original="Demo", index=1, diameter=200, capacity=5, curve_name="D.wtg", hub=140)
     assert match_curves([curve], [row], 120)
@@ -255,3 +274,18 @@ def test_evidence_and_ambiguous_models():
         match_curves([curve], [row, dict(row, index=2)], 120)
     with pytest.raises(CalculationError, match="重复"):
         match_curves([curve, curve], [row], 120)
+
+
+def test_size_tolerance_and_manual_confirmation():
+    from wind_platform.services.assessment_curves import match_curves
+
+    c = dict(model="A", filename="A", diameter=200, capacity=5, multi=True, confirmed=False)
+    r = dict(index=1, original="A", diameter=200.0000005, capacity=5.0000005)
+    assert not match_curves([c.copy()], [r], 120)
+    for key in ("diameter", "capacity"):
+        row = dict(r, **{key: r[key] + 0.001})
+        with pytest.raises(CalculationError, match="唯一"):
+            match_curves([c.copy()], [row], 120)
+        with pytest.raises(CalculationError, match="单独确认"):
+            match_curves([dict(c, binding=1, confirmed=True)], [row], 120)
+        assert not match_curves([dict(c, binding=1, size_confirmed=True)], [row], 120)

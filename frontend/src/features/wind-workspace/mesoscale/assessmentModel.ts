@@ -46,6 +46,23 @@ export type Source = {
   temperature_period?: number | null;
 };
 
+export function applyAssessmentChange(
+  current: Assessment,
+  values: Partial<Assessment>,
+): Assessment {
+  const next = { ...current, ...values };
+  if (current.energy?.id !== next.energy?.id || "energySettings" in values) {
+    next.curves = next.curves?.map((c) => ({
+      ...c,
+      binding: undefined,
+      confirmed: false,
+      sizeConfirmed: false,
+    }));
+    next.curveEnergyId = next.energy?.id;
+  }
+  return next;
+}
+
 export type Assessment = {
   curves?: import("./CurvePanel").Curve[];
   curveEnergyId?: string;

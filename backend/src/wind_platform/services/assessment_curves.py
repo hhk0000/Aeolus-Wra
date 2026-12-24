@@ -193,6 +193,13 @@ def calculate(table, options):
     )
 
 
+def _same_size(row, curve):
+    return all(
+        row.get(key) is not None and math.isclose(row[key], curve[key], rel_tol=0, abs_tol=1e-6)
+        for key in ("capacity", "diameter")
+    )
+
+
 def match_curves(curves, primary, hub_height):
     groups = {}
     for turbine in primary:
@@ -214,8 +221,7 @@ def match_curves(curves, primary, hub_height):
                     str(row.get("original") or "").strip().casefold() == key
                     or str(row.get("curve_name") or "").strip().casefold() in identities
                 )
-                and row["capacity"] == curve["capacity"]
-                and row["diameter"] == curve["diameter"]
+                and _same_size(row, curve)
                 for row in rows
             )
         ]
@@ -227,6 +233,14 @@ def match_curves(curves, primary, hub_height):
         if idx and (idx not in groups or idx in claimed):
             raise CalculationError("关联机型已失效或重复，请重新选择机型和密度。")
         rows = groups.get(idx, [])
+        if (
+            curve.get("binding")
+            and not all(_same_size(row, curve) for row in rows)
+            and not curve.get("size_confirmed")
+        ):
+            raise CalculationError(
+                f"{curve['model']} 容量或叶轮直径不一致或缺失，请单独确认手动关联。"
+            )
         heights = sorted({number(row["hub"]) for row in rows if row.get("hub")})
         curve["hub"] = "／".join(f"{h:g}" for h in heights) or f"{hub_height:g}"
         curve["count"] = len(rows) or "待补"

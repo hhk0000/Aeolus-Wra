@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  type Assessment,
+  applyAssessmentChange,
   DATA,
   ENERGY,
   WIND,
@@ -119,5 +121,33 @@ describe("mesoscale assessment navigation and custom period helpers", () => {
       { label: "S", degrees: 180, frequency: 30 },
     ]);
     expect(aggregateQuarterRoseRows(monthly, 1, "frequency")).toEqual([]);
+  });
+});
+
+it("换表、清空与同批更新曲线均清除过期关联和两项确认", () => {
+  const current = {
+    energy: { id: "old", name: "old" },
+    curveEnergyId: "old",
+    curves: [{ id: "a", binding: 1, confirmed: true, sizeConfirmed: true }],
+  } as Assessment;
+  for (const energy of [{ id: "new", name: "new" }, undefined]) {
+    const next = applyAssessmentChange(current, { energy });
+    expect(next.curveEnergyId).toBe(energy?.id);
+    expect(next.curves?.[0]).toMatchObject({
+      binding: undefined,
+      confirmed: false,
+      sizeConfirmed: false,
+    });
+  }
+  const next = applyAssessmentChange(current, {
+    energySettings: undefined,
+    curves: [{ ...current.curves![0], id: "b" }],
+  });
+  expect(next.curveEnergyId).toBe("old");
+  expect(next.curves?.[0]).toMatchObject({
+    id: "b",
+    binding: undefined,
+    confirmed: false,
+    sizeConfirmed: false,
   });
 });

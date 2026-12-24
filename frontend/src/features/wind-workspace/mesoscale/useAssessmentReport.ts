@@ -182,6 +182,8 @@ export function useAssessmentReport({
               capacity: c.capacity,
               cut_out: c.cut_out,
               energy_id: state.energy?.id,
+              size_confirmed:
+                state.curveEnergyId === state.energy?.id && c.sizeConfirmed,
               binding:
                 state.curveEnergyId === state.energy?.id
                   ? c.binding

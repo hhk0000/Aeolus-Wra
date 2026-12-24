@@ -1,3 +1,4 @@
+import { applyAssessmentChange } from "./assessmentModel";
 import { useAssessmentFiles } from "./useAssessmentFiles";
 import { useAssessmentReport } from "./useAssessmentReport";
 import { useAssessmentResult } from "./useAssessmentResult";
@@ -453,21 +454,7 @@ export function useMesoscale({
   }
 
   function change(values: Partial<Assessment>) {
-    setState((current) => ({
-      ...current,
-      ...values,
-      ...(("energy" in values && current.energy?.id !== values.energy?.id) ||
-      "energySettings" in values
-        ? {
-            curves: current.curves?.map((c) => ({
-              ...c,
-              binding: undefined,
-              confirmed: false,
-            })),
-            curveEnergyId: values.energy?.id ?? current.energy?.id,
-          }
-        : {}),
-    }));
+    setState((current) => applyAssessmentChange(current, values));
   }
 
   const {

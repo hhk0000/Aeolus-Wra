@@ -489,6 +489,7 @@ class CurveSelection(BaseModel):
     cut_out: float | None = Field(default=None, gt=0, lt=200)
     binding: int | None = Field(default=None, gt=0)
     energy_id: str | None = None
+    size_confirmed: bool = False
     confirmed: bool = False
 
 
@@ -515,6 +516,7 @@ def resolve_curves(local, raw, energy_id):
                 filename=record["name"],
                 multi=len(tables) > 1,
                 binding=item.binding,
+                size_confirmed=item.size_confirmed,
                 confirmed=item.confirmed,
             )
         )

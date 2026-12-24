@@ -150,34 +150,29 @@ def write_curves(doc, curves, primary, rho, hub_height):
     )
     for index, c in enumerate(curves, 2):
         rows = c["rows"]
-        pages = ceil(len(rows) / 32)
-        size = ceil(len(rows) / pages)
-        for offset in range(0, len(rows), size):
-            title = paragraph(
-                f"表 2.2-{index} {c['model']} 初选风电机组功率曲线" + ("（续）" if offset else "")
-            )
-            title.alignment = 1
-            title.paragraph_format.page_break_before = True
-            t = table([1.9, 2.2, 2, 1.6, 7.3])
-            add(t, ["风速(m/s)", "功率(kW)", "推力系数Ct", "Cp", "功率及推力系数"], True)
-            for speed, power, ct, cp in rows[offset : offset + size]:
-                add(
-                    t,
-                    [
-                        f"{speed:g}",
-                        f"{power:.2f}",
-                        "—" if ct is None else f"{ct:g}",
-                        f"{cp:.3f}",
-                        "",
-                    ],
+        title = paragraph(f"表 2.2-{index} {c['model']} 初选风电机组功率曲线")
+        title.alignment = 1
+        title.paragraph_format.keep_with_next = True
+        picture = paragraph("")
+        picture.alignment = 1
+        picture.paragraph_format.keep_with_next = True
+        picture.paragraph_format.line_spacing = 1.0
+        picture.add_run().add_picture(chart(c), width=Cm(10))
+        t = table([1.8, 2.2, 1.9, 1.6] * 2)
+        add(t, ["风速\n(m/s)", "功率\n(kW)", "推力系数\nCt", "Cp"] * 2, True)
+        t.rows[0].cells[0].paragraphs[0].paragraph_format.keep_with_next = True
+        half = ceil(len(rows) / 2)
+        for i in range(half):
+            values = []
+            for j in (i, i + half):
+                if j >= len(rows):
+                    values.extend([""] * 4)
+                    continue
+                speed, power, ct, cp = rows[j]
+                values.extend(
+                    [f"{speed:g}", f"{power:.2f}", "—" if ct is None else f"{ct:g}", f"{cp:.3f}"]
                 )
-            cell = t.cell(1, 4).merge(t.cell(-1, 4))
-            cell.text = ""
-            cell.vertical_alignment = 1
-            p = cell.paragraphs[0]
-            p.alignment = 1
-            p.paragraph_format.line_spacing = 1.0
-            p.add_run().add_picture(chart(c), width=Cm(6.7))
+            add(t, values)
         if round(c["rho"], 3) != round(rho, 3):
             paragraph(
                 f"注：本功率曲线对应空气密度为 {c['rho']:.3f} kg/m³，与轮毂高度场址空气密度 "

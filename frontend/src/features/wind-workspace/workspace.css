@@ -6839,32 +6839,13 @@
   align-items: center;
   gap: 6px;
 }
-.ww-concurrent-minimal-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-.ww-concurrent-minimal-grid.is-months {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-}
-.ww-cc-rose-card {
-  min-height: 240px;
-  cursor: zoom-in;
-}
-.ww-concurrent-minimal-grid.is-months .ww-cc-rose-card {
-  min-height: 210px;
-}
 @media (max-width: 1080px) {
-  .ww-fit-grid.ww-fit-minimal,
-  .ww-concurrent-minimal-grid.is-months {
+  .ww-fit-grid.ww-fit-minimal {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (max-width: 720px) {
-  .ww-fit-grid.ww-fit-minimal,
-  .ww-concurrent-minimal-grid,
-  .ww-concurrent-minimal-grid.is-months {
+  .ww-fit-grid.ww-fit-minimal {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

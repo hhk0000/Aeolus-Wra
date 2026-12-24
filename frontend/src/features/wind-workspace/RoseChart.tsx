@@ -37,11 +37,7 @@ export function RoseChart({
   radialMax?: number;
   lineColor?: string;
   colorKey?: string;
-  overlay?: {
-    rows: Row[];
-    color: string;
-    colorKey?: "windEnergyRose" | "compareSeries";
-  };
+  overlay?: { rows: Row[]; color: string; colorKey?: "windEnergyRose" };
   activeIndex?: number | null;
   onHoverIndex?: (index: number | null) => void;
 }) {

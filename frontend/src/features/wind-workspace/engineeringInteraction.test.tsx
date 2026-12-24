@@ -40,16 +40,14 @@ it("同期曲线一键恢复，玫瑰图按指标显示来源图例并提供各�
   expect(html).not.toContain("放大 ×2");
   expect(html).toContain("12 个月");
   expect(html).toContain("12 月");
-  expect(html.match(/测风塔风向/g)).toHaveLength(2);
-  expect(html.match(/中尺度风向/g)).toHaveLength(2);
-  expect(html).toContain("中尺度风能");
-  expect(html).toContain("测风塔风能");
+  expect(html).toContain("测风塔");
+  expect(html).toContain("中尺度");
   expect(html).toContain("全年风能频率玫瑰");
   expect(html).toContain('class="ww-monthly-roses"');
   expect(html.indexOf("全年风能频率玫瑰")).toBeLessThan(
     html.indexOf("ww-monthly-roses"),
   );
-  expect(html.match(/aria-pressed="true"/g)).toHaveLength(9);
+  expect(html.match(/aria-pressed="true"/g)).toHaveLength(5);
   expect(html).not.toContain('stroke-dasharray="7 4"');
 });
 
@@ -75,13 +73,11 @@ it("隐藏一组时全年和各月仅绘制另一组，仍保留可恢复的图�
       </RoseStyleContext.Provider>,
     );
     const polygons = html.match(/<polygon[^>]+>/g) ?? [];
-    for (const color of ["#266CB9", "#C36116", "#C96310"]) {
+    for (const color of ["#266CB9", "#C36116"]) {
       const lines = polygons.filter((tag) =>
         tag.includes('stroke="' + color + '"'),
       );
-      expect(lines).toHaveLength(
-        color === "#C96310" ? 1 : color === "#C36116" ? 14 : 13,
-      );
+      expect(lines).toHaveLength(14);
       for (const line of lines)
         expect(line).toContain(
           'fill="' + (style === "filled" ? color : "none") + '"',
@@ -98,7 +94,7 @@ it("隐藏一组时全年和各月仅绘制另一组，仍保留可恢复的图�
         onToggle={() => {}}
       />,
     );
-    expect(html.match(/aria-pressed="false"/g)).toHaveLength(4);
+    expect(html.match(/aria-pressed="false"/g)).toHaveLength(2);
     expect(html).not.toContain('stroke="' + legend[hidden].color + '"');
     expect(html).toContain('stroke="' + legend[1 - hidden].color + '"');
     expect(html.match(/<figure/g)).toHaveLength(14);

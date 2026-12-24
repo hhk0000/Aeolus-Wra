@@ -61,47 +61,18 @@ export function ConcurrentRoses({
   const names = legend.map((item) => item.name.replace(/（[AB]）$/, ""));
   const style = useContext(RoseStyleContext);
   const colors = useChartColors();
-  function sources(isEnergy: boolean) {
-    const palette = [
-      isEnergy ? colors.windEnergyRose : colors.windDirection,
-      colors.compareSeries,
-    ];
-    return names.map((name, i) => ({
-      color: palette[i],
-      colorKey: i
-        ? "compareSeries"
-        : isEnergy
-          ? "windEnergyRose"
-          : "windDirection",
-      name:
-        name +
-        (isEnergy ? "风能" : "风向") +
-        (names[0] === names[1] ? (i === 0 ? "（A）" : "（B）") : ""),
-    }));
-  }
-  function sourceLegend(isEnergy: boolean) {
-    return (
-      <SourceLegend
-        items={sources(isEnergy)}
-        hidden={hidden}
-        onToggle={onToggle}
-      />
-    );
-  }
-  function plot(
-    data: Roses,
-    isEnergy: boolean,
-    title: string,
-    showLegend = true,
-  ) {
-    const items = sources(isEnergy);
+  const unifiedItems: Legend = names.map((name, i) => ({
+    color: i === 0 ? colors.windDirection : colors.compareSeries,
+    colorKey: i === 0 ? "windDirection" : "compareSeries",
+    name: name + (names[0] === names[1] ? (i === 0 ? "（A）" : "（B）") : ""),
+  }));
+  function plot(data: Roses, isEnergy: boolean, title: string) {
     const pair = isEnergy ? data.energy : data.direction;
     const a = hidden === 0 ? [] : pair[0];
     const b = hidden === 1 ? [] : pair[1];
     return (
       <section key={title}>
         <h3>{title}</h3>
-        {showLegend && sourceLegend(isEnergy)}
         {a.length || b.length ? (
           <RoseChart
             rows={a.length ? a : b}
@@ -109,11 +80,11 @@ export function ConcurrentRoses({
             energy={isEnergy}
             rose={style}
             compact
-            colorKey={items[a.length ? 0 : 1].colorKey}
-            lineColor={items[a.length ? 0 : 1].color}
+            colorKey={unifiedItems[a.length ? 0 : 1].colorKey}
+            lineColor={unifiedItems[a.length ? 0 : 1].color}
             overlay={
               a.length && b.length
-                ? { rows: b, color: items[1].color }
+                ? { rows: b, color: unifiedItems[1].color }
                 : undefined
             }
           />
@@ -125,6 +96,13 @@ export function ConcurrentRoses({
   }
   return (
     <section className="ww-concurrent-distributions">
+      <div className="ww-concurrent-source-bar">
+        <SourceLegend
+          items={unifiedItems}
+          hidden={hidden}
+          onToggle={onToggle}
+        />
+      </div>
       <div className="ww-concurrent-grid ww-concurrent-roses">
         {plot(annual, false, "全年风向频率玫瑰")}
         {plot(annual, true, "全年风能频率玫瑰")}
@@ -167,7 +145,6 @@ export function ConcurrentRoses({
               ))}
             </select>
           </div>
-          {!month && sourceLegend(energy)}
           {month ? (
             <div className="ww-concurrent-grid ww-concurrent-roses">
               {plot(months[month - 1], false, month + " 月风向频率玫瑰")}
@@ -175,9 +152,7 @@ export function ConcurrentRoses({
             </div>
           ) : (
             <div className="ww-monthly-roses">
-              {months.map((data, i) =>
-                plot(data, energy, i + 1 + " 月", false),
-              )}
+              {months.map((data, i) => plot(data, energy, i + 1 + " 月"))}
             </div>
           )}
         </>

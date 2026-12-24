@@ -2630,15 +2630,17 @@
   border-radius: 7px;
 }
 .ww-rose-metric button[aria-pressed="true"] {
-  background: #4472a6;
-  color: white;
+  background: var(--ui-ink);
+  color: var(--ui-paper);
   font-weight: 600;
-}
-.ww-rose-metric button:last-child[aria-pressed="true"] {
-  background: #21766c;
 }
 .ww-rose-metric button[aria-pressed="false"]:hover {
   color: var(--ui-ink);
+}
+.ww-concurrent-source-bar {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 10px;
 }
 .ww-concurrent-distributions .ww-chart-actions {
   justify-content: center;

@@ -63,6 +63,24 @@
   background: var(--ui-ink);
   color: var(--ui-paper);
 }
+.ar-feasibility-toolbar {
+  margin-bottom: 4px;
+}
+.ar-feasibility-toolbar .ar-tabs button {
+  font: inherit;
+  font-size: 13px;
+  min-height: 28px;
+  padding: 4px 11px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-muted);
+  cursor: pointer;
+  box-shadow: none;
+}
+.ar-feasibility-matrix {
+  margin-top: 12px;
+}
 .ar-host .ar-tools .ar-close {
   margin-left: auto;
   border: 1px solid var(--ui-line);

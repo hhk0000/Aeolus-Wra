@@ -1103,6 +1103,9 @@ export function ResultsWorkspace({
                       "monthly-hourly",
                       "frequency",
                       "weibull",
+                      "annual-rose",
+                      "monthly-rose",
+                      "reference-rose",
                     ].includes(active.id)
                       ? "ww-section-heading is-centered"
                       : "ww-section-heading"

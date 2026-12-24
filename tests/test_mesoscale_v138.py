@@ -154,7 +154,7 @@ def test_curve_export(tmp_path, confirmed, energy):
         assert t.rows[0]._tr.xpath("./w:trPr/w:tblHeader")
         pairs = [r.cells for r in t.rows[1:]]
         assert [float(r[j].text) for j in (0, 4) for r in pairs if r[j].text] == [
-            i / 4 for i in range(12, 93)
+            i / 4 for i in range(12, 93, 2)
         ]
     titles = [p for p in doc.paragraphs if "初选风电机组功率曲线" in p.text]
     assert all(len(p._p.getnext().xpath(".//w:drawing")) == 1 for p in titles)
@@ -289,3 +289,19 @@ def test_size_tolerance_and_manual_confirmation():
         with pytest.raises(CalculationError, match="单独确认"):
             match_curves([dict(c, binding=1, confirmed=True)], [row], 120)
         assert not match_curves([dict(c, binding=1, size_confirmed=True)], [row], 120)
+
+
+@pytest.mark.parametrize("speeds", [[3, 3.5, 4], [3, 4, 5], [3, 3.25, 3.75], [3, 3.25]])
+def test_keep_original_curve_spacing(speeds):
+    from wind_platform.services.curve_word import _display_rows
+
+    rows = [(v, 100, None, 0.1) for v in speeds]
+    assert _display_rows(rows) == rows
+
+
+def test_display_spacing_preserves_original_curve():
+    from wind_platform.services.curve_word import _display_rows
+
+    rows = [(3.25 + i / 4, i, None, i / 20) for i in range(6)]
+    assert _display_rows(rows) == [rows[0], rows[2], rows[4]]
+    assert len(rows) == 6

@@ -1,7 +1,7 @@
 """Native Word tables for preliminary turbine selection."""
 
 from io import BytesIO
-from math import ceil
+from math import ceil, isclose
 
 from docx.enum.text import WD_COLOR_INDEX
 from docx.oxml import OxmlElement
@@ -10,6 +10,16 @@ from PIL import Image, ImageDraw, ImageFont
 
 from wind_platform.services.assessment_curves import match_curves
 from wind_platform.services.energy_word import write_cell
+
+
+def _display_rows(rows):
+    """Thin only uniform quarter-step tables, anchored at the first valid speed."""
+    if len(rows) >= 3 and all(
+        isclose(b[0] - a[0], 0.25, rel_tol=0, abs_tol=1e-6)
+        for a, b in zip(rows[:-1], rows[1:], strict=True)
+    ):
+        return rows[::2]
+    return rows
 
 
 def chart(curve):
@@ -149,7 +159,7 @@ def write_curves(doc, curves, primary, rho, hub_height):
         "应结合第 1.6 节场址参考风速初判及厂家载荷复核确定。"
     )
     for index, c in enumerate(curves, 2):
-        rows = c["rows"]
+        rows = _display_rows(c["rows"])
         title = paragraph(f"表 2.2-{index} {c['model']} 初选风电机组功率曲线")
         title.alignment = 1
         title.paragraph_format.keep_with_next = True

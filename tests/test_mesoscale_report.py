@@ -2386,6 +2386,7 @@ def test_assessment_pressure_area_and_multiplier_report_wording(
         p for p in report.paragraphs if "查询到" in p.text and "50 年一遇基本风压为" in p.text
     )
     assert f"查询到{area}50 年一遇基本风压为" in pressure.text
+    assert "匹配，采用风压库中的" not in pressure.text
     assert "手动填写" not in pressure.text
     area_run = next(run for run in pressure.runs if run.text == area)
     review = loads(b64decode(response.headers["X-Assessment-Review"]))

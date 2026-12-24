@@ -36,7 +36,6 @@ type Props = Pick<
   | "stormSource"
   | "stormYear"
   | "stormYears"
-  | "upload"
   | "validDensityHeight"
   | "windowYears"
   | "windShearText"
@@ -78,7 +77,6 @@ export default function AssessmentWindPanel({
   stormSource,
   stormYear,
   stormYears,
-  upload,
   validDensityHeight,
   windowYears,
   windShearText,
@@ -542,23 +540,14 @@ export default function AssessmentWindPanel({
                   </div>
                 )}
               {source && source.interval_minutes !== 60 && (
-                <label className="ww-inline-file">
-                  <input
-                    type="file"
-                    accept=".txt"
-                    aria-label="补传同高的 1 h 风速 TXT"
-                    onChange={(event) =>
-                      void upload(event.target.files?.[0], "thunderstorm")
-                    }
-                  />
-                  {stormSource && (
-                    <small className="ww-inline-note">
-                      {stormSource.name}
-                      {stormSource.height !== source.height &&
-                        ` · 须同高（${source.height} m）`}
-                    </small>
-                  )}
-                </label>
+                <small className="ww-inline-note">
+                  {stormSource
+                    ? stormSource.name +
+                      (stormSource.height !== source.height
+                        ? " · 须同高（" + source.height + " m）"
+                        : "")
+                    : "请在数据资料中补传同高 1 h 风速 TXT"}
+                </small>
               )}
               {combinedWindow && stormYears.length > 1 && (
                 <select

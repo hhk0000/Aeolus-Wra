@@ -1,4 +1,4 @@
-import { useRef, useState, type MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import "./energyResultTable.css";
 
 import {
@@ -132,10 +132,6 @@ export default function EnergyResultTable({
   match,
   settings,
   factor,
-  busy,
-  uploadingKMZ,
-  onUploadKMZ,
-  onRemoveKMZ,
   onManageFiles,
   onSettings,
 }: {
@@ -144,15 +140,10 @@ export default function EnergyResultTable({
   match?: KMZMatch;
   settings: EnergySettings;
   factor?: number;
-  busy: boolean;
-  uploadingKMZ: boolean;
-  onUploadKMZ: (file: File) => Promise<void>;
-  onRemoveKMZ: () => Promise<void>;
   onManageFiles: () => void;
   onSettings: (value: EnergySettings) => void;
 }) {
   const limited = settings.consider_curtailment ?? false;
-  const kmzInput = useRef<HTMLInputElement>(null);
   const percent = settings.curtailment_percent ?? 7;
   const [curtailmentDraft, setCurtailmentDraft] = useState<string | null>(null);
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
@@ -515,39 +506,13 @@ export default function EnergyResultTable({
   }
 
   const kmzControls = (
-    <div className="ww-energy-kmz-controls">
-      <button
-        type="button"
-        className="ww-energy-file-chip"
-        disabled={busy}
-        title={
-          kmz ? `${kmz.name}（点击替换 KMZ/KML 分组）` : "导入 KMZ 或 KML 分组"
-        }
-        onClick={() => kmzInput.current?.click()}
-      >
-        {uploadingKMZ ? (
-          "导入中…"
-        ) : kmz ? (
-          <>
-            <span>KMZ ·</span>
-            <strong>{kmz.name}</strong>
-          </>
-        ) : (
-          "导入 KMZ 分组"
-        )}
-      </button>
-      {kmz && (
-        <button
-          type="button"
-          className="ww-energy-file-chip"
-          aria-label="移除 KMZ 分组"
-          disabled={busy}
-          onClick={() => void onRemoveKMZ()}
-        >
-          移除
-        </button>
-      )}
-    </div>
+    <button
+      type="button"
+      className="ww-energy-file-chip"
+      onClick={onManageFiles}
+    >
+      {kmz?.name ?? "管理机位分组"}
+    </button>
   );
   const showTable = !!file?.turbines && coordinatesReady;
 
@@ -556,19 +521,6 @@ export default function EnergyResultTable({
       className="ww-assessment-rows ww-energy-section"
       aria-label="发电量结果表"
     >
-      <input
-        ref={kmzInput}
-        type="file"
-        accept=".kmz,.kml"
-        hidden
-        disabled={busy}
-        aria-label="选择 KMZ 或 KML 分组文件"
-        onChange={(event) => {
-          const selectedFile = event.currentTarget.files?.[0];
-          event.currentTarget.value = "";
-          if (selectedFile) void onUploadKMZ(selectedFile);
-        }}
-      />
       <div className="ww-energy-header">
         <div className="ww-energy-heading">
           <h3>发电量结果表</h3>

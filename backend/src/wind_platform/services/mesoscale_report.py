@@ -1856,7 +1856,11 @@ def build(
                     "10m空气密度": f"{extreme['pressure_density_10']:.3f}",
                     "10m最大风速": f"{extreme['pressure_speed_10']:.2f}",
                     "基本风压": f"{pressure_station['pressure']:g}",
-                    "风压来源": pressure_source_text(pressure_station).rstrip("。"),
+                    "风压来源": (
+                        pressure_source_text(pressure_station)
+                        if pressure_station.get("manual") or not pressure_station.get("province")
+                        else ""
+                    ),
                     "风压法标准风速": f"{extreme['pressure_standard']:.2f}",
                     "风压法场址风速": f"{extreme['pressure_site']:.2f}",
                 }

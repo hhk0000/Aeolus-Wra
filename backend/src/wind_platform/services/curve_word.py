@@ -112,6 +112,11 @@ def write_curves(doc, curves, primary, rho, hub_height):
                     run.font.highlight_color = WD_COLOR_INDEX.YELLOW
 
     anchor.insert_paragraph_before("风机参数", "Heading 3")
+    paragraph(
+        "本项目发电量计算的风机基本参数如下图表。"
+        if primary
+        else "本项目初选风机基本参数如下图表。"
+    )
     paragraph("表 2.2-1 初选风电机组主要参数").alignment = 1
     labels = [
         "单机容量（MW）",
@@ -154,10 +159,6 @@ def write_curves(doc, curves, primary, rho, hub_height):
             )
         for values in zip(labels, *columns, strict=True):
             add(t, values, parameter=True)
-    paragraph(
-        "注：本表机组安全等级为前期默认占位，非厂家认证结论，"
-        "应结合第 1.6 节场址参考风速初判及厂家载荷复核确定。"
-    )
     for index, c in enumerate(curves, 2):
         rows = _display_rows(c["rows"])
         title = paragraph(f"表 2.2-{index} {c['model']} 初选风电机组功率曲线")

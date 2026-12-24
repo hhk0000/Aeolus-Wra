@@ -147,6 +147,8 @@ def test_curve_export(tmp_path, confirmed, energy):
         assert table.cell(2, 2).text == "2"
     assert table.cell(8, 1).text == "IEC S（暂定）"
     assert "第 1.5 节" in text and "1.8.1节" not in text
+    assert ("本项目发电量计算的风机基本参数如下图表。" in text) == energy
+    assert "非厂家认证结论" not in text
     assert text.count("初选风电机组功率曲线") == 2
     tables = [t for t in doc.tables if len(t.columns) == 8 and t.cell(0, 0).text.startswith("风速")]
     assert len(tables) == 2

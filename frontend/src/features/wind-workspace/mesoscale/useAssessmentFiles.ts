@@ -78,6 +78,7 @@ export function useAssessmentFiles({
         energySettings: { ...energySettings, groups: undefined },
       });
       onProjectChanged?.();
+      return true;
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -131,6 +132,7 @@ export function useAssessmentFiles({
   async function upload(
     file: File | undefined,
     kind: "source" | "energy" | "thunderstorm",
+    kmz?: File,
   ) {
     if (!file || busy) return;
     setBusy(true);
@@ -145,9 +147,11 @@ export function useAssessmentFiles({
           form,
         );
         let energyMatch: KMZMatch | undefined;
-        if (state.energyKMZ) {
+        if (kmz || state.energyKMZ) {
           const matchForm = new FormData();
-          matchForm.set("kmz_id", state.energyKMZ.id);
+          if (kmz) matchForm.set("file", kmz);
+          else if (state.energyKMZ) matchForm.set("kmz_id", state.energyKMZ.id);
+          if (projectId) matchForm.set("project_id", projectId);
           matchForm.set("energy_id", energy.id);
           energyMatch = await api<KMZMatch>(
             "/reports/mesoscale/energy/kmz",
@@ -157,6 +161,15 @@ export function useAssessmentFiles({
         change({
           energy,
           energyMatch,
+          ...(kmz && energyMatch
+            ? {
+                energyKMZ: {
+                  id: energyMatch.id,
+                  name: energyMatch.name,
+                  points: energyMatch.points,
+                },
+              }
+            : {}),
           energySettings: {
             ...energySettings,
             groups: undefined,
@@ -203,6 +216,7 @@ export function useAssessmentFiles({
         });
       }
       onProjectChanged?.();
+      return true;
     } catch (cause) {
       setError((cause as Error).message);
     } finally {

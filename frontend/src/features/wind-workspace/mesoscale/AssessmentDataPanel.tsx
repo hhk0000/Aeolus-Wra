@@ -1,3 +1,4 @@
+import CurvePanel from "./CurvePanel";
 import type { MesoscaleModel } from "./useMesoscale";
 import { ENERGY } from "./assessmentModel";
 type Props = Pick<
@@ -12,6 +13,9 @@ type Props = Pick<
   | "source"
   | "state"
   | "upload"
+  | "uploadEnergyKMZ"
+  | "removeKMZ"
+  | "hubDensityPreview"
 >;
 export default function AssessmentDataPanel({
   busy,
@@ -24,156 +28,123 @@ export default function AssessmentDataPanel({
   source,
   state,
   upload,
+  uploadEnergyKMZ,
+  removeKMZ,
+  hubDensityPreview,
 }: Props) {
   return (
     <div className="ww-assessment-upload-section">
-      <div className="ww-assessment-upload-grid">
-        <div
-          className={`ww-dropzone ${source ? "is-loaded" : ""}`}
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => {
-            event.preventDefault();
-            const file = event.dataTransfer.files?.[0];
-            void upload(file, "source");
-          }}
-        >
-          <label className="ww-dropzone-trigger">
-            <input
-              type="file"
-              accept=".txt"
+      <CurvePanel
+        state={state}
+        change={change}
+        site={hubDensityPreview}
+        importFile={upload}
+        importKMZ={uploadEnergyKMZ}
+        loading={busy}
+      />
+      <div className="ww-upload-card-meta" style={{ display: "grid", gap: 8 }}>
+        {source && (
+          <button
+            className="ww-button"
+            type="button"
+            disabled={busy}
+            onClick={() => removeDialog.current?.showModal()}
+          >
+            中尺度 · {source.name} · {source.height} m ·{" "}
+            {source.interval_minutes} min · {source.first.slice(0, 10)} 至{" "}
+            {source.last.slice(0, 10)} · 移除
+          </button>
+        )}
+        {state.thunderstormSource && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              justifyContent: "space-between",
+            }}
+          >
+            <span style={{ overflowWrap: "anywhere" }}>
+              雷暴 · {state.thunderstormSource.name}
+            </span>
+            <button
+              type="button"
               disabled={busy}
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0];
-                event.currentTarget.value = "";
-                void upload(file, "source");
-              }}
-            />
-            {source ? (
-              <div className="ww-upload-card-meta">
-                <div>
-                  <strong>{source.name}</strong>
-                  <div className="ww-file-tags">
-                    <span className="ww-file-tag">{source.height} m</span>
-                    <span className="ww-file-tag">
-                      {source.interval_minutes === 10 ? "10 min" : "1 h"}
-                    </span>
-                    <span className="ww-file-tag">
-                      {source.first.slice(0, 10)} 至 {source.last.slice(0, 10)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="ww-dropzone-empty">
-                <span className="ww-dropzone-badge">测风数据</span>
-                <strong>拖拽或点击上传中尺度 TXT</strong>
-              </div>
-            )}
-          </label>
-          {source && (
-            <div className="ww-dropzone-actions">
-              <span className="ww-dropzone-hint">点击上方区域可替换文件</span>
-              <button
-                type="button"
-                className="ww-button"
-                disabled={busy}
-                onClick={() => removeDialog.current?.showModal()}
-              >
-                移除
-              </button>
-            </div>
-          )}
-          {source?.coverage_error && (
-            <p className="ww-error" role="alert">
-              {source.coverage_error}
-            </p>
-          )}
-        </div>
-        <div
-          className={`ww-dropzone ${state.energy ? "is-loaded" : ""}`}
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => {
-            event.preventDefault();
-            const file = event.dataTransfer.files?.[0];
-            void upload(file, "energy");
-          }}
-        >
-          <label className="ww-dropzone-trigger">
-            <input
-              type="file"
-              accept=".xlsx,.csv,.tsv,.txt"
+              className="ww-button"
+              onClick={() =>
+                change({
+                  thunderstormSource: undefined,
+                  thunderstormYear: undefined,
+                  runId: undefined,
+                })
+              }
+            >
+              移除
+            </button>
+          </div>
+        )}
+        {state.energyKMZ && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              justifyContent: "space-between",
+            }}
+          >
+            <span style={{ overflowWrap: "anywhere" }}>
+              机位分组 · {state.energyKMZ.name} ·{" "}
+              {state.energyKMZ.points.length} 点
+            </span>
+            <button
+              type="button"
               disabled={busy}
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0];
-                event.currentTarget.value = "";
-                void upload(file, "energy");
-              }}
-            />
-            {state.energy ? (
-              <div className="ww-upload-card-meta">
-                <div>
-                  <strong>{state.energy.name}</strong>
-                  <div className="ww-file-tags">
-                    {state.energy.source && (
-                      <span className="ww-file-tag">
-                        {state.energy.source === "wt"
-                          ? "WT"
-                          : state.energy.source === "greenwich"
-                            ? "格林威治"
-                            : "兼容表"}
-                      </span>
-                    )}
-                    {state.energy.turbines && (
-                      <span className="ww-file-tag">
-                        {state.energy.turbines.length} 台机位
-                      </span>
-                    )}
-                    {state.energy.coordinate_system === "CGCS2000_3deg" &&
-                      state.energy.coordinate_zone != null && (
-                        <span className="ww-file-tag">
-                          CGCS2000 第 {state.energy.coordinate_zone} 带
-                        </span>
-                      )}
-                    {!state.energy.turbines && (
-                      <span className="ww-file-tag">正在同步坐标…</span>
-                    )}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="ww-dropzone-empty">
-                <span className="ww-dropzone-badge">发电量计算表（选填）</span>
-                <strong>拖拽或点击上传 XLSX / CSV / TSV</strong>
-                <small>支持 WT、格林威治及兼容格式逐台发电量表</small>
-              </div>
-            )}
-          </label>
-          {state.energy && (
-            <div className="ww-dropzone-actions">
-              <span className="ww-dropzone-hint">点击上方区域可替换文件</span>
-              <button
-                type="button"
-                className="ww-button"
-                disabled={busy}
-                onClick={() =>
-                  change({
-                    energy: undefined,
-                    energyMatch: undefined,
-                    energySettings: {
-                      ...energySettings,
-                      groups: undefined,
-                      model_overrides: undefined,
-                    },
-                  })
-                }
-              >
-                移除
-              </button>
-            </div>
-          )}
-        </div>
+              className="ww-button"
+              onClick={() => void removeKMZ()}
+            >
+              移除
+            </button>
+          </div>
+        )}
+        {state.energy && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              justifyContent: "space-between",
+            }}
+          >
+            <span style={{ overflowWrap: "anywhere" }}>
+              发电量表 · {state.energy.name} ·{" "}
+              {state.energy.turbines?.length ?? "—"} 台
+            </span>
+            <button
+              type="button"
+              disabled={busy}
+              className="ww-button"
+              onClick={() =>
+                change({
+                  energy: undefined,
+                  energyMatch: undefined,
+                  energySettings: {
+                    ...energySettings,
+                    groups: undefined,
+                    model_overrides: undefined,
+                  },
+                })
+              }
+            >
+              移除
+            </button>
+          </div>
+        )}
       </div>
-
+      {source?.coverage_error && (
+        <p role="alert" className="ww-error">
+          {source.coverage_error}
+        </p>
+      )}
       {busy && (
         <p className="ww-inline-note" role="status">
           正在读取资料…

@@ -188,8 +188,7 @@ export function useAssessmentReport({
                 state.curveEnergyId === state.energy?.id
                   ? c.binding
                   : undefined,
-              confirmed:
-                state.curveEnergyId === state.energy?.id && c.confirmed,
+              use_for_energy: !c.referenceOnly,
             })),
           ),
         );

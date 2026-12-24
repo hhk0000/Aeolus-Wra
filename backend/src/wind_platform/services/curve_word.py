@@ -114,7 +114,7 @@ def write_curves(doc, curves, primary, rho, hub_height):
     anchor.insert_paragraph_before("风机参数", "Heading 3")
     paragraph(
         "本项目发电量计算的风机基本参数如下图表。"
-        if primary
+        if primary and all(c.get("use_for_energy") is not False for c in curves)
         else "本项目初选风机基本参数如下图表。"
     )
     paragraph("表 2.2-1 初选风电机组主要参数").alignment = 1
@@ -153,10 +153,11 @@ def write_curves(doc, curves, primary, rho, hub_height):
                     "IEC S（暂定）",
                 ]
             )
-            summaries.append(
-                f"{c['model']}（{c['capacity']:g} MW，风轮直径 {c['diameter']:g} m、"
-                f"轮毂高度 {c['hub']} m，最大 Cp 为 {c['cp']:.3f}）"
-            )
+            if c.get("use_for_energy") is not False:
+                summaries.append(
+                    f"{c['model']}（{c['capacity']:g} MW，风轮直径 {c['diameter']:g} m、"
+                    f"轮毂高度 {c['hub']} m，最大 Cp 为 {c['cp']:.3f}）"
+                )
         for values in zip(labels, *columns, strict=True):
             add(t, values, parameter=True)
     for index, c in enumerate(curves, 2):

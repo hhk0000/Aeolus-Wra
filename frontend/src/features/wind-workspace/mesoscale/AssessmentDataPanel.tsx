@@ -1,3 +1,5 @@
+import "./materials.css";
+import { MaterialRow, Glyph } from "./MaterialRow";
 import CurvePanel from "./CurvePanel";
 import type { MesoscaleModel } from "./useMesoscale";
 import { ENERGY } from "./assessmentModel";
@@ -41,105 +43,97 @@ export default function AssessmentDataPanel({
         importFile={upload}
         importKMZ={uploadEnergyKMZ}
         loading={busy}
-      />
-      <div className="ww-upload-card-meta" style={{ display: "grid", gap: 8 }}>
-        {source && (
-          <button
-            className="ww-button"
-            type="button"
+        before={
+          <>
+            <MaterialRow
+              icon="wind"
+              title="中尺度"
+              name={source?.name}
+              meta={
+                source
+                  ? [
+                      source.height + " m",
+                      source.interval_minutes + " min",
+                      source.first.slice(0, 10) +
+                        " 至 " +
+                        source.last.slice(0, 10),
+                    ].join("  ·  ")
+                  : "风速与风向时间序列 · TXT"
+              }
+              status={source?.coverage_error ? "需检查" : undefined}
+              disabled={busy}
+              remove={
+                source ? () => removeDialog.current?.showModal() : undefined
+              }
+            />
+            {state.thunderstormSource && (
+              <MaterialRow
+                icon="wind"
+                title="雷暴资料"
+                name={state.thunderstormSource.name}
+                meta={state.thunderstormSource.height + " m · 1 h"}
+                disabled={busy}
+                remove={() =>
+                  change({
+                    thunderstormSource: undefined,
+                    thunderstormYear: undefined,
+                    runId: undefined,
+                  })
+                }
+              />
+            )}
+            <MaterialRow
+              icon="map"
+              title="机位分组"
+              name={state.energyKMZ?.name}
+              meta={
+                state.energyKMZ
+                  ? state.energyKMZ.points.length + " 个点位 · KMZ / KML"
+                  : "正选与备选机位 · KMZ / KML"
+              }
+              disabled={busy}
+              remove={state.energyKMZ ? () => void removeKMZ() : undefined}
+            />
+          </>
+        }
+        after={
+          <MaterialRow
+            icon="energy"
+            title="发电量表"
+            name={state.energy?.name}
+            meta={
+              state.energy
+                ? [
+                    (state.energy.turbines?.length ?? "—") + " 台机位",
+                    state.energy.models?.length
+                      ? state.energy.models.length + " 种机型"
+                      : "",
+                    state.energy.coordinate_zone
+                      ? "CGCS2000 第 " + state.energy.coordinate_zone + " 带"
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join("  ·  ")
+                : "逐台发电量 · XLSX / CSV / TSV"
+            }
             disabled={busy}
-            onClick={() => removeDialog.current?.showModal()}
-          >
-            中尺度 · {source.name} · {source.height} m ·{" "}
-            {source.interval_minutes} min · {source.first.slice(0, 10)} 至{" "}
-            {source.last.slice(0, 10)} · 移除
-          </button>
-        )}
-        {state.thunderstormSource && (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
-              justifyContent: "space-between",
-            }}
-          >
-            <span style={{ overflowWrap: "anywhere" }}>
-              雷暴 · {state.thunderstormSource.name}
-            </span>
-            <button
-              type="button"
-              disabled={busy}
-              className="ww-button"
-              onClick={() =>
-                change({
-                  thunderstormSource: undefined,
-                  thunderstormYear: undefined,
-                  runId: undefined,
-                })
-              }
-            >
-              移除
-            </button>
-          </div>
-        )}
-        {state.energyKMZ && (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
-              justifyContent: "space-between",
-            }}
-          >
-            <span style={{ overflowWrap: "anywhere" }}>
-              机位分组 · {state.energyKMZ.name} ·{" "}
-              {state.energyKMZ.points.length} 点
-            </span>
-            <button
-              type="button"
-              disabled={busy}
-              className="ww-button"
-              onClick={() => void removeKMZ()}
-            >
-              移除
-            </button>
-          </div>
-        )}
-        {state.energy && (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
-              justifyContent: "space-between",
-            }}
-          >
-            <span style={{ overflowWrap: "anywhere" }}>
-              发电量表 · {state.energy.name} ·{" "}
-              {state.energy.turbines?.length ?? "—"} 台
-            </span>
-            <button
-              type="button"
-              disabled={busy}
-              className="ww-button"
-              onClick={() =>
-                change({
-                  energy: undefined,
-                  energyMatch: undefined,
-                  energySettings: {
-                    ...energySettings,
-                    groups: undefined,
-                    model_overrides: undefined,
-                  },
-                })
-              }
-            >
-              移除
-            </button>
-          </div>
-        )}
-      </div>
+            remove={
+              state.energy
+                ? () =>
+                    change({
+                      energy: undefined,
+                      energyMatch: undefined,
+                      energySettings: {
+                        ...energySettings,
+                        groups: undefined,
+                        model_overrides: undefined,
+                      },
+                    })
+                : undefined
+            }
+          />
+        }
+      />
       {source?.coverage_error && (
         <p role="alert" className="ww-error">
           {source.coverage_error}
@@ -152,14 +146,14 @@ export default function AssessmentDataPanel({
       )}
 
       {(source?.year || state.energy) && (
-        <div className="ww-report-actions">
+        <div className="mat-actions">
           {source?.year && (
             <button
               className="ww-button primary"
               type="button"
               onClick={() => openWindTab("long-term")}
             >
-              进入风资源分析
+              进入风资源分析 <Glyph name="arrow" />
             </button>
           )}
           {state.energy && (

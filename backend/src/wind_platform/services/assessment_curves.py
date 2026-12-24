@@ -207,6 +207,10 @@ def match_curves(curves, primary, hub_height):
     claimed = set()
     verified = True
     for curve in curves:
+        if curve.get("use_for_energy") is False:
+            curve["count"] = "—"
+            curve["hub"] = "—"
+            continue
         key = curve["model"].strip().casefold()
         identities = {
             key,
@@ -228,7 +232,9 @@ def match_curves(curves, primary, hub_height):
         idx = curve.get("binding")
         if groups and not idx:
             if len(candidates) != 1:
-                raise CalculationError(f"{curve['model']} 无法唯一关联，请手动选择正选机型。")
+                raise CalculationError(
+                    f"{curve['model']} 无法唯一关联，请在数据资料中选择机型或改为仅展示。"
+                )
             idx = candidates[0]
         if idx and (idx not in groups or idx in claimed):
             raise CalculationError("关联机型已失效或重复，请重新选择机型和密度。")
@@ -236,11 +242,23 @@ def match_curves(curves, primary, hub_height):
         if (
             curve.get("binding")
             and not all(_same_size(row, curve) for row in rows)
+            and not curve.get("use_for_energy")
             and not curve.get("size_confirmed")
         ):
             raise CalculationError(
                 f"{curve['model']} 容量或叶轮直径不一致或缺失，请单独确认手动关联。"
             )
+        if curve.get("use_for_energy") and rows:
+            for row in rows:
+                if not _same_size(row, curve):
+                    raise CalculationError(
+                        f"{curve['model']} 与发电量表机型 {idx} 的容量或直径不符，请核对。"
+                    )
+                name = str(row.get("curve_name") or "").strip().casefold()
+                if name and name not in identities:
+                    raise CalculationError(
+                        f"{curve['model']} 与发电量表记录的曲线 {row['curve_name']} 不符，请核对。"
+                    )
         heights = sorted({number(row["hub"]) for row in rows if row.get("hub")})
         curve["hub"] = "／".join(f"{h:g}" for h in heights) or f"{hub_height:g}"
         curve["count"] = len(rows) or "待补"
@@ -254,6 +272,15 @@ def match_curves(curves, primary, hub_height):
                 )
                 and not curve["multi"]
             )
+    if groups and any(c.get("use_for_energy") for c in curves):
+        missing = [
+            str(rows[0].get("original") or idx)
+            for idx, rows in groups.items()
+            if idx not in claimed
+        ]
+        if missing:
+            raise CalculationError("发电量表中以下正选机型缺少对应功率曲线：" + "、".join(missing))
+        return True
     return (
         bool(groups)
         and claimed == set(groups)

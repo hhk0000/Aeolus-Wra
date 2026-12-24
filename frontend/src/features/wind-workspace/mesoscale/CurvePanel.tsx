@@ -1,3 +1,4 @@
+import { MaterialRow, Glyph } from "./MaterialRow";
 import { importDocuments } from "./importDocuments";
 import type { MesoscaleModel } from "./useMesoscale";
 import { useState } from "react";
@@ -24,6 +25,7 @@ export type Curve = {
   rho: number;
   capacity: number;
   cut_out: number;
+  referenceOnly?: boolean;
   binding?: number;
   sizeConfirmed?: boolean;
   cp: number;
@@ -33,6 +35,8 @@ export type Curve = {
 };
 type Upload = { id: string; name: string; tables: TableData[] };
 type Props = {
+  before: React.ReactNode;
+  after: React.ReactNode;
   importFile: MesoscaleModel["upload"];
   importKMZ: MesoscaleModel["uploadEnergyKMZ"];
   loading: boolean;
@@ -45,6 +49,8 @@ export default function CurvePanel({
   state,
   change,
   site,
+  before,
+  after,
   importFile,
   importKMZ,
   loading,
@@ -162,7 +168,7 @@ export default function CurvePanel({
   function bind(i: number, binding?: number) {
     const curve = curves[i];
     const model = models.find((x) => x.index === binding);
-    let sizeConfirmed = false;
+    const sizeConfirmed = false;
     if (model) {
       const override = state.energySettings?.model_overrides?.[model.index];
       const capacity = override?.capacity ?? model.capacity;
@@ -173,7 +179,7 @@ export default function CurvePanel({
         Math.abs(capacity - curve.capacity) > 1e-6 ||
         Math.abs(diameter - curve.diameter) > 1e-6
       ) {
-        sizeConfirmed = window.confirm(
+        const displayOnly = window.confirm(
           [
             curve.model + " 曲线参数与正选机型不一致或缺失。",
             "曲线：" + curve.capacity + " MW，" + curve.diameter + " m",
@@ -182,10 +188,16 @@ export default function CurvePanel({
               " MW，" +
               (diameter ?? "未知") +
               " m",
-            "仍要手动关联吗？此操作不确认发电量估算依据。",
+            "改为仅在报告展示这条曲线吗？取消可重新选择机型。",
           ].join("\n"),
         );
-        if (!sizeConfirmed) return;
+        if (displayOnly)
+          update(i, {
+            binding: undefined,
+            sizeConfirmed: false,
+            referenceOnly: true,
+          });
+        return;
       }
     }
     update(i, { binding, sizeConfirmed });
@@ -201,16 +213,32 @@ export default function CurvePanel({
     });
   }
   return (
-    <section>
+    <section className="mat-hub">
+      <header>
+        <h2>项目资料</h2>
+        <span>
+          已导入{" "}
+          {
+            [
+              state.source,
+              state.thunderstormSource,
+              state.energyKMZ,
+              ...curves,
+              state.energy,
+            ].filter(Boolean).length
+          }{" "}
+          份
+        </span>
+      </header>
       <div
-        className="ww-dropzone"
+        className="mat-drop"
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
           stage(Array.from(e.dataTransfer.files));
         }}
       >
-        <label className="ww-dropzone-trigger">
+        <label className="mat-picker">
           <input
             type="file"
             multiple
@@ -221,19 +249,20 @@ export default function CurvePanel({
               e.currentTarget.value = "";
             }}
           />
-          <div className="ww-dropzone-empty">
-            <strong>拖入或点击选择项目资料 · 支持多选</strong>
-            <small>
-              中尺度及雷暴 TXT · 发电量表 XLSX / CSV / TSV · 机位 KMZ / KML ·
-              功率曲线 WTG / XLSX / CSV
-            </small>
+          <span className="mat-art">
+            <Glyph name="upload" />
+          </span>
+          <div>
+            <b>拖放文件至此，或点击选择</b>
+            <small>支持多选，可同时导入测风数据、机位、曲线和发电量表</small>
           </div>
+          <span className="mat-browse">{locked ? "处理中…" : "选择文件"}</span>
         </label>
       </div>
       {pending.length > 0 && (
         <fieldset disabled={locked} style={{ border: 0, padding: "12px 0" }}>
           {pending.map((x, i) => (
-            <div className="ww-report-actions" key={i}>
+            <div className="mat-stage" key={i}>
               <span style={{ flex: 1, overflowWrap: "anywhere" }}>
                 {x.file.name}
               </span>
@@ -282,7 +311,7 @@ export default function CurvePanel({
           </button>
         </fieldset>
       )}
-      {!!curves.length && <h3>机型与功率曲线</h3>}
+
       {!file && error && <p role="alert">{error}</p>}
       {file && (
         <dialog
@@ -426,65 +455,105 @@ export default function CurvePanel({
           </button>
         </dialog>
       )}
-      {curves.map((c, i) => (
-        <div key={c.id + i}>
-          <strong>
-            {c.name} · {c.model} · {c.capacity} MW · {c.diameter} m · 最大 Cp{" "}
-            {c.cp.toFixed(3)}
-          </strong>
-          <p>
-            {c.rho.toFixed(3)} kg/m³ · 切出 {c.cut_out} m/s{" "}
-            {c.inferred ? "（参考值）" : ""} {c.notices.join(" ")}
-          </p>
-          {site != null && site.toFixed(3) !== c.rho.toFixed(3) && (
-            <p>
-              注：本功率曲线对应空气密度为 {c.rho.toFixed(3)}{" "}
-              kg/m³，与轮毂高度场址空气密度 {site.toFixed(3)} kg/m³ 不同；Cp
-              按曲线自身密度计算，未对曲线做空气密度折算。
-            </p>
-          )}
-          {state.energy && (
-            <label>
-              发电量表中的机型
-              <select
-                value={c.binding ?? ""}
-                onChange={(e) => bind(i, +e.target.value || undefined)}
-              >
-                <option value="">自动匹配（型号、容量、叶轮直径）</option>
-                {models.map((x) => (
-                  <option key={x.index} value={x.index}>
-                    {x.index} · {x.original} {x.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <button
-            type="button"
-            onClick={() => save(curves.filter((_, j) => i !== j))}
-          >
-            移除曲线
-          </button>
+      <div className="mat-list">
+        <div className="mat-head">
+          <span>资料类型</span>
+          <span>文件与参数</span>
+          <span>状态</span>
+          <span />
         </div>
-      ))}
-      {!!curves.length && state.energy && (
-        <label>
-          <input
-            type="checkbox"
-            checked={curves.every((c) => c.confirmed)}
-            onChange={(e) =>
-              change({
-                curves: curves.map((c) => ({
-                  ...c,
-                  confirmed: e.target.checked,
-                })),
-                curveEnergyId: state.energy?.id,
-              })
-            }
+        {before}
+        {!curves.length && (
+          <MaterialRow
+            icon="curve"
+            title="功率曲线"
+            meta="支持多机型 · WTG / XLSX / CSV"
           />
-          我确认上传的发电量表使用了上述曲线（仅用于报告说明，不重算电量）
-        </label>
-      )}
+        )}
+        {curves.map((c, i) => {
+          const different =
+            site != null && site.toFixed(3) !== c.rho.toFixed(3);
+          return (
+            <MaterialRow
+              key={c.id + "-" + i}
+              icon="curve"
+              title={curves.length > 1 ? "功率曲线 " + (i + 1) : "功率曲线"}
+              name={c.name}
+              meta={[
+                c.model,
+                c.capacity + " MW",
+                "Ø " + c.diameter + " m",
+                c.rho.toFixed(3) + " kg/m³",
+              ].join("  ·  ")}
+              status={
+                c.referenceOnly ? "仅展示" : c.binding ? "手动关联" : undefined
+              }
+              disabled={locked}
+              remove={() => save(curves.filter((_, j) => i !== j))}
+            >
+              <details>
+                <summary>
+                  {state.energy ? "机型关联与参数" : "曲线参数"}
+                  {different && (
+                    <em>密度差异 · 场址 {site.toFixed(3)} kg/m³</em>
+                  )}
+                </summary>
+                <div className="mat-extra">
+                  <div>
+                    最大 Cp {c.cp.toFixed(3)} · 切出风速 {c.cut_out} m/s{" "}
+                    {c.inferred ? "（参考值）" : ""} {c.notices.join(" ")}
+                  </div>
+                  {different && (
+                    <div>
+                      曲线 {c.rho.toFixed(3)} kg/m³，场址 {site.toFixed(3)}{" "}
+                      kg/m³。Cp 按曲线自身密度计算，未对曲线做空气密度折算。
+                    </div>
+                  )}
+                  {state.energy && (
+                    <div className="mat-options">
+                      <label>
+                        曲线用途
+                        <select
+                          value={c.referenceOnly ? "ref" : "energy"}
+                          onChange={(e) =>
+                            update(i, {
+                              referenceOnly: e.target.value === "ref",
+                              binding: undefined,
+                              sizeConfirmed: false,
+                            })
+                          }
+                        >
+                          <option value="energy">发电量计算</option>
+                          <option value="ref">仅在报告展示</option>
+                        </select>
+                      </label>
+                      {!c.referenceOnly && (
+                        <label>
+                          发电量表中的机型
+                          <select
+                            value={c.binding ?? ""}
+                            onChange={(e) =>
+                              bind(i, +e.target.value || undefined)
+                            }
+                          >
+                            <option value="">自动匹配</option>
+                            {models.map((x) => (
+                              <option key={x.index} value={x.index}>
+                                {x.index} · {x.original} {x.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </details>
+            </MaterialRow>
+          );
+        })}
+        {after}
+      </div>
     </section>
   );
 }

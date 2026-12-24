@@ -307,3 +307,29 @@ def test_display_spacing_preserves_original_curve():
     rows = [(3.25 + i / 4, i, None, i / 20) for i in range(6)]
     assert _display_rows(rows) == [rows[0], rows[2], rows[4]]
     assert len(rows) == 6
+
+
+def test_default_curve_use_and_display_only():
+    from wind_platform.services.assessment_curves import match_curves
+
+    c = dict(
+        model="A",
+        filename="A.wtg",
+        capacity=5,
+        diameter=200,
+        multi=True,
+        use_for_energy=True,
+        confirmed=False,
+    )
+    row = dict(index=1, original="A", capacity=5, diameter=200, hub=120)
+    assert match_curves([c.copy()], [row], 120)
+    with pytest.raises(CalculationError, match="缺少对应"):
+        match_curves([c.copy()], [row, dict(row, index=2, original="B")], 120)
+    with pytest.raises(CalculationError, match="容量"):
+        match_curves([dict(c, binding=1, size_confirmed=True)], [dict(row, capacity=6)], 120)
+    with pytest.raises(CalculationError, match="不同曲线"):
+        match_curves([c.copy()], [dict(row, curve_name="不同曲线")], 120)
+    ref = dict(c, use_for_energy=False, capacity=7)
+    assert not match_curves([ref], [row], 120)
+    assert ref["count"] == "—"
+    assert match_curves([ref, c.copy()], [row], 120)

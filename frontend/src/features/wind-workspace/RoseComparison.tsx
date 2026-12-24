@@ -456,7 +456,15 @@ function RosePanel({
   );
 }
 
-export function RoseComparison({ run, rose }: { run: Run; rose: string }) {
+export function RoseComparison({
+  run,
+  rose,
+  windowControl,
+}: {
+  run: Run;
+  rose: string;
+  windowControl?: React.ReactNode;
+}) {
   const ref = run.kind === "long-term";
   const cfg = run.config;
   const colors = useChartColors();
@@ -718,6 +726,7 @@ export function RoseComparison({ run, rose }: { run: Run; rose: string }) {
                 </select>
               </label>
             )}
+            {windowControl}
             <label className="ww-heading-select">
               <span className="ww-param-name">扇区</span>
               <select

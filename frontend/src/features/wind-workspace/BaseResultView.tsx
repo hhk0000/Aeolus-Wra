@@ -12,9 +12,15 @@ import {
   windAxisMaximum,
 } from "./chartTheme";
 import { RoseChart } from "./RoseChart";
-import { AxisRange } from "./AxisRangeControl";
-import { defaultAxisRange, getAxisRange } from "./axisRange";
 import { FrequencyAxisTicks, WindAxisTicks } from "./WindAxisTicks";
+import {
+  buildFeasibilityKpis,
+  buildFeasibilityMatrix,
+  computeZeroBasedRange,
+  downloadMatrixCsv,
+  downloadPlotPng,
+  downloadPlotSvg,
+} from "./feasibilityChartUtils";
 
 const labels: Record<string, string> = {
   channel: "通道",
@@ -1055,8 +1061,18 @@ export function WindProfilePlot({
     height: number;
     mean_speed: number;
   }[];
-  const maxH = Math.max(1, ...profile.map((p) => p.height)) * 1.1;
-  const maxV = Math.max(1, ...profile.map((p) => p.mean_speed)) * 1.2;
+  const hAxis = computeZeroBasedRange(
+    profile.map((p) => p.height),
+    4,
+    1.1,
+  );
+  const vAxis = computeZeroBasedRange(
+    profile.map((p) => p.mean_speed),
+    4,
+    1.15,
+  );
+  const maxH = hAxis.upper;
+  const maxV = vAxis.upper;
   const x = (v: number) => 65 + (v / maxV) * 700,
     y = (h: number) => 285 - (h / maxH) * 245;
   const curve = Array.from({ length: 60 }, (_, i) => (maxH * (i + 1)) / 60)
@@ -1071,7 +1087,7 @@ export function WindProfilePlot({
       role="img"
       aria-label="同支臂实测风廓线与幂律拟合"
       fontFamily={EXCEL.font}
-      fontWeight="700"
+      fontWeight="400"
       fontSize={textSize(13)}
     >
       <rect width="900" height="350" fill="white" />
@@ -1104,34 +1120,37 @@ export function WindProfilePlot({
         stroke={EXCEL.axis}
         strokeWidth="1"
       />
-      {[0, 1, 2, 3, 4].map((n) => (
-        <g key={n}>
+      {hAxis.ticks.map((tick) => (
+        <g key={`h-${tick}`}>
           <line
             x1="65"
             x2="765"
-            y1={y((n * maxH) / 4)}
-            y2={y((n * maxH) / 4)}
+            y1={y(tick)}
+            y2={y(tick)}
             stroke={EXCEL.grid}
           />
           <text
             x="56"
-            y={y((n * maxH) / 4) + 4}
+            y={y(tick) + 4}
             textAnchor="end"
             fontSize={textSize(13)}
             fill={EXCEL.text}
           >
-            {((n * maxH) / 4).toFixed(0)}
-          </text>
-          <text
-            x={x((n * maxV) / 4)}
-            y="306"
-            textAnchor="middle"
-            fontSize={textSize(13)}
-            fill={EXCEL.text}
-          >
-            {((n * maxV) / 4).toFixed(1)}
+            {Number.isInteger(tick) ? tick : tick.toFixed(1)}
           </text>
         </g>
+      ))}
+      {vAxis.ticks.map((tick) => (
+        <text
+          key={`v-${tick}`}
+          x={x(tick)}
+          y="306"
+          textAnchor="middle"
+          fontSize={textSize(13)}
+          fill={EXCEL.text}
+        >
+          {Number.isInteger(tick) ? tick : tick.toFixed(1)}
+        </text>
       ))}
       <polyline
         points={curve}
@@ -1209,6 +1228,8 @@ export function BaseResultView({
   outputId,
   exportMode = false,
   roseStyle = "line",
+  windowControl,
+  shearControls,
 }: {
   changeTabs?: React.ReactNode;
   run: Run;
@@ -1216,6 +1237,8 @@ export function BaseResultView({
   outputId: string;
   exportMode?: boolean;
   roseStyle?: "line" | "filled";
+  windowControl?: React.ReactNode;
+  shearControls?: React.ReactNode;
 }) {
   const [selectedChannel, setSelectedChannel] = useState("");
   const [month, setMonth] = useState("");
@@ -1223,9 +1246,23 @@ export function BaseResultView({
   const [hiddenMeans, setHiddenMeans] = useState<string[]>([]);
   const [roseKind, setRoseKind] = useState<"wd" | "wpd">("wd");
   const [ltWindow, setLtWindow] = useState("30");
-  const [annualAxis, setAnnualAxis] = useState(defaultAxisRange);
+  const [shearTab, setShearTab] = useState<"profile" | "monthly" | "hourly">(
+    "profile",
+  );
+  const [dlOpen, setDlOpen] = useState(false);
+  const plotWrapRef = useRef<HTMLDivElement>(null);
+  const dlMenuRef = useRef<HTMLDivElement>(null);
   const [monthScope, setMonthScope] = useState("q1");
   const [monthPage, setMonthPage] = useState(0);
+
+  useEffect(() => {
+    if (!dlOpen) return;
+    const onDown = (ev: MouseEvent) => {
+      if (!dlMenuRef.current?.contains(ev.target as Node)) setDlOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [dlOpen]);
 
   const allRows = output.rows ?? [];
   const channels = [
@@ -1367,20 +1404,311 @@ export function BaseResultView({
         .map((row) => row.mean_speed)
         .filter(numeric)
     : [];
-  const annualDefaultUpper = isAnnual
-    ? Math.max(
-        1e-6,
-        ...[...annualRows, ...chartMeans].map(
-          (row) => Number(row.mean_speed) || 0,
-        ),
-      ) * 1.15
-    : 1;
-  const annualRange = getAxisRange(
-    annualAxis,
-    annualValues,
-    0,
-    annualDefaultUpper,
-  );
+  const annualAxisNice = isAnnual
+    ? computeZeroBasedRange(annualValues, 4, 1.1)
+    : { lower: 0, upper: 1, step: 0.25, ticks: [0, 0.25, 0.5, 0.75, 1] };
+
+  if (
+    !exportMode &&
+    output.status === "ready" &&
+    (isAnnual || outputId === "shear")
+  ) {
+    const isShearView = outputId === "shear";
+    const shearProfile = (output.summary?.profile ?? []) as {
+      height: number;
+      mean_speed: number;
+    }[];
+    const shearAlpha = Number(output.summary?.alpha);
+    const shearIntercept = Number(output.summary?.intercept);
+    const shearMonthlyRows = rows
+      .filter((r) => String(r.group).startsWith("月"))
+      .map((r) => ({ ...r, period: String(r.group).slice(1) }));
+    const shearHourlyRows = rows
+      .filter((r) => String(r.group).startsWith("时"))
+      .map((r) => ({ ...r, period: String(r.group).slice(1) }));
+    const kpiItems = isShearView
+      ? buildFeasibilityKpis("shear", rows, undefined, {
+          summary: output.summary,
+        })
+      : buildFeasibilityKpis("reference-years", annualTable, undefined, {
+          means: chartMeans,
+        });
+    const activeMatrix = isShearView
+      ? shearTab === "monthly"
+        ? buildFeasibilityMatrix("shear-monthly", shearMonthlyRows)
+        : shearTab === "hourly"
+          ? buildFeasibilityMatrix("shear-hourly", shearHourlyRows)
+          : null
+      : buildFeasibilityMatrix("reference-years", annualTable, {
+          meanSpeed: numeric(baseline) ? baseline : undefined,
+          summaryLabel: `${activeWindow}年均值`,
+        });
+    const fileBase = isShearView
+      ? `风切变与风廓线_${shearTab}`
+      : `长期年际风速变化_${activeWindow}年`;
+    const handleDl = (fmt: "png" | "svg" | "csv") => {
+      setDlOpen(false);
+      if (fmt === "csv") {
+        if (activeMatrix) downloadMatrixCsv(activeMatrix, fileBase);
+        return;
+      }
+      const svg = plotWrapRef.current?.querySelector("svg");
+      if (!svg) return;
+      if (fmt === "svg") downloadPlotSvg(svg, fileBase);
+      else void downloadPlotPng(svg, fileBase);
+    };
+
+    return (
+      <div className="ww-result-view ww-no-auto-actions" key={outputId}>
+        <div className="ww-feasibility-toolbar">
+          <div className="ww-feasibility-toolbar-left">
+            {isShearView ? (
+              <div className="ar-tabs" role="group" aria-label="风切变视图">
+                {(
+                  [
+                    ["profile", "综合风廓线"],
+                    ["monthly", "逐月风切变"],
+                    ["hourly", "日内逐时"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={shearTab === key}
+                    onClick={() => setShearTab(key)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              means.length > 1 && (
+                <div className="ar-tabs" role="group" aria-label="统计窗口">
+                  {means.map((m) => (
+                    <button
+                      type="button"
+                      key={String(m.years)}
+                      aria-pressed={activeWindow === String(m.years)}
+                      onClick={() => setLtWindow(String(m.years))}
+                    >
+                      {String(m.years)} 年
+                    </button>
+                  ))}
+                </div>
+              )
+            )}
+          </div>
+          <div className="ww-feasibility-toolbar-right">
+            {isShearView ? shearControls : windowControl}
+            <div className="ww-export-dropdown" ref={dlMenuRef}>
+              <button
+                type="button"
+                className="ww-export-trigger ww-dl-icon"
+                aria-label="下载图表或统计明细"
+                title="下载图表或统计明细"
+                aria-haspopup="menu"
+                aria-expanded={dlOpen}
+                onClick={() => setDlOpen((prev) => !prev)}
+              >
+                ↓
+              </button>
+              {dlOpen && (
+                <div className="ww-export-menu" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleDl("png")}
+                  >
+                    <span>下载高清图</span>
+                    <span>PNG 2×</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleDl("svg")}
+                  >
+                    <span>下载矢量图</span>
+                    <span>SVG</span>
+                  </button>
+                  {activeMatrix && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleDl("csv")}
+                    >
+                      <span>导出统计明细</span>
+                      <span>CSV</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {kpiItems.length > 0 && (
+          <div className="ww-assessment-kpis" aria-label="核心统计指标">
+            {kpiItems.map((item) => (
+              <div key={item.label} className="ww-assessment-kpi">
+                <span>{item.label}</span>
+                <strong>
+                  {item.badge ? (
+                    <span className="ww-grade-chip">{item.value}</span>
+                  ) : (
+                    item.value
+                  )}
+                  {item.unit && <small>{item.unit}</small>}
+                </strong>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {isShearView && shearTab === "profile" ? (
+          <div className="ww-shear-split">
+            <div
+              ref={plotWrapRef}
+              className="ww-feasibility-plot-card ww-assessment-landscape-plot is-compact"
+            >
+              <WindProfilePlot summary={output.summary} />
+            </div>
+            <div className="ww-shear-side-card">
+              <div className="ww-side-table-head">
+                <strong>各高度风速与拟合核对</strong>
+                <span>{shearProfile.length} 层高度</span>
+              </div>
+              <table className="ww-shear-side-table">
+                <thead>
+                  <tr>
+                    <th>高度</th>
+                    <th>实测风速</th>
+                    <th>幂律拟合</th>
+                    <th>偏差</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...shearProfile]
+                    .sort((a, b) => b.height - a.height)
+                    .map((p) => {
+                      const fitted =
+                        Number.isFinite(shearIntercept) &&
+                        Number.isFinite(shearAlpha)
+                          ? Math.exp(shearIntercept) * p.height ** shearAlpha
+                          : NaN;
+                      const diff = Number.isFinite(fitted)
+                        ? p.mean_speed - fitted
+                        : NaN;
+                      return (
+                        <tr key={p.height}>
+                          <td>
+                            <strong>{p.height} m</strong>
+                          </td>
+                          <td>{p.mean_speed.toFixed(2)} m/s</td>
+                          <td>
+                            {Number.isFinite(fitted)
+                              ? `${fitted.toFixed(2)} m/s`
+                              : "—"}
+                          </td>
+                          <td>
+                            {Number.isFinite(diff)
+                              ? `${diff >= 0 ? "+" : ""}${diff.toFixed(2)}`
+                              : "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div
+              ref={plotWrapRef}
+              className="ww-feasibility-plot-card ww-assessment-landscape-plot is-compact"
+            >
+              {isShearView ? (
+                <CartesianPlot
+                  rows={
+                    shearTab === "monthly" ? shearMonthlyRows : shearHourlyRows
+                  }
+                  outputId="shear"
+                />
+              ) : (
+                <CartesianPlot
+                  rows={annualRows}
+                  outputId={outputId}
+                  means={chartMeans}
+                  annualMinimum={0}
+                  annualMaximum={annualAxisNice.upper}
+                  annualCustomAxis={false}
+                />
+              )}
+            </div>
+            {activeMatrix && (
+              <div className="ww-assessment-matrix-card">
+                <div className="ww-side-table-head">
+                  <strong>{activeMatrix.caption}</strong>
+                  <span>{activeMatrix.dataCount} 项</span>
+                </div>
+                <div className="ww-matrix-scroll">
+                  <table className="ww-matrix-table">
+                    <caption>{activeMatrix.caption}</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" className="ww-matrix-sticky-col">
+                          {activeMatrix.cornerLabel}
+                        </th>
+                        {activeMatrix.columns.map((col, idx) => (
+                          <th
+                            key={`${col.label}-${idx}`}
+                            scope="col"
+                            className={
+                              col.isSummary
+                                ? "ww-matrix-total"
+                                : col.isKey
+                                  ? "ww-col-key"
+                                  : undefined
+                            }
+                          >
+                            {col.label}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {activeMatrix.rows.map((row) => (
+                        <tr key={row.label}>
+                          <th scope="row" className="ww-matrix-sticky-col">
+                            {row.label}
+                          </th>
+                          {row.values.map((val, idx) => (
+                            <td
+                              key={idx}
+                              className={
+                                activeMatrix.columns[idx]?.isSummary
+                                  ? "ww-matrix-total"
+                                  : activeMatrix.columns[idx]?.isKey
+                                    ? "ww-col-key"
+                                    : undefined
+                              }
+                            >
+                              {val}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="ww-result-view" key={outputId}>
       <div className={changeTabs ? "ww-chart-controls" : "ww-result-toolbar"}>
@@ -1480,16 +1808,6 @@ export function BaseResultView({
                     ))}
                   </div>
                 </>
-              )}
-              {!exportMode && annualValues.length > 0 && (
-                <AxisRange
-                  setting={annualAxis}
-                  onChange={setAnnualAxis}
-                  unit="m/s"
-                  lowerDefault={0}
-                  upperDefault={annualDefaultUpper}
-                  invalid={annualRange.invalid}
-                />
               )}
             </div>
           )}
@@ -1631,12 +1949,9 @@ export function BaseResultView({
                 rows={annualRows}
                 outputId={outputId}
                 means={chartMeans}
-
-                annualMinimum={annualRange.lower}
-                annualMaximum={annualRange.upper}
-                annualCustomAxis={
-                  annualAxis.mode !== "default" && !annualRange.invalid
-                }
+                annualMinimum={0}
+                annualMaximum={annualAxisNice.upper}
+                annualCustomAxis={false}
               />
             )}
           </div>

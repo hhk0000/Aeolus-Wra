@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   buildFeasibilityKpis,
   buildFeasibilityMatrix,
+  classifyIecTurbulence,
   computeTightDensityRange,
+  computeZeroBasedRange,
   matrixToCsv,
 } from "./feasibilityChartUtils";
 
@@ -65,5 +67,41 @@ describe("feasibilityChartUtils", () => {
     const matrix = buildFeasibilityMatrix("weibull", rows)!;
     expect(matrix.rows[2].label).toBe("拟合偏差");
     expect(matrix.rows[2].values).toEqual(["+0.40%", "-0.40%"]);
+  });
+
+  it("computes clean zero-based ticks for density, annual speed, and wind profile", () => {
+    const densityAxis = computeZeroBasedRange([1.0818, 0.9975], 4, 1.08);
+    expect(densityAxis.lower).toBe(0);
+    expect(densityAxis.upper).toBe(1.2);
+    expect(densityAxis.ticks).toEqual([0, 0.3, 0.6, 0.9, 1.2]);
+
+    const annualAxis = computeZeroBasedRange([3.51, 3.238], 4, 1.1);
+    expect(annualAxis.lower).toBe(0);
+    expect(annualAxis.upper).toBe(4);
+    expect(annualAxis.ticks).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it("builds KPIs and horizontal matrices for turbulence and air density", () => {
+    expect(classifyIecTurbulence(0.116)).toContain("IEC C");
+    expect(classifyIecTurbulence(0.135)).toContain("IEC B");
+    expect(classifyIecTurbulence(0.155)).toContain("IEC A");
+
+    const tiRows = [
+      { bin: 14, representative: 0.12, mean: 0.09, std: 0.02, count: 100 },
+      {
+        bin: 15,
+        representative: 0.116,
+        mean: 0.088,
+        std: 0.019,
+        count: 428,
+        sufficient_samples: true,
+      },
+    ];
+    const tiKpis = buildFeasibilityKpis("turbulence", tiRows);
+    expect(tiKpis[0].value).toBe("0.116");
+    expect(tiKpis[1].value).toContain("IEC C");
+    const tiMatrix = buildFeasibilityMatrix("turbulence", tiRows)!;
+    expect(tiMatrix.columns[1].isKey).toBe(true);
+    expect(tiMatrix.rows.map((r) => r.label)).toContain("TI 标准差");
   });
 });

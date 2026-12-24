@@ -214,16 +214,14 @@ it("uses a single turbulence legend and keeps all height tables in report output
   };
   const props = { run, outputId: "turbulence", output: run.outputs.turbulence };
   const view = renderToStaticMarkup(<InteractiveResultView {...props} />);
-  expect(view.match(/aria-pressed="true"/g)).toHaveLength(4);
-  expect(view.match(/aria-pressed="false"/g)).toHaveLength(3);
+  expect(view).toContain("代表 TI（默认）");
+  expect(view).toContain("含平均 / 特征 TI");
+  expect(view).toContain("ww-static-legend");
+  expect(view).toContain("IEC 湍流等级判定");
   expect(view.indexOf("逐小时最大湍流")).toBeGreaterThan(
-    view.indexOf("分风速档统计"),
-  );
-  expect(view.indexOf("各高度湍流强度汇总")).toBeLessThan(
-    view.indexOf("样本阈值"),
+    view.indexOf("统计明细"),
   );
   expect(view).not.toContain("每小时取有效");
-  expect(view).toContain("各高度湍流强度汇总");
   const hourly = renderToStaticMarkup(
     <InteractiveResultView
       {...props}

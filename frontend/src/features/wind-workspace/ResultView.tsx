@@ -41,7 +41,9 @@ export function ResultView(
       for (const svg of root.querySelectorAll<SVGSVGElement>("svg[viewBox]")) {
         if (
           actions.has(svg) ||
-          svg.closest("details,button,svg svg,.ww-rose-item") ||
+          svg.closest(
+            "details,button,svg svg,.ww-rose-item,.ww-no-auto-actions",
+          ) ||
           svg.getBoundingClientRect().width < 100
         )
           continue;

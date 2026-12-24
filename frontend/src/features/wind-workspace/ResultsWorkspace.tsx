@@ -1106,34 +1106,23 @@ export function ResultsWorkspace({
                       "annual-rose",
                       "monthly-rose",
                       "reference-rose",
+                      "reference-years",
+                      "density",
+                      "turbulence",
+                      "shear",
                     ].includes(active.id)
                       ? "ww-section-heading is-centered"
                       : "ww-section-heading"
                   }
                 >
-                  <div>
+                  <div className="ww-heading-title-row">
                     <h2>{showChanges ? "风速和风功率变化" : active.title}</h2>
+                    {isLongTerm && windowView.label && (
+                      <span className="ww-heading-sub">
+                        ({windowView.label.replace(/^中尺度高度\s*/, "")})
+                      </span>
+                    )}
                   </div>
-                  {isLongTerm && windowView.options.length > 0 && (
-                    <div className="ww-reference-window">
-                      <span>{windowView.label}</span>
-                      <label>
-                        统计窗口
-                        <select
-                          value={windowView.years}
-                          onChange={(e) =>
-                            windowView.select(Number(e.target.value))
-                          }
-                        >
-                          {windowView.options.map((n) => (
-                            <option key={n} value={n}>
-                              {n} 年
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-                  )}
                 </div>
                 {(!output || !run) && changeTabs}
                 {run?.warnings?.map((warning, i) => (
@@ -1165,6 +1154,26 @@ export function ResultsWorkspace({
                     key={run.id}
                     run={run}
                     rose={reading.roseStyle}
+                    windowControl={
+                      isLongTerm && windowView.options.length > 0 ? (
+                        <label className="ww-heading-select">
+                          <span className="ww-param-name">统计窗口</span>
+                          <select
+                            aria-label="统计窗口"
+                            value={windowView.years}
+                            onChange={(e) =>
+                              windowView.select(Number(e.target.value))
+                            }
+                          >
+                            {windowView.options.map((n) => (
+                              <option key={n} value={n}>
+                                {n} 年
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : undefined
+                    }
                   />
                 ) : output && run ? (
                   <ResultView
@@ -1177,6 +1186,26 @@ export function ResultsWorkspace({
                     qcCompletenessOnly={filter === "qc"}
                     densityStart={reading.densityMinimum}
                     roseStyle={reading.roseStyle}
+                    windowControl={
+                      isLongTerm && windowView.options.length > 0 ? (
+                        <label className="ww-heading-select">
+                          <span className="ww-param-name">统计窗口</span>
+                          <select
+                            aria-label="统计窗口"
+                            value={windowView.years}
+                            onChange={(e) =>
+                              windowView.select(Number(e.target.value))
+                            }
+                          >
+                            {windowView.options.map((n) => (
+                              <option key={n} value={n}>
+                                {n} 年
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : undefined
+                    }
                     completenessChannels={
                       active.id === "completeness" ||
                       active.id === "raw-records"

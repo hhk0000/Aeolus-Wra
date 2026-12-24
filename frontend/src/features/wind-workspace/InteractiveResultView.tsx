@@ -20,7 +20,7 @@ import { weibullMethods, type WeibullMethod } from "./weibullMethods";
 import {
   buildFeasibilityKpis,
   buildFeasibilityMatrix,
-  computeTightDensityRange,
+  computeZeroBasedRange,
   downloadMatrixCsv,
   downloadPlotPng,
   downloadPlotSvg,
@@ -143,7 +143,7 @@ export function Plot({
   const axisSize = textSize(13);
   const compactFreq = compactLayout && frequencyAxis && !rose && !dualAxis;
   const aligned = compactLayout && dualAxis ? alignedWindAxes(rows) : undefined;
-  const compactPlot = compactFreq || !!aligned;
+  const compactPlot = (compactLayout && !rose) || compactFreq || !!aligned;
   const speedSize = aligned ? 5 : rows.length > 16 ? 10 : 13;
   const powerSize = aligned ? 5 : rows.length > 16 ? 8 : 9;
   const extraHeight = compactFreq
@@ -211,7 +211,9 @@ export function Plot({
     const hi = density
       ? (densityMaximum ??
         Math.max(lo + 0.01, Math.ceil(Math.max(...vals) * 20) / 20))
-      : Math.max(0.001, ...vals) * 1.1;
+      : outputId === "turbulence" && compactLayout
+        ? computeZeroBasedRange(vals, 4, 1.05).upper
+        : Math.max(0.001, ...vals) * 1.1;
     return [lo, hi];
   };
   const domains = new Map(fields.map((field) => [field, limits(field)]));
@@ -380,18 +382,10 @@ export function Plot({
         <div className="ww-plot-compact-head">
           {fields.length > 0 && (
             <div
-              className="ww-plot-legend ww-plot-legend-inline"
+              className="ww-plot-legend ww-plot-legend-inline ww-static-legend"
               aria-label="图例"
             >
               {renderLegendItems()}
-            </div>
-          )}
-          {fit && typeof fit.k === "number" && typeof fit.c === "number" && (
-            <div className="ww-plot-compact-fit">
-              {fitMethod && <span>{fitMethod}</span>}
-              <strong>
-                k = {fit.k.toFixed(4)} · A = {fit.c.toFixed(4)} m/s
-              </strong>
             </div>
           )}
         </div>
@@ -1025,6 +1019,7 @@ export function InteractiveResultView({
   exportMode = false,
   roseStyle = "line",
   completenessChannels = [],
+  windowControl,
 }: {
   changeTabs?: React.ReactNode;
   run: Run;
@@ -1036,6 +1031,7 @@ export function InteractiveResultView({
   exportMode?: boolean;
   roseStyle?: "line" | "filled";
   completenessChannels?: Channel[];
+  windowControl?: React.ReactNode;
 }) {
   const turbulence = outputId === "turbulence";
   const localRose = ["annual-rose", "monthly-rose"].includes(outputId);
@@ -1081,6 +1077,7 @@ export function InteractiveResultView({
     >({}),
     [month, setMonth] = useState(remembered?.month ?? "all");
   const [visibleIec, setVisibleIec] = useState(iecFields);
+  const [tiMode, setTiMode] = useState<"rep" | "all">("rep");
   const [densityType, setDensityType] = useState("line");
   const [hoverState, setHoverState] = useState<{
     key: string;
@@ -1253,7 +1250,14 @@ export function InteractiveResultView({
     "";
   const isCompactFeasibility =
     !exportMode &&
-    ["monthly", "hourly", "frequency", "weibull"].includes(outputId);
+    [
+      "monthly",
+      "hourly",
+      "frequency",
+      "weibull",
+      "density",
+      "turbulence",
+    ].includes(outputId);
   const syncKey = `${chartRun?.id ?? original.id}:${outputId}:${selected}:${method}`;
   const hoverIndex = hoverState.key === syncKey ? hoverState.index : null;
   const pinnedIndex = pinnedState.key === syncKey ? pinnedState.index : null;
@@ -1353,7 +1357,11 @@ export function InteractiveResultView({
     rawCompleteness = outputId === "raw-records",
     completeness = rawCompleteness || outputId === "completeness";
   const fields = turbulence
-    ? ["mean", "std", "characteristic", "representative", ...iecFields]
+    ? isCompactFeasibility
+      ? tiMode === "all"
+        ? ["representative", "mean", "characteristic", ...iecFields]
+        : ["representative", ...iecFields]
+      : ["mean", "std", "characteristic", "representative", ...iecFields]
     : outputId === "density"
       ? ["density"]
       : ["frequency", "weibull"].includes(outputId)
@@ -1668,7 +1676,7 @@ export function InteractiveResultView({
       aria-busy={busy || !!error || output.status !== "ready"}
       className={
         isCompactFeasibility
-          ? `ww-feasibility-stage${busy ? " is-recomputing" : ""}`
+          ? `ww-feasibility-stage ww-no-auto-actions${busy ? " is-recomputing" : ""}`
           : undefined
       }
     >
@@ -1677,7 +1685,7 @@ export function InteractiveResultView({
           计算中…
         </span>
       )}
-      {turbulence && output.status === "ready" && (
+      {turbulence && exportMode && output.status === "ready" && (
         <section className="ww-panel">
           <h3>各高度湍流强度汇总</h3>
           <DataTable rows={tiSummary} continuous />
@@ -1687,6 +1695,67 @@ export function InteractiveResultView({
         <div className="ww-feasibility-toolbar">
           <div className="ww-feasibility-toolbar-left">
             {changeTabs}
+            {turbulence && (
+              <>
+                <div className="ar-tabs" role="group" aria-label="湍流显示模式">
+                  <button
+                    type="button"
+                    aria-pressed={tiMode === "rep"}
+                    onClick={() => setTiMode("rep")}
+                  >
+                    代表 TI（默认）
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={tiMode === "all"}
+                    onClick={() => setTiMode("all")}
+                  >
+                    含平均 / 特征 TI
+                  </button>
+                </div>
+                <label className="ww-heading-select">
+                  <span className="ww-param-name">样本阈值</span>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    required
+                    className="ww-compact-num-input"
+                    aria-label="样本阈值（条/风速档）"
+                    value={minimumSamples}
+                    disabled={busy}
+                    onChange={(e) => setMinimumSamples(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        e.currentTarget.blur();
+                      }
+                      if (e.key === "Escape") {
+                        e.currentTarget.value = String(
+                          run.config.turbulence_minimum_samples ?? 20,
+                        );
+                        setMinimumSamples(e.currentTarget.value);
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    onBlur={(e) => {
+                      const input = e.currentTarget;
+                      const saved = Number(
+                        run.config.turbulence_minimum_samples ?? 20,
+                      );
+                      if (!input.validity.valid) {
+                        setMinimumSamples(String(saved));
+                        return;
+                      }
+                      if (input.valueAsNumber !== saved)
+                        void recalculate({
+                          turbulence_minimum_samples: input.valueAsNumber,
+                        });
+                    }}
+                  />
+                </label>
+              </>
+            )}
             {outputId === "weibull" && (
               <label className="ww-heading-select">
                 <span className="ww-param-name">拟合算法</span>
@@ -1753,13 +1822,14 @@ export function InteractiveResultView({
             <div className="ww-export-dropdown" ref={exportMenuRef}>
               <button
                 type="button"
-                className="ww-export-trigger"
+                className="ww-export-trigger ww-dl-icon"
+                aria-label="下载图表或统计明细"
+                title="下载图表或统计明细"
                 aria-haspopup="menu"
                 aria-expanded={exportOpen}
                 onClick={() => setExportOpen((prev) => !prev)}
               >
-                <span>导出</span>
-                <span aria-hidden="true">▾</span>
+                ↓
               </button>
               {exportOpen && (
                 <div className="ww-export-menu" role="menu">
@@ -1796,6 +1866,7 @@ export function InteractiveResultView({
           {error && <p role="alert">{error}</p>}
         </div>
       ) : (
+        outputId !== "shear" &&
         ((custom && changeTabs) ||
           hasChartSettings ||
           busy ||
@@ -2137,7 +2208,7 @@ export function InteractiveResultView({
                     Math.ceil(Math.max(...densityValues) * 20) / 20,
                   ),
                 }
-              : computeTightDensityRange(densityValues);
+              : computeZeroBasedRange(densityValues, 4, 1.08);
             const meanOf = (key: string) => {
               const values = subset
                 .map((r) => Number(r[key]))
@@ -2212,7 +2283,13 @@ export function InteractiveResultView({
                             <div key={item.label} className="ww-assessment-kpi">
                               <span>{item.label}</span>
                               <strong>
-                                {item.value}
+                                {item.badge ? (
+                                  <span className="ww-grade-chip">
+                                    {item.value}
+                                  </span>
+                                ) : (
+                                  item.value
+                                )}
                                 {item.unit && <small>{item.unit}</small>}
                               </strong>
                             </div>
@@ -2224,27 +2301,20 @@ export function InteractiveResultView({
                         className="ww-feasibility-plot-card ww-assessment-landscape-plot is-compact"
                       >
                         <Plot
-                          key={`${chartRun?.id ?? original.id}:${outputId}:${c}:${month}`}
+                          key={`${chartRun?.id ?? original.id}:${outputId}:${c}:${month}:${tiMode}`}
                           rows={subset}
-                          fields={fields.filter((f) => isVisible(c, f))}
+                          fields={fields}
                           hideCaption
                           compactLayout
                           legendFields={fields}
-                          onToggle={
-                            fields.length < 2
-                              ? undefined
-                              : (f) =>
-                                  setSeriesVisibility((prev) => ({
-                                    ...prev,
-                                    [seriesKey(c, f)]: !isVisible(c, f),
-                                  }))
-                          }
                           title={
                             fields.includes("mean_speed")
                               ? `WS-${height}m / WPD-${height}m`
                               : output.title
                           }
                           outputId={outputId}
+                          densityMinimum={densityRange.lower}
+                          densityMaximum={densityRange.upper}
                           fit={fitChannel}
                           fitMethod={fitMethodLabel}
                           activeIndex={effectiveIndex}
@@ -2299,6 +2369,7 @@ export function InteractiveResultView({
                                       ? "ww-matrix-total"
                                       : [
                                           "ww-matrix-interactive",
+                                          col.isKey ? "ww-col-key" : "",
                                           isLinked ? "ww-col-linked" : "",
                                           isPinned && hoverIndex === null
                                             ? "ww-col-pinned"
@@ -2593,6 +2664,93 @@ export function InteractiveResultView({
           outputId={outputId}
           exportMode={exportMode}
           roseStyle={roseStyle}
+          windowControl={windowControl}
+          shearControls={
+            outputId === "shear" && !exportMode ? (
+              <>
+                <label className="ww-heading-select">
+                  <span className="ww-param-name">计算方法</span>
+                  <select
+                    aria-label="风切变计算方法"
+                    disabled={busy}
+                    value={shearMode}
+                    onChange={(event) => {
+                      const mode = event.target.value;
+                      setShearMode(mode);
+                      if (mode === "profile" || (low && high)) {
+                        void calculateShear(mode, low, high);
+                        return;
+                      }
+                      const heights = layers
+                        .filter(
+                          (layer) =>
+                            originalShear.includes(layer.id) &&
+                            layers.filter(
+                              (other) => other.height === layer.height,
+                            ).length === 1,
+                        )
+                        .map((layer) => layer.height)
+                        .sort((a, b) => a - b);
+                      if (heights.length > 1) {
+                        const a = String(heights[0]);
+                        const b = String(heights.at(-1));
+                        setLow(a);
+                        setHigh(b);
+                        void calculateShear(mode, a, b);
+                      } else setError("");
+                    }}
+                  >
+                    <option value="profile">幂律回归（使用配置高度）</option>
+                    <option value="pair">两高度幂律（指定高度对）</option>
+                  </select>
+                </label>
+                {shearMode === "pair" && (
+                  <>
+                    <label className="ww-heading-select">
+                      <span className="ww-param-name">低层</span>
+                      <select
+                        disabled={busy}
+                        value={low}
+                        onChange={(e) => {
+                          setLow(e.target.value);
+                          void calculateShear("pair", e.target.value, high);
+                        }}
+                      >
+                        <option value="">请选择</option>
+                        {[...new Set(layers.map((layer) => layer.height))].map(
+                          (height) => (
+                            <option key={height} value={height}>
+                              {height} m
+                            </option>
+                          ),
+                        )}
+                      </select>
+                    </label>
+                    <label className="ww-heading-select">
+                      <span className="ww-param-name">高层</span>
+                      <select
+                        disabled={busy}
+                        value={high}
+                        onChange={(e) => {
+                          setHigh(e.target.value);
+                          void calculateShear("pair", low, e.target.value);
+                        }}
+                      >
+                        <option value="">请选择</option>
+                        {[...new Set(layers.map((layer) => layer.height))].map(
+                          (height) => (
+                            <option key={height} value={height}>
+                              {height} m
+                            </option>
+                          ),
+                        )}
+                      </select>
+                    </label>
+                  </>
+                )}
+              </>
+            ) : undefined
+          }
         />
       )}
     </div>

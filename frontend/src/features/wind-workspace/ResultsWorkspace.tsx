@@ -1095,7 +1095,19 @@ export function ResultsWorkspace({
               />
             ) : active ? (
               <>
-                <div className="ww-section-heading">
+                <div
+                  className={
+                    [
+                      "monthly",
+                      "hourly",
+                      "monthly-hourly",
+                      "frequency",
+                      "weibull",
+                    ].includes(active.id)
+                      ? "ww-section-heading is-centered"
+                      : "ww-section-heading"
+                  }
+                >
                   <div>
                     <h2>{showChanges ? "风速和风功率变化" : active.title}</h2>
                   </div>

@@ -5604,7 +5604,7 @@
   gap: 4px;
 }
 .ww-assessment-kpi.is-accent strong {
-  color: #1d4ed8;
+  color: var(--ui-ink);
 }
 .ww-assessment-kpi strong small {
   font-size: 12px;
@@ -5706,13 +5706,14 @@
   gap: 4px;
   padding: 2px 8px;
   border-radius: 999px;
-  background: color-mix(in srgb, #2563eb 10%, var(--ui-paper));
-  color: #1d4ed8 !important;
+  border: 1px solid var(--ui-line-strong);
+  background: var(--ui-soft);
+  color: var(--ui-ink) !important;
   font-size: 11.5px !important;
 }
 .ww-pin-status strong {
   font-size: 11.5px;
-  color: #1d4ed8;
+  color: var(--ui-ink);
   font-variant-numeric: tabular-nums;
 }
 .ww-pin-clear {
@@ -5788,7 +5789,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #1d4ed8;
+  background: var(--ui-ink);
   flex-shrink: 0;
 }
 .ww-matrix-table tbody th,
@@ -5829,30 +5830,30 @@
   cursor: pointer;
 }
 .ww-matrix-table thead th.ww-matrix-interactive:focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--ui-ink);
   outline-offset: -2px;
 }
 .ww-matrix-table .ww-col-linked {
-  background: color-mix(in srgb, #2563eb 11%, var(--ui-paper)) !important;
-  color: #1d4ed8 !important;
+  background: color-mix(in srgb, var(--ui-ink) 6%, var(--ui-paper)) !important;
+  color: var(--ui-ink) !important;
   font-weight: 600;
 }
 .ww-matrix-table .ww-col-pinned {
-  background: color-mix(in srgb, #2563eb 14%, var(--ui-paper)) !important;
-  color: #1d4ed8 !important;
+  background: color-mix(in srgb, var(--ui-ink) 9%, var(--ui-paper)) !important;
+  color: var(--ui-ink) !important;
   font-weight: 700;
 }
 .ww-matrix-table .ww-col-pinned-passive {
-  color: #1d4ed8 !important;
+  color: var(--ui-ink) !important;
   box-shadow:
-    inset 1px 0 0 color-mix(in srgb, #2563eb 42%, transparent),
-    inset -1px 0 0 color-mix(in srgb, #2563eb 42%, transparent);
+    inset 1px 0 0 color-mix(in srgb, var(--ui-ink) 28%, transparent),
+    inset -1px 0 0 color-mix(in srgb, var(--ui-ink) 28%, transparent);
 }
 .ww-matrix-table thead th.ww-col-pinned-passive {
   box-shadow:
-    inset 0 2px 0 #1d4ed8,
-    inset 1px 0 0 color-mix(in srgb, #2563eb 42%, transparent),
-    inset -1px 0 0 color-mix(in srgb, #2563eb 42%, transparent);
+    inset 0 2px 0 var(--ui-ink),
+    inset 1px 0 0 color-mix(in srgb, var(--ui-ink) 28%, transparent),
+    inset -1px 0 0 color-mix(in srgb, var(--ui-ink) 28%, transparent);
 }
 .ww-matrix-table .ww-matrix-total {
   background: color-mix(in srgb, var(--ui-ink) 4%, var(--ui-paper)) !important;
@@ -6378,4 +6379,222 @@
   .ww-assessment .is-compact-chart .ww-plot-compact-canvas {
     --ww-compact-svg-max-h: clamp(245px, 33dvh, 270px);
   }
+}
+
+/* Feasibility & Unified Chart Detail Stage (Minimal Monochrome) */
+.ww-grade-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ui-muted);
+  margin: 0 0 2px;
+}
+.ww-grade-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--ui-line-strong);
+  background: var(--ui-soft);
+  color: var(--ui-ink);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+}
+.ww-results .ww-section-heading.is-centered {
+  justify-content: center;
+  text-align: center;
+  margin-bottom: 10px;
+}
+.ww-results .ww-section-heading.is-centered > div {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px 12px;
+}
+.ww-results .ww-section-heading.is-centered h2 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.3;
+  color: var(--ui-ink);
+}
+.ww-feasibility-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 0 0 12px;
+  margin: 0 0 12px;
+  border-bottom: 1px solid var(--ui-line);
+}
+.ww-feasibility-toolbar-left,
+.ww-feasibility-toolbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ww-feasibility-toolbar .ww-change-tabs {
+  margin: 0;
+}
+.ww-feasibility-toolbar label.ww-heading-select {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ui-line-strong);
+  background: var(--ui-paper);
+  margin: 0;
+}
+.ww-feasibility-toolbar label.ww-heading-select select {
+  border: 0;
+  background: transparent;
+  padding: 0 4px 0 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ui-ink);
+  outline: none;
+  cursor: pointer;
+}
+.ww-height-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--ui-line-strong);
+  background: var(--ui-paper);
+  gap: 2px;
+}
+.ww-height-segmented button {
+  border: 0;
+  background: transparent;
+  color: var(--ui-muted);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.ww-height-segmented button:hover {
+  color: var(--ui-ink);
+  background: var(--ui-soft);
+}
+.ww-height-segmented button[aria-pressed="true"] {
+  background: var(--ui-soft);
+  color: var(--ui-ink);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--ui-line-strong);
+}
+.ww-export-dropdown {
+  position: relative;
+}
+.ww-export-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--ui-line-strong);
+  background: var(--ui-paper);
+  color: var(--ui-ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+.ww-export-trigger:hover {
+  background: var(--ui-soft);
+  border-color: var(--ui-muted);
+}
+.ww-export-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  min-width: 176px;
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-line-strong);
+  background: var(--ui-paper);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.1);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ww-export-menu button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ui-ink);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+.ww-export-menu button:hover {
+  background: var(--ui-soft);
+}
+.ww-export-menu button span:last-child {
+  font-size: 11px;
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ww-feasibility-stage {
+  position: relative;
+  transition: opacity 160ms ease;
+}
+.ww-feasibility-stage.is-recomputing {
+  opacity: 0.48;
+  pointer-events: none;
+}
+.ww-recomputing-pill {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-line-strong);
+  background: var(--ui-paper);
+  color: var(--ui-ink);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.ww-feasibility-plot-card {
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-paper);
+  padding: 12px 16px;
+}
+.ww-results
+  .is-compact-chart
+  .ww-matrix-table
+  :is(td, th):not(.ww-matrix-sticky-col) {
+  min-width: 52px;
+  padding-inline: 6px;
 }

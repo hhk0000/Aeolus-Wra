@@ -634,9 +634,9 @@ export default function AssessmentChartPreview({
                   {activeGroup === "wind-change" &&
                     changeMode === "monthly" &&
                     result.power_density_grade && (
-                      <p className="ww-inline-note">
-                        风功率密度等级：
-                        <strong>
+                      <p className="ww-inline-note ww-grade-row">
+                        <span>风功率密度等级</span>
+                        <strong className="ww-grade-badge">
                           {result.power_density_grade.grade
                             ? `${result.power_density_grade.grade} 级`
                             : result.power_density_grade.manual_review

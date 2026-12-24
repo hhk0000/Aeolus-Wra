@@ -89,7 +89,7 @@ it("offers height pairs from separate correlation jobs only in the task list", (
   expect(html).toContain('aria-label="相关性运行记录"');
 });
 it.each(["monthly", "hourly", "weibull"])(
-  "keeps report actions out of %s",
+  "keeps report actions out of %s and renders compact KPI + horizontal matrix",
   (id) => {
     const run = fixture(id);
     const html = renderToStaticMarkup(
@@ -102,13 +102,15 @@ it.each(["monthly", "hourly", "weibull"])(
     expect(html).not.toMatch(
       /加入报告|更多导出|报告导出配置|Word 模板|图表设置备份/,
     );
-    expect(html).not.toMatch(/原始统计表|CSV/);
+    expect(html).not.toContain("原始统计表");
     expect(html).toContain("风速高度");
     expect(html).not.toContain("全部高度分图");
     expect(html).toContain("80 m");
     expect(html.match(/ww-tier-chart/g)).toHaveLength(1);
     expect(html).toContain('aria-pressed="true"');
-    expect(html).toContain('<details class="ww-chart-data">');
+    expect(html).toContain("ww-assessment-matrix-card");
+    expect(html).toContain("悬停联动 · 点击锁定");
+    expect(html).toContain("ww-export-trigger");
     expect(html).not.toContain("ww-series-options");
   },
 );

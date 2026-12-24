@@ -482,8 +482,8 @@ export function CartesianPlot({
         dual
           ? windAxisMaximum(key, maximum)
           : isAnnual && annualMaximum !== undefined
-            ? maximum
-            : maximum * 1.15,
+            ? annualMaximum
+            : computeZeroBasedRange([maximum], 4, 1.1).upper,
       ];
     }),
   );
@@ -1002,13 +1002,11 @@ export function ScatterPlot({
       </div>
     );
   const w = 640,
-    h = 430,
+    h = compact ? 370 : 430,
     L = 70,
     R = 610,
-    T = compact
-      ? Math.max(60, textSize(50) + 8)
-      : Math.max(78, textSize(68) + 8),
-    B = 366;
+    T = compact ? 18 : Math.max(78, textSize(68) + 8),
+    B = compact ? 316 : 366;
   const scatterAxis = computeZeroBasedRange(
     points.flatMap(([a, b]) => [a, b]),
     3,
@@ -1089,30 +1087,32 @@ export function ScatterPlot({
             strokeWidth="4"
             strokeDasharray="6 4"
           />
-          <text
-            x={L}
-            y={textSize(compact ? 19 : 23) + 3}
-            fontSize={textSize(compact ? 19 : 23)}
-            fontWeight="700"
-            fill={EXCEL.text}
-          >
-            {regressionEquation(row)}
-          </text>
-          <text
-            x={L}
-            y={textSize(compact ? 39 : 45) + 5}
-            fontSize={textSize(16)}
-            fill={EXCEL.text}
-          >
-            <tspan>r = {display(row.r)}</tspan>
-            <tspan dx="20">R² = {display(row.r_squared)}</tspan>
-            {!compact && (
-              <tspan x={L} dy={textSize(19)}>
-                p = {display(row.p_value)}
-              </tspan>
-            )}
-            <tspan dx="20">n = {display(row.count)}</tspan>
-          </text>
+          {!compact && (
+            <>
+              <text
+                x={L}
+                y={textSize(23) + 3}
+                fontSize={textSize(23)}
+                fontWeight="700"
+                fill={EXCEL.text}
+              >
+                {regressionEquation(row)}
+              </text>
+              <text
+                x={L}
+                y={textSize(45) + 5}
+                fontSize={textSize(16)}
+                fill={EXCEL.text}
+              >
+                <tspan>r = {display(row.r)}</tspan>
+                <tspan dx="20">R² = {display(row.r_squared)}</tspan>
+                <tspan x={L} dy={textSize(19)}>
+                  p = {display(row.p_value)}
+                </tspan>
+                <tspan dx="20">n = {display(row.count)}</tspan>
+              </text>
+            </>
+          )}
         </>
       )}
       <text

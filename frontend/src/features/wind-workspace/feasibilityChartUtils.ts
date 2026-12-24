@@ -409,8 +409,8 @@ export function buildFeasibilityMatrix(
       {
         label: "空气密度 (kg/m³)",
         values: [
-          ...rhos.map((v) => (Number.isFinite(v) ? v.toFixed(4) : "—")),
-          avgOf(rhos, 4),
+          ...rhos.map((v) => (Number.isFinite(v) ? v.toFixed(3) : "—")),
+          avgOf(rhos, 3),
         ],
       },
     ];

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   loadReadingSettings,
   readingDefault,
+  useChartColors,
   type ReadingSettings,
 } from "../../app/chartReading";
 import { weibullMethods, type WeibullMethod } from "./weibullMethods";
@@ -18,7 +19,7 @@ import type {
 import { CartesianPlot, WindProfilePlot } from "./BaseResultView";
 import { RoseChart } from "./RoseChart";
 import { RoseComparison } from "./RoseComparison";
-import { ExtremeTable } from "./FeasibilityExtreme";
+import { ExtremeTable, type ExtremeRecord } from "./FeasibilityExtreme";
 import { useReferenceWindow } from "./useReferenceWindow";
 import { ResultView } from "./ResultView";
 import WorkspaceReportExport from "./WorkspaceReportExport";
@@ -159,17 +160,19 @@ function GalleryOverview({
   run,
   referenceRun,
   hubHeight,
-  densityMinimum,
   roseStyle,
+  extremeRecord,
   onSelect,
 }: {
   run?: Run;
   referenceRun?: Run;
   hubHeight: string;
-  densityMinimum: number;
+  densityMinimum?: number;
   roseStyle: ReadingSettings["roseStyle"];
+  extremeRecord?: ExtremeRecord;
   onSelect: (id: string) => void;
 }) {
+  const chartColors = useChartColors();
   const referenceOutput = referenceRun?.outputs["reference-years"];
   const { baseline, windYear } = referenceWindYear(referenceOutput);
   const referenceRows =
@@ -236,7 +239,6 @@ function GalleryOverview({
       ? densityValues.reduce((sum, value) => sum + value, 0) /
         densityValues.length
       : undefined;
-  const densityStart = Math.min(densityMinimum, Math.min(...densityValues));
   const weibullRows = rowsFor("weibull").filter(isRepresentative);
   const roseRows = rowsFor("annual-rose");
   const roseLayer =
@@ -328,7 +330,7 @@ function GalleryOverview({
           rows={densityRows}
           outputId="density"
           bars={false}
-          densityMinimum={densityStart}
+          densityMinimum={0}
           densityMean={densityMean}
         />
       ),
@@ -382,27 +384,85 @@ function GalleryOverview({
     },
     {
       id: "annual-rose",
-      title: "全年风向玫瑰",
+      title: "全年风向与风能玫瑰",
+      note:
+        roseLayer && rosePreview.length > 0
+          ? `风向（蓝实线）叠加风能（橙虚线） · 风速 ${String(roseLayer.height)} m · 风向 ${String(roseLayer.direction_height ?? "—")} m`
+          : undefined,
       plot: roseLayer && rosePreview.length > 0 && (
         <RoseChart
+          comparison
+          compact
           rows={rosePreview}
           rose={roseStyle}
-          title={`同期风速 ${String(roseLayer.height)} m · 风向 ${String(roseLayer.direction_height ?? "—")} m`}
+          radialMax={
+            Math.ceil(
+              Math.max(
+                1,
+                ...rosePreview.map((r) => Number(r.frequency) || 0),
+                ...rosePreview.map((r) => Number(r.energy_frequency) || 0),
+              ) / 5,
+            ) * 5
+          }
+          title={`全年风向与风能玫瑰 · 风速 ${String(roseLayer.height)} m`}
+          overlay={
+            rosePreview.some((row) => Number.isFinite(row.energy_frequency))
+              ? {
+                  rows: rosePreview.map((r) => ({
+                    ...r,
+                    frequency: r.energy_frequency,
+                  })),
+                  color: chartColors.windEnergyRose,
+                  colorKey: "windEnergyRose",
+                }
+              : undefined
+          }
         />
       ),
     },
     {
-      id: "annual-rose",
-      title: "全年风能玫瑰",
-      plot: roseLayer &&
-        rosePreview.some((row) => Number.isFinite(row.energy_frequency)) && (
-          <RoseChart
-            energy
-            rows={rosePreview}
-            rose={roseStyle}
-            title={`同期风速 ${String(roseLayer.height)} m · 风向 ${String(roseLayer.direction_height ?? "—")} m`}
-          />
-        ),
+      id: "feasibility-extreme",
+      title: "五十年一遇极大风速",
+      note: extremeRecord?.result.rows.length
+        ? `已估算 ${extremeRecord.result.rows.length} 层高度 · 点击查看详情`
+        : "尚未完成估算 · 点击前往配置",
+      plot: extremeRecord?.result.rows.length ? (
+        <div className="ww-extreme-overview">
+          <table className="ww-shear-side-table">
+            <thead>
+              <tr>
+                <th>高度</th>
+                <th>10 min 最大</th>
+                <th>3 s 极大风速</th>
+                <th>抗风等级</th>
+              </tr>
+            </thead>
+            <tbody>
+              {extremeRecord.result.rows.map((r) => (
+                <tr key={r.height}>
+                  <td>
+                    <strong>{r.height} m</strong>
+                  </td>
+                  <td>{r.maximum.toFixed(2)} m/s</td>
+                  <td>
+                    {r.gust != null ? `${r.gust.toFixed(2)} m/s` : "未估算"}
+                  </td>
+                  <td>
+                    <span className="ww-grade-chip">
+                      {r.wind_class ?? "专项复核"}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="ww-extreme-overview is-empty">
+          <p>暂无本次分析的五十年极大风速估算结果</p>
+          <span>点击卡片前往配置并估算 →</span>
+        </div>
+      ),
     },
   ].filter(({ plot }) => Boolean(plot));
   return (
@@ -1086,6 +1146,12 @@ export function ResultsWorkspace({
                 hubHeight={tower.hubHeight}
                 densityMinimum={reading.densityMinimum}
                 roseStyle={reading.roseStyle}
+                extremeRecord={
+                  state.feasibilityByTower?.[tower.id]?.runId ===
+                  state.analysisRuns[tower.id]?.id
+                    ? state.feasibilityByTower?.[tower.id]
+                    : undefined
+                }
                 onSelect={(id) => {
                   const spec = OUTPUTS.find((item) => item.id === id);
                   setFilter(spec?.kind ?? "all");

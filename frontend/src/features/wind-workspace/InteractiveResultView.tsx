@@ -207,13 +207,13 @@ export function Plot({
       )
       .filter(Number.isFinite);
     if (dualAxis) return [0, windAxisMaximum(f, Math.max(0, ...vals))];
-    const lo = density ? densityMinimum : Math.min(0, ...vals);
-    const hi = density
-      ? (densityMaximum ??
-        Math.max(lo + 0.01, Math.ceil(Math.max(...vals) * 20) / 20))
+    const isDensity = density || outputId === "density";
+    const lo = isDensity ? densityMinimum : Math.min(0, ...vals);
+    const hi = isDensity
+      ? (densityMaximum ?? computeZeroBasedRange(vals, 4, 1.08).upper)
       : outputId === "turbulence" && compactLayout
         ? computeZeroBasedRange(vals, 4, 1.05).upper
-        : Math.max(0.001, ...vals) * 1.1;
+        : computeZeroBasedRange(vals, 4, 1.08).upper;
     return [lo, hi];
   };
   const domains = new Map(fields.map((field) => [field, limits(field)]));

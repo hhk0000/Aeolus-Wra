@@ -84,8 +84,8 @@ export function CorrelationBoard({
                   <div className="ww-fit-card-title">
                     <strong>{String(row.label)}</strong>
                     <span>
-                      {Number.isFinite(rVal) ? `r=${rVal.toFixed(2)}` : ""}
-                      {Number.isFinite(countVal) ? ` · n=${countVal}` : ""}
+                      {Number.isFinite(countVal) ? `n=${countVal}` : ""}
+                      {Number.isFinite(rVal) ? ` · r=${rVal.toFixed(2)}` : ""}
                     </span>
                   </div>
                   {hasPoints && (
@@ -120,6 +120,11 @@ export function CorrelationBoard({
                     </div>
                   )}
                 </div>
+                {hasPoints && (
+                  <div className="ww-fit-card-eq">
+                    {regressionEquation(row)}
+                  </div>
+                )}
                 {hasPoints ? (
                   <div
                     className="ww-fit-open"

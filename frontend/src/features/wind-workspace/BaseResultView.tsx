@@ -806,18 +806,61 @@ export function CartesianPlot({
         {activeIndex != null &&
           activeIndex >= 0 &&
           activeIndex < rows.length && (
-            <line
-              data-hover-overlay="true"
-              x1={x(activeIndex)}
-              x2={x(activeIndex)}
-              y1={top}
-              y2={bottom}
-              stroke="#111827"
-              strokeWidth={1.1}
-              strokeDasharray="3 3"
-              opacity={0.45}
-              pointerEvents="none"
-            />
+            <g data-hover-overlay="true" pointerEvents="none">
+              <line
+                x1={x(activeIndex)}
+                x2={x(activeIndex)}
+                y1={top}
+                y2={bottom}
+                stroke="#111827"
+                strokeWidth={1.1}
+                strokeDasharray="3 3"
+                opacity={0.45}
+              />
+              {isAnnual &&
+                (() => {
+                  const row = rows[activeIndex];
+                  const sp = Number(row.mean_speed);
+                  if (!Number.isFinite(sp)) return null;
+                  const wy = String(row["风年类型"] ?? "");
+                  const tagText =
+                    wy && wy !== "—"
+                      ? `${sp.toFixed(2)} m/s · ${wy}`
+                      : `${sp.toFixed(2)} m/s`;
+                  const boxW = Math.max(96, tagText.length * 8.5 + 16);
+                  const boxH = 24;
+                  const cx = Math.min(
+                    right - boxW / 2 - 4,
+                    Math.max(left + boxW / 2 + 4, x(activeIndex)),
+                  );
+                  const barTop = y(sp, used[0]);
+                  const boxY = Math.max(top + 4, barTop - boxH - 8);
+                  return (
+                    <g>
+                      <rect
+                        x={cx - boxW / 2}
+                        y={boxY}
+                        width={boxW}
+                        height={boxH}
+                        rx={6}
+                        fill="#ffffff"
+                        stroke="#d1d5db"
+                        strokeWidth={1}
+                      />
+                      <text
+                        x={cx}
+                        y={boxY + 16}
+                        textAnchor="middle"
+                        fontSize={12}
+                        fontWeight={600}
+                        fill="#111827"
+                      >
+                        {tagText}
+                      </text>
+                    </g>
+                  );
+                })()}
+            </g>
           )}
         {(onHoverIndex || onClickIndex) &&
           rows.map((_, i) => {
@@ -1683,44 +1726,6 @@ export function BaseResultView({
               ref={plotWrapRef}
               className="ww-feasibility-plot-card ww-assessment-landscape-plot is-compact"
             >
-              {!isShearView &&
-                (hoverIdx !== null || pinIdx !== null) &&
-                annualTable[hoverIdx ?? pinIdx ?? -1] && (
-                  <div className="ww-annual-readout" role="status">
-                    {(() => {
-                      const idx = hoverIdx ?? pinIdx ?? 0;
-                      const item = annualTable[idx] as Record<string, unknown>;
-                      const sp = Number(item.mean_speed);
-                      const dev = Number(item.wind_year_deviation);
-                      const wy = String(item["风年类型"] ?? "—");
-                      return (
-                        <>
-                          <strong>
-                            {String(item.period ?? "").slice(0, 4)} 年
-                          </strong>
-                          <span>{String(item.period ?? "")}</span>
-                          <span>
-                            平均风速{" "}
-                            <strong>
-                              {Number.isFinite(sp)
-                                ? `${sp.toFixed(2)} m/s`
-                                : "—"}
-                            </strong>
-                          </span>
-                          <span>
-                            距平{" "}
-                            <strong>
-                              {Number.isFinite(dev)
-                                ? `${dev >= 0 ? "+" : ""}${dev.toFixed(1)}%`
-                                : "—"}
-                            </strong>
-                          </span>
-                          <span className="ww-grade-chip">{wy}</span>
-                        </>
-                      );
-                    })()}
-                  </div>
-                )}
               {isShearView ? (
                 <CartesianPlot
                   rows={
@@ -1735,7 +1740,7 @@ export function BaseResultView({
                 />
               ) : (
                 <CartesianPlot
-                  rows={annualRows}
+                  rows={annualTable}
                   outputId={outputId}
                   means={chartMeans}
                   annualMinimum={0}

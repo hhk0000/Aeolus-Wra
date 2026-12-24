@@ -6739,24 +6739,7 @@
   }
 }
 
-/* Annual readout, minimal 4-col correlation grid, and concurrent rose cards */
-.ww-annual-readout {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 6px 12px;
-  margin-bottom: 8px;
-  border-radius: 8px;
-  background: #f7f8fa;
-  border: 1px solid var(--ui-line);
-  font-size: 12px;
-  color: var(--ui-muted);
-  font-variant-numeric: tabular-nums;
-}
-.ww-annual-readout strong {
-  color: var(--ui-ink);
-}
+/* Minimal 4-col correlation grid */
 .ww-fit-grid.ww-fit-minimal {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

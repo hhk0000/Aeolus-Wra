@@ -354,14 +354,15 @@ it("keeps feasibility inputs out of charts and isolates saved estimates by tower
   expect(render()).not.toContain("34.76");
 });
 
-it("uses sector and layout dropdowns without zoom or axis controls", async () => {
+it("uses minimal sector dropdown and responsive 4-col grid without layout, zoom, or axis controls", async () => {
   const { CorrelationBoard } = await import("./CorrelationBoard");
   const html = renderToStaticMarkup(
     <CorrelationBoard rows={[]} sectors={16} busy={false} change={vi.fn()} />,
   );
-  expect(html.match(/<select/g)).toHaveLength(2);
-  expect(html).toContain('value="compact" selected="">紧凑');
+  expect(html.match(/<select/g)).toHaveLength(1);
+  expect(html).toContain("ww-fit-minimal");
   expect(html).toContain("全风向");
+  expect(html).not.toContain("图表布局");
   expect(html).not.toContain('type="range"');
   expect(html).not.toContain("统一坐标轴");
 });

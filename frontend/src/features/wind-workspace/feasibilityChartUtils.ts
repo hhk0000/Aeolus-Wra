@@ -13,7 +13,12 @@ export interface FeasibilityKpi {
 export interface FeasibilityMatrix {
   caption: string;
   cornerLabel: string;
-  columns: { label: string; isSummary?: boolean; isKey?: boolean }[];
+  columns: {
+    label: string;
+    title?: string;
+    isSummary?: boolean;
+    isKey?: boolean;
+  }[];
   rows: { label: string; values: string[] }[];
   dataCount: number;
 }
@@ -510,10 +515,15 @@ export function buildFeasibilityMatrix(
   }
 
   if (outputId === "reference-years") {
-    const cols = subset.map((r) => ({
-      label: String(r.period ?? ""),
-      isKey: Boolean(r.concurrent),
-    }));
+    const cols = subset.map((r) => {
+      const full = String(r.period ?? "");
+      const yearMatch = full.match(/\d{4}/);
+      return {
+        label: yearMatch ? yearMatch[0] : full,
+        title: full,
+        isKey: Boolean(r.concurrent),
+      };
+    });
     const speeds = subset.map((r) => Number(r.mean_speed));
     const mean =
       extra?.meanSpeed ??

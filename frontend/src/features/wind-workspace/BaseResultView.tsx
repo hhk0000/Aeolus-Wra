@@ -395,6 +395,9 @@ export function CartesianPlot({
   showMeanLabel = false,
   selectedAnnualYear,
   onAnnualYearSelect,
+  activeIndex,
+  onHoverIndex,
+  onClickIndex,
 }: {
   rows: Record<string, unknown>[];
   outputId: string;
@@ -410,6 +413,9 @@ export function CartesianPlot({
   showMeanLabel?: boolean;
   selectedAnnualYear?: number;
   onAnnualYearSelect?: (year: number) => void;
+  activeIndex?: number | null;
+  onHoverIndex?: (index: number | null) => void;
+  onClickIndex?: (index: number) => void;
 }) {
   const textSize = useChartTextSize();
   const c = useChartColors();
@@ -629,18 +635,24 @@ export function CartesianPlot({
                           : seriesColor(key, k)
                       }
                       stroke={
-                        isAnnual && Number(label(row)) === selectedAnnualYear
-                          ? "#163f6b"
+                        (isAnnual && activeIndex === i) ||
+                        (isAnnual && Number(label(row)) === selectedAnnualYear)
+                          ? "#111827"
                           : undefined
                       }
-                      strokeWidth={1}
+                      strokeWidth={isAnnual && activeIndex === i ? 1.6 : 1}
                       vectorEffect="non-scaling-stroke"
                       opacity={
-                        isAnnual && Number(label(row)) === selectedAnnualYear
-                          ? 1
-                          : row.complete === false
-                            ? 0.35
-                            : 0.8
+                        isAnnual && activeIndex != null
+                          ? activeIndex === i
+                            ? 1
+                            : 0.55
+                          : isAnnual &&
+                              Number(label(row)) === selectedAnnualYear
+                            ? 1
+                            : row.complete === false
+                              ? 0.35
+                              : 0.85
                       }
                     >
                       <title>{`${label(row)} · ${labels[key]}：${display(row[key])}${row.complete === false ? "（不完整周年）" : ""}`}</title>
@@ -783,13 +795,49 @@ export function CartesianPlot({
                     : undefined
                 }
                 textAnchor={isAnnual ? "end" : "middle"}
-                fill={EXCEL.text}
+                fill={activeIndex === i ? "#111827" : EXCEL.text}
+                fontWeight={activeIndex === i ? 700 : undefined}
                 fontSize={axisSize}
               >
                 {isAnnual ? label(row).slice(0, 4) : label(row)}
               </text>
             ),
         )}
+        {activeIndex != null &&
+          activeIndex >= 0 &&
+          activeIndex < rows.length && (
+            <line
+              data-hover-overlay="true"
+              x1={x(activeIndex)}
+              x2={x(activeIndex)}
+              y1={top}
+              y2={bottom}
+              stroke="#111827"
+              strokeWidth={1.1}
+              strokeDasharray="3 3"
+              opacity={0.45}
+              pointerEvents="none"
+            />
+          )}
+        {(onHoverIndex || onClickIndex) &&
+          rows.map((_, i) => {
+            const slotW = (right - left) / Math.max(1, rows.length);
+            return (
+              <rect
+                key={`hit-${i}`}
+                data-hover-overlay="true"
+                x={left + i * slotW}
+                y={top}
+                width={slotW}
+                height={bottom - top}
+                fill="transparent"
+                style={{ cursor: "pointer" }}
+                onMouseEnter={() => onHoverIndex?.(i)}
+                onMouseLeave={() => onHoverIndex?.(null)}
+                onClick={() => onClickIndex?.(i)}
+              />
+            );
+          })}
         {!compact && (
           <>
             <text
@@ -918,7 +966,12 @@ export function ScatterPlot({
       ? Math.max(60, textSize(50) + 8)
       : Math.max(78, textSize(68) + 8),
     B = 366;
-  const max = points.reduce((m, [a, b]) => Math.max(m, a, b), 1) * 1.08;
+  const scatterAxis = computeZeroBasedRange(
+    points.flatMap(([a, b]) => [a, b]),
+    3,
+    1.08,
+  );
+  const max = scatterAxis.upper;
   const x = (v: number) => L + (v / max) * (R - L);
   const y = (v: number) => B - (v / max) * (B - T);
   return (
@@ -927,7 +980,7 @@ export function ScatterPlot({
       role="img"
       aria-label={`${row.label}扇区同期散点图`}
       fontFamily={EXCEL.font}
-      fontWeight="700"
+      fontWeight="400"
       fontSize={textSize(13)}
     >
       <rect width={w} height={h} fill="white" />
@@ -940,42 +993,32 @@ export function ScatterPlot({
         stroke={EXCEL.axis}
         strokeWidth="1"
       />
-      {[0.25, 0.5, 0.75, 1].map((f) => (
-        <g key={f}>
-          <line
-            x1={L}
-            x2={R}
-            y1={y(f * max)}
-            y2={y(f * max)}
-            stroke={EXCEL.grid}
-          />
-          <line
-            x1={x(f * max)}
-            x2={x(f * max)}
-            y1={T}
-            y2={B}
-            stroke={EXCEL.grid}
-          />
-          <text
-            x={L - 6}
-            y={y(f * max) + 3}
-            fontSize={textSize(13)}
-            textAnchor="end"
-            fill={EXCEL.text}
-          >
-            {(f * max).toFixed(0)}
-          </text>
-          <text
-            x={x(f * max)}
-            y={B + 16}
-            fontSize={textSize(13)}
-            textAnchor="middle"
-            fill={EXCEL.text}
-          >
-            {(f * max).toFixed(0)}
-          </text>
-        </g>
-      ))}
+      {scatterAxis.ticks
+        .filter((tick) => tick > 0)
+        .map((tick) => (
+          <g key={tick}>
+            <line x1={L} x2={R} y1={y(tick)} y2={y(tick)} stroke={EXCEL.grid} />
+            <line x1={x(tick)} x2={x(tick)} y1={T} y2={B} stroke={EXCEL.grid} />
+            <text
+              x={L - 6}
+              y={y(tick) + 3}
+              fontSize={textSize(13)}
+              textAnchor="end"
+              fill={EXCEL.text}
+            >
+              {Number.isInteger(tick) ? tick : tick.toFixed(1)}
+            </text>
+            <text
+              x={x(tick)}
+              y={B + 16}
+              fontSize={textSize(13)}
+              textAnchor="middle"
+              fill={EXCEL.text}
+            >
+              {Number.isInteger(tick) ? tick : tick.toFixed(1)}
+            </text>
+          </g>
+        ))}
       {points.map(([a, b], i) => (
         <circle
           key={i}
@@ -1250,10 +1293,23 @@ export function BaseResultView({
     "profile",
   );
   const [dlOpen, setDlOpen] = useState(false);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [pinIdx, setPinIdx] = useState<number | null>(null);
   const plotWrapRef = useRef<HTMLDivElement>(null);
   const dlMenuRef = useRef<HTMLDivElement>(null);
   const [monthScope, setMonthScope] = useState("q1");
   const [monthPage, setMonthPage] = useState(0);
+
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        setPinIdx(null);
+        setHoverIdx(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     if (!dlOpen) return;
@@ -1627,12 +1683,55 @@ export function BaseResultView({
               ref={plotWrapRef}
               className="ww-feasibility-plot-card ww-assessment-landscape-plot is-compact"
             >
+              {!isShearView &&
+                (hoverIdx !== null || pinIdx !== null) &&
+                annualTable[hoverIdx ?? pinIdx ?? -1] && (
+                  <div className="ww-annual-readout" role="status">
+                    {(() => {
+                      const idx = hoverIdx ?? pinIdx ?? 0;
+                      const item = annualTable[idx] as Record<string, unknown>;
+                      const sp = Number(item.mean_speed);
+                      const dev = Number(item.wind_year_deviation);
+                      const wy = String(item["风年类型"] ?? "—");
+                      return (
+                        <>
+                          <strong>
+                            {String(item.period ?? "").slice(0, 4)} 年
+                          </strong>
+                          <span>{String(item.period ?? "")}</span>
+                          <span>
+                            平均风速{" "}
+                            <strong>
+                              {Number.isFinite(sp)
+                                ? `${sp.toFixed(2)} m/s`
+                                : "—"}
+                            </strong>
+                          </span>
+                          <span>
+                            距平{" "}
+                            <strong>
+                              {Number.isFinite(dev)
+                                ? `${dev >= 0 ? "+" : ""}${dev.toFixed(1)}%`
+                                : "—"}
+                            </strong>
+                          </span>
+                          <span className="ww-grade-chip">{wy}</span>
+                        </>
+                      );
+                    })()}
+                  </div>
+                )}
               {isShearView ? (
                 <CartesianPlot
                   rows={
                     shearTab === "monthly" ? shearMonthlyRows : shearHourlyRows
                   }
                   outputId="shear"
+                  activeIndex={hoverIdx ?? pinIdx}
+                  onHoverIndex={setHoverIdx}
+                  onClickIndex={(i) =>
+                    setPinIdx((prev) => (prev === i ? null : i))
+                  }
                 />
               ) : (
                 <CartesianPlot
@@ -1642,6 +1741,11 @@ export function BaseResultView({
                   annualMinimum={0}
                   annualMaximum={annualAxisNice.upper}
                   annualCustomAxis={false}
+                  activeIndex={hoverIdx ?? pinIdx}
+                  onHoverIndex={setHoverIdx}
+                  onClickIndex={(i) =>
+                    setPinIdx((prev) => (prev === i ? null : i))
+                  }
                 />
               )}
             </div>
@@ -1649,7 +1753,33 @@ export function BaseResultView({
               <div className="ww-assessment-matrix-card">
                 <div className="ww-side-table-head">
                   <strong>{activeMatrix.caption}</strong>
-                  <span>{activeMatrix.dataCount} 项</span>
+                  <div className="ww-matrix-head-meta">
+                    {pinIdx !== null &&
+                    pinIdx < activeMatrix.dataCount &&
+                    activeMatrix.columns[pinIdx] ? (
+                      <>
+                        <span className="ww-pin-status" role="status">
+                          已锁定{" "}
+                          <strong>
+                            {activeMatrix.columns[pinIdx].title ??
+                              activeMatrix.columns[pinIdx].label}
+                          </strong>
+                        </span>
+                        <button
+                          type="button"
+                          className="ww-pin-clear"
+                          onClick={() => {
+                            setPinIdx(null);
+                            setHoverIdx(null);
+                          }}
+                        >
+                          取消锁定
+                        </button>
+                      </>
+                    ) : (
+                      <span>悬停联动 · 点击锁定</span>
+                    )}
+                  </div>
                 </div>
                 <div className="ww-matrix-scroll">
                   <table className="ww-matrix-table">
@@ -1659,21 +1789,47 @@ export function BaseResultView({
                         <th scope="col" className="ww-matrix-sticky-col">
                           {activeMatrix.cornerLabel}
                         </th>
-                        {activeMatrix.columns.map((col, idx) => (
-                          <th
-                            key={`${col.label}-${idx}`}
-                            scope="col"
-                            className={
-                              col.isSummary
-                                ? "ww-matrix-total"
-                                : col.isKey
-                                  ? "ww-col-key"
-                                  : undefined
-                            }
-                          >
-                            {col.label}
-                          </th>
-                        ))}
+                        {activeMatrix.columns.map((col, idx) => {
+                          const isSummary = !!col.isSummary;
+                          const isLinked = !isSummary && hoverIdx === idx;
+                          const isPinned = !isSummary && pinIdx === idx;
+                          const colClass = isSummary
+                            ? "ww-matrix-total"
+                            : [
+                                "ww-matrix-interactive",
+                                col.isKey ? "ww-col-key" : "",
+                                isLinked ? "ww-col-linked" : "",
+                                isPinned && hoverIdx === null
+                                  ? "ww-col-pinned"
+                                  : "",
+                              ]
+                                .filter(Boolean)
+                                .join(" ");
+                          return (
+                            <th
+                              key={`${col.label}-${idx}`}
+                              scope="col"
+                              title={col.title}
+                              className={colClass}
+                              onMouseEnter={
+                                isSummary ? undefined : () => setHoverIdx(idx)
+                              }
+                              onMouseLeave={
+                                isSummary ? undefined : () => setHoverIdx(null)
+                              }
+                              onClick={
+                                isSummary
+                                  ? undefined
+                                  : () =>
+                                      setPinIdx((prev) =>
+                                        prev === idx ? null : idx,
+                                      )
+                              }
+                            >
+                              {col.label}
+                            </th>
+                          );
+                        })}
                       </tr>
                     </thead>
                     <tbody>
@@ -1682,20 +1838,48 @@ export function BaseResultView({
                           <th scope="row" className="ww-matrix-sticky-col">
                             {row.label}
                           </th>
-                          {row.values.map((val, idx) => (
-                            <td
-                              key={idx}
-                              className={
-                                activeMatrix.columns[idx]?.isSummary
-                                  ? "ww-matrix-total"
-                                  : activeMatrix.columns[idx]?.isKey
-                                    ? "ww-col-key"
-                                    : undefined
-                              }
-                            >
-                              {val}
-                            </td>
-                          ))}
+                          {row.values.map((val, idx) => {
+                            const col = activeMatrix.columns[idx];
+                            const isSummary = !!col?.isSummary;
+                            const isLinked = !isSummary && hoverIdx === idx;
+                            const isPinned = !isSummary && pinIdx === idx;
+                            const colClass = isSummary
+                              ? "ww-matrix-total"
+                              : [
+                                  "ww-matrix-interactive",
+                                  col?.isKey ? "ww-col-key" : "",
+                                  isLinked ? "ww-col-linked" : "",
+                                  isPinned && hoverIdx === null
+                                    ? "ww-col-pinned"
+                                    : "",
+                                ]
+                                  .filter(Boolean)
+                                  .join(" ");
+                            return (
+                              <td
+                                key={idx}
+                                className={colClass}
+                                onMouseEnter={
+                                  isSummary ? undefined : () => setHoverIdx(idx)
+                                }
+                                onMouseLeave={
+                                  isSummary
+                                    ? undefined
+                                    : () => setHoverIdx(null)
+                                }
+                                onClick={
+                                  isSummary
+                                    ? undefined
+                                    : () =>
+                                        setPinIdx((prev) =>
+                                          prev === idx ? null : idx,
+                                        )
+                                }
+                              >
+                                {val}
+                              </td>
+                            );
+                          })}
                         </tr>
                       ))}
                     </tbody>
